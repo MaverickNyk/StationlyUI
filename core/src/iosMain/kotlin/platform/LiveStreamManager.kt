@@ -3,6 +3,9 @@ package com.stationly.core.platform
 import com.stationly.core.config.AppConfig
 import com.stationly.core.model.PredictionsPayload
 import com.stationly.core.model.LineStatus
+import com.stationly.core.model.StationNotices
+import com.stationly.core.model.WidgetState
+import com.stationly.core.repository.StationNoticeStore
 import com.stationly.core.repository.DepartureRepository
 import com.stationly.core.service.NetworkModule
 import com.stationly.core.usecase.FormatDeparturesUseCase
@@ -544,6 +547,32 @@ object LiveStreamManager {
                         // down a socket that is also carrying departures.
                         runCatching { handler(reason, uid, rev) }
                             .onFailure { PushTrace.log("stream:user_sync failed ${it.message?.take(120)}") }
+                    }
+                }
+            }
+
+            // A station closure changed at a stop this socket watches (I12-13).
+            // The iPhone's live path: Android hears closures on the FCM
+            // `Station_<id>` topic, and iOS subscribes to no topics, so without
+            // this an open app learnt of a closure only at its next REST refresh.
+            // The payload is the REST answer's shape, so the shared store adopts
+            // it exactly as it adopts a refresh, an ended closure included. The
+            // board redraws from the store's flow; the widget is rewritten here.
+            "station_status" -> {
+                val payload = root["payload"]
+                val station = root["station"]?.jsonPrimitive?.contentOrNull
+                if (payload != null) {
+                    scope.launch {
+                        runCatching {
+                            val answer = json.decodeFromJsonElement(StationNotices.serializer(), payload)
+                            val changed = StationNoticeStore.adopt(answer)
+                            PushTrace.log("stream:station_status station=$station changed=$changed")
+                            if (changed) {
+                                Platform.widgetManager.updateWidget(
+                                    WidgetState(stationName = "", lineName = "", predictions = emptyList(), status = null, lastUpdated = 0L)
+                                )
+                            }
+                        }.onFailure { PushTrace.log("stream:station_status failed ${it.message?.take(120)}") }
                     }
                 }
             }

@@ -53,6 +53,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -276,6 +278,7 @@ fun StationSettingsScreen(
     )
 
     Scaffold(
+        modifier = Modifier.testTag(TestTags.StationSettings.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             // The bar carries the back button and nothing else. The station is
@@ -285,7 +288,7 @@ fun StationSettingsScreen(
                 CenterAlignedTopAppBar(
                     title = {},
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = onBack, modifier = Modifier.testTag(TestTags.StationSettings.BACK)) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
                         }
                     },
@@ -549,6 +552,7 @@ fun StationSettingsScreen(
                     },
                     tint = MaterialTheme.colorScheme.error,
                     enabled = !isDeleting,
+                    testTag = TestTags.StationSettings.DELETE,
                     onClick = { confirmDelete = true },
                 )
             }
@@ -1094,10 +1098,12 @@ private fun ConfirmDialog(
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = { Text(body, fontSize = 14.sp, lineHeight = 19.sp) },
         confirmButton = {
-            TextButton(onClick = onConfirm) {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag(TestTags.Dialog.CONFIRM)) {
                 Text(confirmLabel, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag(TestTags.Dialog.CANCEL)) { Text("Cancel") }
+        },
     )
 }

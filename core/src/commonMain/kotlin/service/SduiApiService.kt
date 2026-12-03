@@ -197,6 +197,14 @@ interface SduiApiService {
      */
     suspend fun verifyPlayPurchase(productId: String, purchaseToken: String): PlayVerifyOutcome
 
+    /**
+     * Ask the backend to verify an App Store purchase (StoreKit 2 JWS) with
+     * Apple's signature and credit it to the signed-in account. The account is
+     * the bearer token's; nothing names it in the body. See [AppleVerifyOutcome]
+     * for what the app may do with the transaction afterwards.
+     */
+    suspend fun verifyApplePurchase(signedPayload: String): AppleVerifyOutcome
+
     suspend fun registerFcmToken(token: String, platform: String = "android", appVersion: String? = null): Boolean
     suspend fun unregisterFcmToken(token: String): Boolean
 }
@@ -437,6 +445,22 @@ class SduiApiServiceImpl(private val client: HttpClient) : SduiApiService {
         return PlayVerifyOutcome.from(response.status.value, body)
     }
 
+    override suspend fun verifyApplePurchase(signedPayload: String): AppleVerifyOutcome {
+        val response = try {
+            client.post("$baseUrl/support-money/verify-iap") {
+                contentType(ContentType.Application.Json)
+                setBody(AppleVerifyRequest(signedPayload))
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline, DNS, timeout: no answer about the purchase at all.
+            return AppleVerifyOutcome.RetryLater()
+        }
+        val body = runCatching { response.body<AppleVerifyResponse>() }.getOrNull()
+        return AppleVerifyOutcome.from(response.status.value, body)
+    }
+
     override suspend fun registerFcmToken(token: String, platform: String, appVersion: String?): Boolean {
         @kotlinx.serialization.Serializable
         data class RegisterFcmTokenRequest(val token: String, val platform: String, val appVersion: String?)
@@ -464,6 +488,79 @@ object SduiApiServiceFactory {
 
 @kotlinx.serialization.Serializable
 private data class PlayVerifyRequest(val productId: String, val purchaseToken: String)
+
+@kotlinx.serialization.Serializable
+private data class AppleVerifyRequest(val signedPayload: String)
+
+/** The backend's answer from `POST /support-money/verify-iap`. */
+@kotlinx.serialization.Serializable
+data class AppleVerifyResponse(
+    val ok: Boolean = false,
+    /** True only the first time the transaction is credited; false on a retry. */
+    val recorded: Boolean = false,
+    /** Why it was refused, on a 400 or 503. */
+    val reason: String? = null,
+    /** On a 400: sending it again can never succeed, so the app may finish it. */
+    val final: Boolean = false,
+)
+
+/**
+ * What the backend said about one App Store transaction, and so whether the
+ * app may `finish()` it (I12-03). A finished StoreKit transaction is never
+ * delivered again, so finishing one the server has not recorded loses the
+ * record of a real payment for good.
+ *
+ * - [Credited]: recorded (now or before). Finish.
+ * - [Refused]: the server looked and said no. Finish only when [Refused.final]
+ *   (not our product, an environment this server never takes, already credited
+ *   to the account that bought it). Otherwise keep it: a failed signature check
+ *   is also what a broken setup on our side looks like, and an account
+ *   mismatch belongs to whoever signs in next.
+ * - [RetryLater]: no answer, a 401 (token), a 5xx (no verifier yet), or an
+ *   unreadable body. Keep it; it is sent again on the next look.
+ */
+sealed interface AppleVerifyOutcome {
+    /** Whether the app may finish the StoreKit transaction. */
+    val mayFinish: Boolean
+
+    /** [newlyRecorded] is false on a retry of a transaction already credited: no second thank-you. */
+    data class Credited(val newlyRecorded: Boolean) : AppleVerifyOutcome {
+        override val mayFinish: Boolean get() = true
+    }
+
+    data class Refused(val reason: String, val final: Boolean) : AppleVerifyOutcome {
+        override val mayFinish: Boolean get() = final
+    }
+
+    /** [httpStatus] is for the log only; null when there was no answer at all. */
+    data class RetryLater(val httpStatus: Int? = null) : AppleVerifyOutcome {
+        override val mayFinish: Boolean get() = false
+    }
+
+    /** The `outcome` of a `support.verified` row. Never the payload. */
+    val label: String
+        get() = when (this) {
+            is Credited -> if (newlyRecorded) "credited" else "already_credited"
+            is Refused -> "rejected:$reason${if (final) "" else ":kept"}"
+            is RetryLater -> "retry:${httpStatus ?: "network"}"
+        }
+
+    companion object {
+        /**
+         * Reads an HTTP answer. Pure, so the mapping is tested without a server.
+         *
+         * Only a 200 with `ok` credits, and only a 400 with a body refuses. A
+         * server from before I12-02 answers a refusal without `final`, which
+         * reads as "keep it": the safe direction, since keeping costs one more
+         * request next launch and finishing can lose a payment.
+         */
+        fun from(httpStatus: Int, body: AppleVerifyResponse?): AppleVerifyOutcome = when {
+            httpStatus in 200..299 && body?.ok == true -> Credited(newlyRecorded = body.recorded)
+            httpStatus == 400 && body != null -> Refused(body.reason ?: "rejected", final = body.final)
+            else -> RetryLater(httpStatus)
+        }
+    }
+}
 
 /** The backend's answer from `POST /support-money/verify-play`. */
 @kotlinx.serialization.Serializable

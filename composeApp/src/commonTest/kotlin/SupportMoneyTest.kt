@@ -131,6 +131,56 @@ class SupportMoneyTest {
         assertTrue(showsBadge(server, SupportState(), now))
     }
 
+    // ── The remembered answer (a failed profile request) ──
+    //
+    // Found by the device UI tests on 2026-11-30: a burst of launches hit
+    // staging's /user rate limit, the profile request got 429, `server` stayed
+    // null, and an active supporter's badge vanished for the whole session.
+
+    @Test
+    fun a_failed_request_keeps_a_supporters_badge_from_the_last_answer() {
+        val remembered = SupportState(serverActiveUntilMs = now + 10 * 86_400_000L)
+        assertTrue(showsBadge(null, remembered, now))
+    }
+
+    @Test
+    fun the_remembered_badge_never_outlives_the_end_the_server_gave_it() {
+        // Late is allowed (an answer from a previous session); longer is not.
+        val until = now + 1_000L
+        val remembered = SupportState(serverActiveUntilMs = until)
+        assertTrue(showsBadge(null, remembered, until - 1))
+        assertFalse(showsBadge(null, remembered, until))
+        assertFalse(showsBadge(null, remembered, until + 86_400_000L))
+    }
+
+    @Test
+    fun a_fresh_no_beats_a_remembered_yes() {
+        // The remembered answer only fills the gap before a fresh one. Once the
+        // server has answered this session, its answer stands, "no" included.
+        val remembered = SupportState(serverActiveUntilMs = now + 10 * 86_400_000L)
+        assertFalse(showsBadge(SupportMoneyView(isActiveSupporter = false), remembered, now))
+    }
+
+    @Test
+    fun a_fresh_yes_lapses_at_its_own_end_while_the_app_stays_open() {
+        val server = SupportMoneyView(isActiveSupporter = true, activeUntilMs = now + 1_000L)
+        assertTrue(showsBadge(server, SupportState(), now))
+        assertFalse(showsBadge(server, SupportState(), now + 1_000L))
+    }
+
+    @Test
+    fun a_server_without_the_end_field_is_believed_as_before() {
+        // Production before this change sends no `activeUntilMs` (0): a "yes"
+        // must still show, exactly as it did.
+        assertTrue(showsBadge(SupportMoneyView(isActiveSupporter = true), SupportState(), now))
+    }
+
+    @Test
+    fun nothing_remembered_is_still_no_badge() {
+        // A record from before the field existed decodes as 0.
+        assertFalse(showsBadge(null, SupportState(serverActiveUntilMs = 0L), now))
+    }
+
     @Test
     fun the_server_saying_no_does_not_cancel_a_payment_taken_seconds_ago() {
         // The webhook has not landed yet, so the server honestly says no while

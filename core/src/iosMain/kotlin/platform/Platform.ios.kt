@@ -28,6 +28,8 @@ import com.stationly.core.util.LineShortNames
 import com.stationly.core.util.LineStatusRanker
 import com.stationly.core.util.MultiLineBoardProcessor
 import com.stationly.core.util.StationlyFormatters
+import com.stationly.core.util.WidgetNoticeBuilder
+import com.stationly.core.repository.StationNoticeStore
 import com.stationly.core.util.parseHHmm
 import com.stationly.core.util.resolveBoardFallbackCopy
 import kotlinx.datetime.LocalTime
@@ -502,6 +504,14 @@ class IosWidgetManager : WidgetManager {
         // let two boards written together disagree about that at a boundary,
         // for no benefit.
         val nowMs = (NSDate().timeIntervalSince1970 * 1000).toLong()
+        // The stored closures, read once before any board is built (a push or
+        // background launch may not have loaded them yet), and the served flag
+        // that decides whether they apply: without the cached config a write from
+        // a process no screen started would see the flag off, drop the closure
+        // from the widget and put a closed station's trains back on it. Neither
+        // fails the write; `ensureLoaded` is a no-op once a config is adopted.
+        runCatching { com.stationly.core.config.SduiConfig.ensureLoaded() }
+        runCatching { StationNoticeStore.ensureLoaded() }
         val boards = byStation.map { (id, selections) ->
             buildBoard(id, selections, prefs[id] ?: BoardConfig(), nowMs)
         }
@@ -640,7 +650,20 @@ class IosWidgetManager : WidgetManager {
         // FETCHED from — that is the bus group key, and this is the last moment
         // it exists. See MultiLineBoardProcessor.Feed.stationId.
         val isBus = MultiLineBoardProcessor.isBus(first?.mode)
-        val feeds = boards.map { selection ->
+
+        // ── Station closures (I12-13) ── the Android widget's rule
+        // (`DepartureWidgetProvider.noticesFor`): a board a notice HIDES is left
+        // out of the departures, and the notice itself travels for the extension
+        // to draw. Off, and nothing here changes, unless `flag.stationStatus.show`
+        // (checked inside `StationNoticeStore.forBoard`).
+        val noticed = boards.mapNotNull { selection ->
+            val platforms = sql.getPredictions(selection.station, selection.line, selection.direction)
+                .map { it.platform }
+            StationNoticeStore.forBoard(selection, nowMs, platforms)?.let { selection to it }
+        }.toMap()
+        val openBoards = boards.filterNot { noticed[it]?.hides == true }
+
+        val feeds = openBoards.map { selection ->
             MultiLineBoardProcessor.Feed(
                 stationId = selection.station,
                 line = selection.line,
@@ -686,8 +709,10 @@ class IosWidgetManager : WidgetManager {
         // strip that changed its subject on the per-minute timeline was tried
         // for the marquee and read as broken. The worst line is the one that
         // changes a journey anyway.
-        val status = LineStatusRanker.rotation(
-            boards.distinctBy { it.mode to it.line }.map { board ->
+        // Of the boards still open, if any is: a closed one's line is not the
+        // story (Android's rule too).
+        val worst = LineStatusRanker.rotation(
+            openBoards.ifEmpty { boards }.distinctBy { it.mode to it.line }.map { board ->
                 val s = sql.getLineStatus(board.mode, board.line)
                 LineStatusRanker.Entry(
                     lineLabel = LineShortNames.displayName(board.line),
@@ -701,13 +726,22 @@ class IosWidgetManager : WidgetManager {
                     reason = StationlyFormatters.formatStatusReason(s?.reason ?: "").trim(),
                 )
             }
-        ).firstOrNull()?.let { entry ->
+        ).firstOrNull()
+        val status = worst?.let { entry ->
             val label = LineStatusRanker.label(entry)
             // "Northern Part Closure: reason" — the strip splits on the first
             // colon and renders what precedes it bold, exactly as the home
             // board bolds the label and trails the reason.
             if (entry.reason.isNotBlank()) "$label: ${entry.reason}" else label
         }
+        val notice = WidgetNoticeBuilder.build(
+            boards = boards,
+            noticed = noticed,
+            raw = StationNoticeStore.all.value,
+            openStatus = worst?.let { LineStatusRanker.label(it) to it.reason }
+                ?.takeIf { openBoards.isNotEmpty() },
+            nowMs = nowMs,
+        )
         val lines = boards.map { it.line }.distinct()
 
         val wireGroups = groups.map { group ->
@@ -760,6 +794,7 @@ class IosWidgetManager : WidgetManager {
             // [WidgetBoard.rowCap].
             rowCap = prefs.rowCap,
             groups = wireGroups,
+            notice = notice,
             // Flattened FROM the groups rather than built alongside them, so the
             // legacy flat keys and an older extension build can never show a
             // different board from the one the groups describe.

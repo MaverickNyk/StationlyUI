@@ -72,6 +72,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.stationly.app.ui.util.boardMarquee
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1351,7 +1353,7 @@ private fun StationHeader(
                 // `fill = false` next to a spacer that also weighted 1f, which
                 // splits the free space evenly between them: a long station name
                 // ellipsised at half the row with the other half left blank.
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag(TestTags.Home.STATION_NAME),
             )
             // ── ONE chevron, carrying two facts ──
             //
@@ -1422,7 +1424,7 @@ private fun StationHeader(
                 }
                 Spacer(Modifier.width(2.dp))
             }
-            IconButton(onClick = hapticClick(onClick = onOpenSettings), modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = hapticClick(onClick = onOpenSettings), modifier = Modifier.testTag(TestTags.Home.STATION_SETTINGS).size(34.dp)) {
                 Icon(
                     Icons.Rounded.Tune,
                     "$stationName settings",

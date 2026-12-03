@@ -36,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,6 +75,7 @@ fun WhatsNewScreen(
     Box(
         Modifier
             .fillMaxSize()
+            .testTag(TestTags.WhatsNew.SCREEN)
             .background(t.canvas)
             // Swallow taps, so nothing reaches the home screen underneath.
             .clickable(
@@ -140,22 +143,22 @@ fun WhatsNewScreen(
                 // button and takes the filled style.
                 val supportShown = showSupport && content.cta.isNotBlank()
                 if (supportShown) {
-                    WhatsNewButton(content.cta, filled = true, onClick = onSupport)
+                    WhatsNewButton(content.cta, filled = true, testTag = TestTags.WhatsNew.SUPPORT, onClick = onSupport)
                 }
-                WhatsNewButton(content.done, filled = !supportShown, onClick = { onDone("button") })
+                WhatsNewButton(content.done, filled = !supportShown, testTag = TestTags.WhatsNew.DONE, onClick = { onDone("button") })
             }
         }
     }
 }
 
 @Composable
-private fun WhatsNewButton(label: String, filled: Boolean, onClick: () -> Unit) {
+private fun WhatsNewButton(label: String, filled: Boolean, testTag: String, onClick: () -> Unit) {
     val t = LocalThemeTokens.current
     Surface(
         color = if (filled) t.primary else t.canvas,
         shape = RoundedCornerShape(14.dp),
         border = if (filled) null else androidx.compose.foundation.BorderStroke(1.dp, t.primary.copy(alpha = 0.5f)),
-        modifier = Modifier.fillMaxWidth().pressScale(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().testTag(testTag).pressScale(onClick = onClick),
     ) {
         Text(
             label,

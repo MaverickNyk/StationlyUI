@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -77,8 +78,16 @@ data class SupportUiState(
      * or the device paid recently" is pinning a rule the app might not be
      * running, which is the one thing a regression test must never do.
      */
-    fun isSupporterAt(nowMs: Long): Boolean =
-        server?.isActiveSupporter == true || local.contributedOptimistically(nowMs)
+    fun isSupporterAt(nowMs: Long): Boolean {
+        if (local.contributedOptimistically(nowMs)) return true
+        val answer = server
+        // No answer yet this session (not asked, or the request failed): the
+        // server's previous answer, but only up to the end the server gave it.
+        if (answer == null) return nowMs < local.serverActiveUntilMs
+        // A fresh answer is the authority. Its own end, when the server sent
+        // one, also lapses a badge that runs out while the app stays open.
+        return answer.isActiveSupporter && (answer.activeUntilMs == 0L || nowMs < answer.activeUntilMs)
+    }
 
     /**
      * Has the server actually answered for this account yet?
@@ -182,6 +191,8 @@ internal fun SupportUiState.askTriggerAt(
     homeMoment: Int?,
     reviewAskedMs: Long = 0L,
 ): String? {
+    // A device UI test run: no ask over a test (see UiTestMode).
+    if (com.stationly.app.testing.UiTestMode.quietPrompts) return null
     if (!config.isOfferable) return null
     if (!bannerEnabled) return null
     // Never ask an existing supporter, and never ask before we KNOW whether
@@ -211,6 +222,15 @@ internal fun SupportUiState.askTriggerAt(
 }
 
 internal fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
+
+/**
+ * After a failed profile fetch, try again after these gaps, then wait for the
+ * next screen entry. Short first (a launch-time blip), long last (a rate limit
+ * clears in minutes, not seconds). Four tries in about three minutes: well
+ * inside what the `/user` endpoints allow, and the remembered answer holds a supporter's
+ * badge meanwhile.
+ */
+internal val RETRY_DELAYS_MS = longArrayOf(5_000L, 20_000L, 60_000L, 120_000L)
 
 /** Ordinary screen entries refetch at most this often. An account CHANGE ignores it. */
 private val fetchMinIntervalMs: Long
@@ -257,6 +277,9 @@ class SupportViewModel(
 
     /** When the profile was last fetched, so ordinary screen entries do not spam it. */
     private var lastFetchMs = 0L
+
+    /** The pending retry after a failed fetch; replaced by any newer attempt. */
+    private var retryJob: Job? = null
 
     /** Serialises [syncAccount]; see the note inside it for what races without this. */
     private val syncMutex = Mutex()
@@ -307,7 +330,22 @@ class SupportViewModel(
      * @param force skip the debounce, for moments where something is KNOWN to
      *   have changed rather than merely suspected, such as a checkout return.
      */
-    fun syncAccount(force: Boolean = false) {
+    fun syncAccount(force: Boolean = false) = syncAccount(force, attempt = 0)
+
+    /**
+     * Try a failed fetch again, on a backoff: [RETRY_DELAYS_MS], then stop
+     * until the next screen entry. Only for the account it failed for.
+     */
+    private fun scheduleRetry(uid: String, attempt: Int) {
+        val delayMs = RETRY_DELAYS_MS.getOrNull(attempt) ?: return
+        retryJob?.cancel()
+        retryJob = viewModelScope.launch {
+            delay(delayMs)
+            if (boundUid == uid) syncAccount(force = true, attempt = attempt + 1)
+        }
+    }
+
+    private fun syncAccount(force: Boolean, attempt: Int) {
         viewModelScope.launch {
             // Serialised, and this is not belt-and-braces. Home and Profile each
             // call `onHomeConfig` from their own `LaunchedEffect`, so two of
@@ -322,6 +360,9 @@ class SupportViewModel(
                 val uid = resolveUid()
 
                 if (uid != boundUid) {
+                    // A retry belongs to the account it was scheduled for.
+                    retryJob?.cancel()
+                    retryJob = null
                     boundUid = uid
                     // ONE emission for the whole rebind. It used to be two, and
                     // every collector recomposed twice per account change for a
@@ -359,10 +400,23 @@ class SupportViewModel(
                 // account with no contributions, so the empty view is the
                 // server's way of saying "none", and it must be recorded as one.
                 val profile = runCatching { NetworkModule.sduiApi.getUserProfile(uid) }.getOrNull()
-                    ?: return@withLock
+                if (profile == null) {
+                    // Not left until the next screen entry a minute or more
+                    // away: the badge of a supporter rides on this answer (the
+                    // remembered one covers the gap, see isSupporterAt).
+                    scheduleRetry(uid, attempt)
+                    return@withLock
+                }
+                retryJob?.cancel()
+                retryJob = null
                 val view = profile.supportMoney ?: SupportMoneyView()
-                if (view != _uiState.value.server) {
-                    _uiState.value = _uiState.value.copy(server = view)
+                // Remember it for the next failed request. A "no" is
+                // remembered too (as 0), so a lapsed badge cannot come back.
+                val remembered = SupportStore.recordServerAnswer(
+                    if (view.isActiveSupporter) view.activeUntilMs else 0L,
+                )
+                if (view != _uiState.value.server || remembered != _uiState.value.local) {
+                    _uiState.value = _uiState.value.copy(server = view, local = remembered)
                 }
                 // A board added before the answer landed is still waiting to be
                 // judged. `evaluateBanner` now holds the moment until the server
