@@ -89,7 +89,21 @@ class SelectionRepository(
                 s.direction == it.direction 
             }
         }
-        
+
+        // And any row that already IS this board: (station, line, direction) is
+        // a board's identity. Without this a save of a board already on the
+        // device appended a second row. Seen on an iPhone on 2026-11-30: a
+        // `profile` reconcile and the login restore both set up the same four
+        // stations at sign-in, and the table held every board twice (the read
+        // side folds them, `SelectionDedupeTest`, so the screen looked right
+        // while the cache and the disk did not). The newer copy wins, at the top,
+        // which is where a save puts a board anyway.
+        currentSelections.removeAll { s ->
+            s.station == newSelection.station &&
+                s.line == newSelection.line &&
+                s.direction == newSelection.direction
+        }
+
         // Add new selection to the top (primary position)
         currentSelections.add(0, newSelection)
         

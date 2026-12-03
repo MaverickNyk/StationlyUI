@@ -73,6 +73,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -104,6 +106,7 @@ import com.stationly.app.ui.common.OfflineBanner
 import com.stationly.app.ui.whatsnew.WhatsNew
 import com.stationly.app.ui.support.SheetSource
 import com.stationly.app.ui.support.LocalSupport
+import com.stationly.app.ui.review.ReviewPrompt
 import com.stationly.app.ui.support.SupportBanner
 import com.stationly.app.ui.support.SupportMoment
 import com.stationly.app.ui.support.SupporterAvatarBadge
@@ -191,6 +194,7 @@ fun SummaryScreen(
     }
 
     Scaffold(
+        modifier = Modifier.testTag(TestTags.Home.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             SummaryTopBar(
@@ -860,6 +864,25 @@ fun SummaryScreen(
                 }
             }
 
+            // The rating prompt (I12-09): only once the board has shown live
+            // times, never beside What's new or the support banner, and a beat
+            // after the board settles so it does not land on top of the first
+            // look. ReviewPrompt holds every other rule (served thresholds).
+            val hasLiveTimes = predictions.values.any { it.isNotEmpty() }
+            LaunchedEffect(homeConfig, hasLiveTimes, supportState?.bannerVisible) {
+                if (!hasLiveTimes || homeConfig.isEmpty()) return@LaunchedEffect
+                kotlinx.coroutines.delay(REVIEW_ASK_DELAY_MS)
+                if (WhatsNew.content.value != null) return@LaunchedEffect
+                ReviewPrompt.consider(
+                    homeConfig = homeConfig,
+                    hasLiveTimes = true,
+                    activeDays = supportState?.local?.activeDays ?: 0,
+                    supportAskedMs = supportState?.local?.lastAskedMs ?: 0L,
+                    supportBannerUp = supportState?.bannerVisible == true,
+                    nowMs = kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
+                )
+            }
+
             val boardAdded by SupportMoment.boardAdded.collectAsStateWithLifecycle()
             LaunchedEffect(boardAdded?.nonce) {
                 if (boardAdded != null) {
@@ -877,7 +900,7 @@ fun SummaryScreen(
                     strings = supportState.strings,
                     boardCount = boardCount,
                     amountLabel = supportState.config.defaultTier
-                        ?.let { formatMoney(it.amountMinor, supportState.config.currency) }
+                        ?.let { com.stationly.app.ui.support.tierPriceLabel(it, supportState.config.currency) }
                         ?: "",
                     onSupport = { support.openSheet(SheetSource.BANNER) },
                     onDismiss = { support.onBannerDismissed() },
@@ -957,7 +980,7 @@ private fun SummaryTopBar(
             val showBadge = supportState?.isSupporter == true &&
                 supportState.config.badge.showOnHome
 
-            IconButton(onClick = hapticClick(onClick = onNavigateToProfile), modifier = Modifier.padding(start = 8.dp)) {
+            IconButton(onClick = hapticClick(onClick = onNavigateToProfile), modifier = Modifier.testTag(TestTags.Home.PROFILE).padding(start = 8.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     if (photoUrl != null) {
                         coil3.compose.AsyncImage(
@@ -1018,7 +1041,7 @@ private fun SummaryTopBar(
                 onClick = hapticClick(onClick = onAddStation),
                 shape = CircleShape,
                 color = primary.copy(alpha = 0.10f),
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.testTag(TestTags.Home.ADD_STATION).size(38.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1029,7 +1052,7 @@ private fun SummaryTopBar(
                     )
                 }
             }
-            IconButton(onClick = hapticClick(onClick = onOpenHomeSettings), modifier = Modifier.padding(end = 6.dp)) {
+            IconButton(onClick = hapticClick(onClick = onOpenHomeSettings), modifier = Modifier.testTag(TestTags.Home.SETTINGS).padding(end = 6.dp)) {
                 Icon(
                     Icons.Rounded.Settings,
                     contentDescription = "Home settings",
@@ -1315,3 +1338,6 @@ private fun BoxScope.IosActivityRefreshIndicator(
         }
     }
 }
+
+/** How long the board shows live times before the rating prompt may be asked for. */
+private const val REVIEW_ASK_DELAY_MS = 4_000L

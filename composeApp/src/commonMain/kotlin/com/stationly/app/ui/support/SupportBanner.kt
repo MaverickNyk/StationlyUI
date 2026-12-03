@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -133,7 +135,7 @@ fun SupportBanner(
         // which is honest about what just happened.
         enter = slideInVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) { it } + fadeIn(tween(220)),
         exit = slideOutVertically(tween(220)) { it } + fadeOut(tween(160)),
-        modifier = modifier,
+        modifier = modifier.testTag(TestTags.Support.BANNER),
     ) {
         Surface(
             color = t.cardElevated,
@@ -187,6 +189,7 @@ fun SupportBanner(
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
+                            .testTag(TestTags.Support.BANNER_DISMISS)
                             .pressScale(onClick = onDismiss)
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                     )
@@ -194,7 +197,7 @@ fun SupportBanner(
                     Surface(
                         color = t.primary,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.pressScale(onClick = onSupport),
+                        modifier = Modifier.testTag(TestTags.Support.BANNER_CTA).pressScale(onClick = onSupport),
                     ) {
                         Text(
                             cta,

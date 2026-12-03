@@ -1,0 +1,19 @@
+# Copy to uitest.local (git-ignored) and fill in. Read by scripts/ios-uitest.sh;
+# every UITEST_* value reaches the tests (see Core/TestConfig.swift).
+# Shell environment variables of the same name override this file.
+
+# A STAGING account that signs in with email and password. Needed by the
+# `account` suite, and by any suite when the phone is signed out.
+# Never a production account, never a real person's.
+UITEST_EMAIL=
+UITEST_PASSWORD=
+
+# Expected supporter state of the account the phone is signed in to: yes | no.
+# Leave empty to only check that home and profile agree.
+UITEST_EXPECT_SUPPORTER=
+
+# The station the `stations` suite adds and then deletes. Must NOT already be
+# on the phone's home (the suite refuses to touch one that is).
+UITEST_STATION_MODE=Tube
+UITEST_STATION_QUERY=Oxford Circus
+UITEST_STATION_NAME=Oxford Circus

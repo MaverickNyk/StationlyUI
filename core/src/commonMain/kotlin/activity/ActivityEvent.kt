@@ -234,17 +234,24 @@ object ActivityEvents {
     /**
      * What the store said. Props: `result` (purchased | pending | cancelled |
      * unavailable | failed | already_owned), `product`, `code` on failures.
-     * Android only: iOS's StoreKit flow lives in Swift and is left as it is.
+     * Both stores; iOS rows carry `store=apple` (StoreKitBridge, from 1.2).
      */
     const val SUPPORT_PURCHASE = "support.purchase"
     /**
-     * What OUR server said about a store purchase. Props: `outcome`, `product`.
-     * The row that catches a payment Google took and we never credited, which
-     * Google then refunds: the shape of the 2026-11-24 bug.
+     * What OUR server said about a store purchase. Props: `outcome`, `product`
+     * (iOS adds `store=apple`). The row that catches a payment a store took and
+     * we never credited: the shape of the 2026-11-24 bug.
      */
     const val SUPPORT_VERIFIED = "support.verified"
     /** The thank-you played. Props: `tier` when known. */
     const val SUPPORT_THANKS_SHOWN = "support.thanks_shown"
+
+    /**
+     * The app asked the store for its rating prompt (I12-09). Props: `requested`
+     * (false when the platform has no prompt wired). Whether the store then
+     * SHOWED it is not knowable: Apple does not say.
+     */
+    const val REVIEW_ASKED = "review.asked"
 
     // ── What's new (Android v1 → 2.0, once) ─────────────────────────────────
     const val WHATS_NEW_SHOWN = "whats_new.shown"

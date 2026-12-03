@@ -1,5 +1,13 @@
 package com.stationly.app.ui.support
 
+import com.stationly.core.activity.ActivityEvents
+import com.stationly.core.activity.ActivityLog
+import com.stationly.core.platform.PushTrace
+import com.stationly.core.service.AppleVerifyOutcome
+import com.stationly.core.service.NetworkModule
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 /**
  * On iOS, all support contributions are handled natively via Apple StoreKit 2
  * in compliance with App Store Review Guidelines 3.1.1 and 3.2.1(vii).
@@ -21,16 +29,75 @@ actual fun dismissCheckout() {
 }
 
 /**
- * Swift-to-Kotlin bridge for StoreKit 2 in-app purchases.
- * Swift registers its handler at app launch (via `StoreKitBridge.shared.handler = ...`).
+ * The Swift ↔ Kotlin seam for StoreKit 2 (`iosApp/StoreKitManager.swift`).
+ *
+ * Swift owns StoreKit (the sheet, `Transaction.updates`, `Transaction.unfinished`,
+ * `finish()`). Everything else is here, shared with Android's shape: the call
+ * to our server (through [NetworkModule], so the bearer and its refresh are the
+ * same as every other signed-in call), the funnel rows, the thank-you for a
+ * purchase credited on a later launch, and the on-sheet notices with served
+ * copy ([StoreNotice], `support_money.store.*`) instead of hard-coded alerts.
+ *
+ * Swift registers [handler] and [resumeHandler] at launch (AppDelegate).
  */
 object StoreKitBridge {
+    /** Starts a purchase. Set by Swift. */
     var handler: ((productId: String, amountMinor: Int, tierId: String) -> Unit)? = null
+
+    /** Sends every unfinished StoreKit transaction to the server. Set by Swift. */
+    var resumeHandler: (() -> Unit)? = null
 
     fun purchase(productId: String, amountMinor: Int, tierId: String): Boolean {
         val h = handler ?: return false
         h(productId, amountMinor, tierId)
         return true
+    }
+
+    /**
+     * Send one verified StoreKit transaction to the server and say whether
+     * Swift may `finish()` it ([AppleVerifyOutcome.mayFinish]). Never throws:
+     * any failure reads as "keep it".
+     *
+     * [interactive] is a purchase made just now (its thank-you already played);
+     * otherwise it is one found later (`Transaction.unfinished` or `.updates`),
+     * which gets its thank-you the first time the server credits it.
+     */
+    suspend fun verify(signedPayload: String, productId: String, transactionId: String, interactive: Boolean): Boolean =
+        withContext(Dispatchers.Default) {
+            val outcome = runCatching { NetworkModule.sduiApi.verifyApplePurchase(signedPayload) }
+                .getOrElse { if (it is kotlinx.coroutines.CancellationException) throw it else AppleVerifyOutcome.RetryLater() }
+            PushTrace.log("iap:verify $productId ${outcome.label}")
+            ActivityLog.record(
+                ActivityEvents.SUPPORT_VERIFIED,
+                mapOf("outcome" to outcome.label, "product" to productId, "store" to "apple"),
+            )
+            if (!interactive && outcome is AppleVerifyOutcome.Credited && outcome.newlyRecorded) {
+                SupportReturn.deliver(amount = null, tier = null, sessionId = "apple_$transactionId")
+            }
+            outcome.mayFinish
+        }
+
+    /** One `support.purchase` row: what StoreKit answered. See [ActivityEvents.SUPPORT_PURCHASE]. */
+    fun logPurchase(result: String, productId: String?, code: String?) {
+        val props = buildMap {
+            put("result", result)
+            put("store", "apple")
+            productId?.let { put("product", it) }
+            code?.let { put("code", it) }
+        }
+        ActivityLog.record(ActivityEvents.SUPPORT_PURCHASE, props)
+    }
+
+    /**
+     * Show a [StoreNotice] under the Pay button, by its name (UNAVAILABLE,
+     * FAILED, PENDING, FINISHING_PREVIOUS). The copy is served. An unknown name
+     * is ignored rather than crashing the purchase path.
+     */
+    /** StoreKit's `displayPrice` per product id, once products load (I12-14). */
+    fun setPrices(prices: Map<String, String>) = StorePrices.set(prices)
+
+    fun postNotice(name: String) {
+        StoreNotice.entries.firstOrNull { it.name == name }?.let(StoreNotices::post)
     }
 }
 
@@ -40,5 +107,13 @@ actual fun startNativePurchase(productId: String, amountMinor: Int, tierId: Stri
 
 actual fun nativeProductId(tier: SupportTier): String = tier.appleProductId
 
-/** No-op: StoreKit's `Transaction.updates` listener in Swift already does this. */
-actual fun resumeNativePurchases() {}
+/**
+ * Send any StoreKit transaction a previous run left unfinished (a failed
+ * server call, a purchase made signed out, an app killed mid-way). Swift walks
+ * `Transaction.unfinished`; see [StoreKitBridge.verify]. Called from
+ * [SupportViewModel.onHomeConfig], which every Home/Profile entry passes,
+ * including the first one after a sign-in.
+ */
+actual fun resumeNativePurchases() {
+    StoreKitBridge.resumeHandler?.invoke()
+}

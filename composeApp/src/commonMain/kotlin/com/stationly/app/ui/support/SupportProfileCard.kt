@@ -23,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -108,6 +110,7 @@ private fun SupportCardShell(
     borderWidth: Dp,
     washFrom: Float,
     washTo: Float,
+    testTag: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val t = LocalThemeTokens.current
@@ -115,7 +118,7 @@ private fun SupportCardShell(
         color = t.card,
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(borderWidth, t.primary.copy(alpha = borderAlpha)),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag(testTag),
     ) {
         Box {
             Box(
@@ -140,7 +143,10 @@ private fun SupportAskCard(
     progress: SupportProgress? = null,
 ) {
     val t = LocalThemeTokens.current
-    SupportCardShell(borderAlpha = 0.28f, borderWidth = 1.dp, washFrom = 0.10f, washTo = 0f) {
+    SupportCardShell(
+        borderAlpha = 0.28f, borderWidth = 1.dp, washFrom = 0.10f, washTo = 0f,
+        testTag = TestTags.Profile.SUPPORT_CARD_ASK,
+    ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     SupportGlyphTile(icon = config.icon, size = 44.dp, glyphSize = 21.sp)
                     Spacer(Modifier.width(13.dp))
@@ -178,7 +184,7 @@ private fun SupportAskCard(
                 Surface(
                     color = t.primary,
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().pressScale(onClick = onOpen),
+                    modifier = Modifier.fillMaxWidth().testTag(TestTags.Profile.SUPPORT_OPEN).pressScale(onClick = onOpen),
                 ) {
                     Text(
                         strings["support_money.profile.cta"] ?: "Support Stationly",
@@ -219,7 +225,10 @@ private fun SupporterStateCard(
     onOpen: () -> Unit,
 ) {
     val t = LocalThemeTokens.current
-    SupportCardShell(borderAlpha = 0.55f, borderWidth = 1.5.dp, washFrom = 0.22f, washTo = 0.06f) {
+    SupportCardShell(
+        borderAlpha = 0.55f, borderWidth = 1.5.dp, washFrom = 0.22f, washTo = 0.06f,
+        testTag = TestTags.Profile.SUPPORT_CARD_SUPPORTER,
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             SupporterEmblem(size = 48.dp)
             Spacer(Modifier.width(13.dp))
@@ -268,7 +277,7 @@ private fun SupporterStateCard(
                 color = Color.Transparent,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, t.primary.copy(alpha = 0.5f)),
-                modifier = Modifier.fillMaxWidth().pressScale(onClick = onOpen),
+                modifier = Modifier.fillMaxWidth().testTag(TestTags.Profile.SUPPORT_OPEN).pressScale(onClick = onOpen),
             ) {
                 Text(
                     strings["support_money.profile.cta.supporter"] ?: "Support again",

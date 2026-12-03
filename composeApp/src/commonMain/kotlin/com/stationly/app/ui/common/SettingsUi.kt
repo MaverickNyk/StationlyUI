@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -177,9 +178,12 @@ fun SettingsActionRow(
     onClick: () -> Unit,
     tint: Color = MaterialTheme.colorScheme.onSurface,
     enabled: Boolean = true,
+    /** For the device UI tests ([com.stationly.app.testing.TestTags]); no effect on what is shown. */
+    testTag: String? = null,
 ) {
     Row(
         modifier = Modifier
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.4f)
             .pressHighlight(onClick = onClick, enabled = enabled)

@@ -265,7 +265,9 @@ fun App(
                 //
                 // Under the support sheet, so its Support button opens the
                 // sheet on top of it; the screen closes as the sheet opens.
-                whatsNew?.let { content ->
+                // Held back (not dismissed) during a device UI test run, so the
+                // phone's owner still gets it on their own next launch.
+                whatsNew?.takeUnless { com.stationly.app.testing.UiTestMode.quietPrompts }?.let { content ->
                     WhatsNewScreen(
                         content = content,
                         showSupport = support.config.isOfferable,

@@ -2,6 +2,7 @@ import UIKit
 import FirebaseCore
 import GoogleSignIn
 import WidgetKit
+import StoreKit
 import composeApp
 
 /// ## No Firebase Messaging on iOS
@@ -46,6 +47,15 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         // a brand new device id and leaves a ghost session behind on the server.
         // See DeviceIdentityStore.
         DeviceIdentityStore.sync()
+
+        // Device UI tests (StationlyUITests) launch with these. DEBUG only, so
+        // no TestFlight or App Store binary can be switched by anything. Set
+        // before the first Compose frame reads them. See UiTestMode.kt.
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-StationlyUITestQuiet") {
+            UiTestMode.shared.quietPrompts = true
+        }
+        #endif
 
         let firebaseReady = configureFirebaseIfAvailable()
         if firebaseReady {
@@ -115,6 +125,24 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
                     amountMinor: amountMinor.intValue,
                     tierId: tierId
                 )
+            }
+        }
+        // The rating prompt (I12-09). Shared code decides WHEN (ReviewPrompt,
+        // served thresholds); Apple decides whether it actually appears.
+        StoreReviewBridge.shared.handler = {
+            Task { @MainActor in
+                guard let scene = UIApplication.shared.connectedScenes
+                    .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
+                else { return }
+                AppStore.requestReview(in: scene)
+            }
+        }
+        // Unfinished transactions (I12-03): shared code asks on every Home
+        // entry via `resumeNativePurchases()`, which is also the first moment
+        // after a sign-in.
+        StoreKitBridge.shared.resumeHandler = {
+            Task { @MainActor in
+                StoreKitManager.shared.resumeUnfinished()
             }
         }
         Task { @MainActor in

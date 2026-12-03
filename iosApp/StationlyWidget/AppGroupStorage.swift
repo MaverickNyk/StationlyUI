@@ -383,6 +383,50 @@ struct BoardGroup: Codable, Identifiable {
     }
 }
 
+extension BoardFeed {
+    /// This feed's key in `WidgetNotice.hidden`: `WidgetNoticeBuilder.feedKey` in Kotlin.
+    var noticeKey: String { "\(line)|\(direction)" }
+}
+
+// MARK: - WidgetNotice
+
+/// A station closure as the app sends it. Mirrors `WidgetNotice` in
+/// `core/commonMain/.../util/WidgetNoticeBuilder.kt`; both sides change together.
+/// Every decision (which boards it hides, which words fit) is made there, by the
+/// same rules as the Android widget. This side only draws.
+struct WidgetNotice: Codable, Equatable {
+    /// "Station closed", "Exit only", "Closes 23:35".
+    let title: String
+    /// The status strip: bold part, then the rest.
+    let strip: String
+    let stripText: String
+    /// Every board here is hidden: the message replaces the departures.
+    let closed: Bool
+    /// The lines under the title, for the small widget and for medium/large.
+    let rowsNarrow: [String]
+    let rowsWide: [String]
+    /// Feeds the notice hides, as "line|direction" (see `BoardFeed.noticeKey`).
+    let hidden: [String]
+    /// Epoch seconds. Past it, ignore the notice until the app writes again.
+    let validUntil: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        strip = try c.decodeIfPresent(String.self, forKey: .strip) ?? ""
+        stripText = try c.decodeIfPresent(String.self, forKey: .stripText) ?? ""
+        closed = try c.decodeIfPresent(Bool.self, forKey: .closed) ?? false
+        rowsNarrow = try c.decodeIfPresent([String].self, forKey: .rowsNarrow) ?? []
+        rowsWide = try c.decodeIfPresent([String].self, forKey: .rowsWide) ?? []
+        hidden = try c.decodeIfPresent([String].self, forKey: .hidden) ?? []
+        validUntil = try c.decodeIfPresent(Int.self, forKey: .validUntil) ?? 0
+    }
+
+    /// Whether this notice hides [feed]: its trains must stay off the widget,
+    /// including after the extension's own refresh.
+    func hides(_ feed: BoardFeed) -> Bool { hidden.contains(feed.noticeKey) }
+}
+
 // MARK: - WidgetData
 
 struct WidgetData {
@@ -424,6 +468,17 @@ struct WidgetData {
     /// family can physically draw, since a medium widget has room for three rows
     /// however high the setting goes. See `BoardMetrics.rows(for:)`.
     var rowCap: Int = 3
+
+    /// A station closure, decided by the app in shared Kotlin (I12-13). Read it
+    /// through `activeNotice(at:)`, never raw: past its `validUntil` the app has
+    /// to decide again, and until it does the board is drawn as if there were none.
+    var notice: WidgetNotice? = nil
+
+    /// [notice], if it still holds at [date].
+    func activeNotice(at date: Date) -> WidgetNotice? {
+        guard let notice, date.timeIntervalSince1970 < TimeInterval(notice.validUntil) else { return nil }
+        return notice
+    }
 
     /// Why this board has nothing to draw. Set ONLY by the factories below, so
     /// the four states cannot overlap or need a precedence rule between them.
@@ -1217,16 +1272,18 @@ class AppGroupStorage {
         // its flat predictions are grouped locally — see `fallbackGroups` for
         // why that is safe only as a fallback. The window is one push long.
         guard !board.groups.isEmpty else {
-            return WidgetData(
+            var legacy = WidgetData(
                 stationName: board.stationName, lineName: board.lineName,
                 lineDisplay: lineDisplay, direction: board.direction, mode: board.mode,
                 departures: board.predictions, status: board.status ?? "",
                 lastUpdated: lastUpdated, isEmpty: false,
                 stationId: board.id, feeds: board.feeds, rowCap: board.rowCap
             )
+            legacy.notice = board.notice
+            return legacy
         }
 
-        return WidgetData(
+        var data = WidgetData(
             stationName: board.stationName,
             lineName: board.lineName,
             lineDisplay: lineDisplay,
@@ -1240,6 +1297,8 @@ class AppGroupStorage {
             feeds: board.feeds,
             rowCap: board.rowCap
         )
+        data.notice = board.notice
+        return data
     }
 
     /// Mirrors `core/iosMain/platform/WidgetAppGroup.kt`. Both sides change together.
@@ -1270,6 +1329,9 @@ class AppGroupStorage {
         /// `readWidgetData` handles by grouping `predictions` locally.
         let groups: [BoardGroup]
         let predictions: [DepartureRow]
+        /// A station closure (I12-13). Absent on older boards and when none applies.
+        /// `try?`, so a malformed notice can never cost the whole board.
+        let notice: WidgetNotice?
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1289,11 +1351,12 @@ class AppGroupStorage {
             self.rowCap = max(1, try c.decodeIfPresent(Int.self, forKey: .rowCap) ?? 3)
             self.groups = try c.decodeIfPresent([BoardGroup].self, forKey: .groups) ?? []
             self.predictions = try c.decodeIfPresent([DepartureRow].self, forKey: .predictions) ?? []
+            self.notice = (try? c.decodeIfPresent(WidgetNotice.self, forKey: .notice)) ?? nil
         }
 
         private enum CodingKeys: String, CodingKey {
             case id, stationId, stationName, lineName, lineDisplay, direction, mode
-            case status, lastUpdated, feeds, rowCap, groups, predictions
+            case status, lastUpdated, feeds, rowCap, groups, predictions, notice
         }
     }
 

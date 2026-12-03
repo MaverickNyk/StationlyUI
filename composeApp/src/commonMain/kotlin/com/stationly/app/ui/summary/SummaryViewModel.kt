@@ -30,6 +30,7 @@ import com.stationly.core.model.user.BoardConfig
 import com.stationly.core.model.user.HomeLayout
 import com.stationly.core.repository.UserSettings
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -194,6 +195,33 @@ class SummaryViewModel(
             runCatching {
                 RouteTextBackfill.run(selectionRepository, oncePerProcess = true) { MultiLineBoardProcessor.isBus(it.mode) && RouteTextBackfill.lacksText(it) }
             }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+        // Ask about closures whenever the answer could have changed: the flag
+        // turning on (it arrives with home-config, often just after the launch
+        // refresh asked with it still off, and that ask was a silent no-op), or
+        // the set of stops changing (a board just added at a closed stop).
+        // Found on an iPhone, 2026-11-30 (I12-13): with no FCM topic to cover the
+        // gap, a new board at a closed stop showed buses until the next resume.
+        // `refresh` skips a repeat within 20 s, so this costs one request per
+        // real change.
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                com.stationly.core.config.FeatureFlags.on,
+                selectionRepository.selections,
+            ) { flags, selections ->
+                (com.stationly.core.config.FeatureFlags.STATION_STATUS in flags) to
+                    selections.map { it.station }.toSet()
+            }
+                .distinctUntilChanged()
+                .collect { (on, stops) ->
+                    if (!on || stops.isEmpty()) return@collect
+                    runCatching {
+                        StationNoticeStore.ensureLoaded()
+                        StationNoticeStore.refresh(selectionRepository.selections.value) {
+                            NetworkModule.tflApi.getStationNotices(it)
+                        }
+                    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                }
         }
         viewModelScope.launch {
             selectionRepository.selections.collect { newSelections ->

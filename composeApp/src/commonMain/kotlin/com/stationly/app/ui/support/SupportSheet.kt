@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -92,10 +94,11 @@ fun SupportSheet(
 
     val customHint = strings["support_money.sheet.custom_hint"]
         ?: "Pick whatever amount feels right on the next screen."
+    val selectedPrice = selected?.let { tierPriceLabel(it, config.currency) }
     val amountLabel = if (custom || selected == null) {
         strings["support_money.sheet.custom_cta"] ?: "Choose an amount"
     } else {
-        formatMoney(selected!!.amountMinor, config.currency)
+        selectedPrice!!
     }
 
     ModalBottomSheet(
@@ -107,6 +110,7 @@ fun SupportSheet(
         Column(
             Modifier
                 .fillMaxWidth()
+                .testTag(TestTags.Support.SHEET)
                 .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 20.dp),
@@ -270,6 +274,7 @@ fun SupportSheet(
                     border = BorderStroke(1.dp, if (custom) t.primary else t.borderSubtle),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .testTag(TestTags.Support.CUSTOM)
                         // See the tier card: conditional on it being a real
                         // change, which the modifier cannot see.
                         .pressScale(haptic = null, onClick = {
@@ -300,6 +305,7 @@ fun SupportSheet(
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag(TestTags.Support.PAY)
                     .pressScale(onClick = {
                         val tierToPay = if (custom) null else (selected ?: config.defaultTier)
                         val opened = onPay(tierToPay)
@@ -371,7 +377,7 @@ private fun TierChip(
         // `haptic = null`: the caller fires SELECTION, but only when the
         // selection actually CHANGES. That condition is invisible from here, and
         // a chip re-tapped at its current value should not buzz.
-        modifier = modifier.pressScale(onClick = onClick, haptic = null),
+        modifier = modifier.testTag(TestTags.Support.TIER).pressScale(onClick = onClick, haptic = null),
     ) {
         Column(
             Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 4.dp),
@@ -379,7 +385,7 @@ private fun TierChip(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                formatMoney(tier.amountMinor, currency),
+                tierPriceLabel(tier, currency),
                 color = if (selected) t.primary else t.textPrimary,
                 fontSize = 19.sp,
                 fontWeight = FontWeight.Black,

@@ -27,20 +27,252 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 
 | ID | Item | Kind | Where | Status |
 |---|---|---|---|---|
-| I12-01 | Q5: existing iPhone databases fail to open after the update | **Blocker** | Kotlin iosMain | To do |
-| I12-02 | Apple payment check on the server accepts anyone | **Blocker** (security) | Backend | To do |
-| I12-03 | App finishes the Apple purchase before the server records it | **Blocker** (money) | Swift | To do |
+| I12-01 | Q5: existing iPhone databases fail to open after the update | **Blocker** | Kotlin iosMain | **Device-verified 2026-11-30** (1.1 → 1.2 in place, iPhone 11) |
+| I12-02 | Apple payment check on the server accepts anyone | **Blocker** (security) | Backend | Built + tested (local, `dev_iap_verify_auth`); **on staging 2026-11-30**, production to do |
+| I12-03 | App finishes the Apple purchase before the server records it (+ multi-tap Pay bug) | **Blocker** (money) | Swift + shared Kotlin | **Device-verified 2026-11-30** (sandbox: credit once, offline kept then resent, no double credit) |
 | I12-04 | Boards dropped by a background sync (AV2-11.33) | Free with build | Shared Kotlin | Fixed, verify on iPhone |
 | I12-05 | 2.0 QA fixes and shared improvements | Free with build | Shared Kotlin | Fixed, verify on iPhone |
-| I12-06 | Support funnel logging and What's new screen | Free with build | Shared Kotlin | Built, verify on iPhone |
-| I12-07 | Board order never syncs from an iPhone (AV2-11.51a) | Gap | Kotlin iosMain | To do |
-| I12-08 | Widget pager remembers a position, not a platform | Gap | Swift (widget) | To do |
-| I12-09 | "Rate Stationly" prompt at a good moment | New | Swift + shared | To do |
-| I12-12 | Verified email accounts saved as "Unverified" (all platforms) | Bug | Backend + shared Kotlin + Swift | To do |
-| I12-10 | Turn on the support ask on open for iOS | After release | Backend config | To do (after 1.2 is live) |
+| I12-06 | Support funnel logging and What's new screen | Parity | Shared Kotlin + iOS marker + iPhone copy | **Device-verified 2026-11-30** (copy is a draft for the owner) |
+| I12-07 | Board order never syncs from an iPhone (AV2-11.51a) | Gap | Kotlin iosMain | Built (local), device test to do |
+| I12-08 | Widget pager remembers a position, not a platform | Gap | Swift (widget) | Built (local), device test to do |
+| I12-09 | "Rate Stationly" prompt at a good moment | New | Swift + shared + backend | **Device-verified 2026-11-30** (`prompts` UI suite: Apple's prompt shown when due; held back in quiet mode) |
+| I12-12 | Verified email accounts saved as "Unverified" (all platforms) | Bug | Backend + shared Kotlin | Built (local); backfill script ready for the owner |
+| I12-13 | Station closures on iOS (widget in Swift, flag for `ios`, live updates without FCM) | Parity (2.0) | Swift widget + shared Kotlin + backend | **Device-verified 2026-11-30** (board + widget at Penton Street, a real closure; live over the socket at Bow Church DLR via the `closure` UI suite, no REST call in between) |
+| I12-14 | Support prices in the buyer's currency (StoreKit `displayPrice`) | Parity (2.0 list) | Swift + shared | **Device-verified 2026-11-30** by the UI test suite (`SupportTests`: every tier shows an App Store price) |
+| I12-10 | Turn on the support ask on open for iOS | Parity | Backend default | Done (default `android,ios`, staging live) |
 | I12-11 | Release: version bump, guard removal, TestFlight, submit | Release | Config + owner | To do |
 
 Owner actions are in §5. Items for 1.3 are in §6.
+
+### Progress log (newest first)
+
+**2026-11-30, supporter badge survives a failed profile request (owner: "I
+want it fixed").** Found by the UI tests: a 429 (or any failed fetch) left
+`server` null and hid an active supporter's badge for the session; the same
+weakness as the badge missing after the earlier Apple sign-in. Fix, both sides:
+- Backend (`dev_iap_verify_auth`, on staging): the profile's `supportMoney`
+  carries `activeUntilMs`, the end of the badge as the server computed it (the
+  app still never learns the window). Additive. 333/333 tests.
+- App (shared Kotlin, so Android 2.0 too): `SupportState.serverActiveUntilMs`
+  remembers the last answer per account; with no fresh answer the badge shows
+  only while now < that instant (late, never longer). A fresh answer always
+  wins, "no" included, and a fresh "yes" lapses at its own end in-session. A
+  failed fetch retries at 5 s, 20 s, 60 s, 120 s. 6 new tests (core 666,
+  composeApp 112 green; Android compiles).
+- Device: regression 10/10 on the new build; the phone remembers 30 Dec
+  16:24 IST (30 days after the latest entry); `badge` UI suite pushed the
+  account into 429s and the badge stayed (server log: 14 profile GETs, all 429).
+- Production needs the backend deploy for the remembered answer to exist; an
+  app without it behaves as before plus the retries.
+
+**2026-11-30, device UI test framework built (owner: "build it as a big
+corporation would").** XCUITest target `StationlyUITests` driving the real app
+on the iPhone, staging only, never a simulator. Guide:
+[`IOS_UI_TESTS.md`](IOS_UI_TESTS.md); runner `scripts/ios-uitest.sh <suite>`.
+Layers: identifier contract (`TestTags.kt` → generated `A11yID.swift`, checked
+before every run) → screen robots → flows (`StationSetupFlow`, `AccountFlow`,
+`SupportFlow`) → suites (`smoke`, `stations`, `profile`, `support`, `account`,
+groups `regression`/`full`). Quiet mode (`-StationlyUITestQuiet`, DEBUG only)
+holds back the rating prompt, What's new and the support ask during tests.
+App change: test tags on ~35 controls in 13 shared screens (no visible effect;
+Android unaffected, gate green). First full regression on the iPhone: 10/10
+(one rerun: a phone call landed mid-test, seen in the run's screen recording).
+Findings from building it:
+- Staging's `/user/*` limit is 60 per account per 15 minutes; one launch per
+  test exceeded it, the profile fetch got 429 and the app hid the supporter
+  badge. The framework now reuses the app between tests (5 launches a run).
+  App weakness exposed (same one as the post-sign-in missing badge): one failed
+  profile fetch hides a real supporter's badge for that session. Fix offered,
+  not made.
+- `build-for-testing` + `test-without-building` cannot launch the app on this
+  setup (CoreDeviceError 10004); the runner uses incremental `xcodebuild test`.
+Not run yet: `account` suite (needs a staging email test account in
+`uitest.local`, and signs the phone out).
+
+Same day, follow-up: release configs carry no `DEBUG` (quiet mode compiles
+out); `prompts` suite proved quiet mode against a due rating prompt and
+verified I12-09 (Apple's prompt shown); `closure` suite verified I12-13's
+socket path live; `regression --kotlin --retry 1` 10/10 first time. Creating a
+staging email test account (Firebase Admin, `@example.com`) was held for the
+owner's approval, so `account` is still not run.
+
+**2026-11-30, Sign in with Apple and supporter badge (iPhone, staging).** One
+Apple sign-in failed, with 401s "missing Authorization header" on GET and POST
+`/user/sync/profile`. That attempt overlapped a `ios-dev.sh` install, which
+kills the running app. The supporter fetch (`SupportViewModel.syncAccount`)
+was in the same 401 window, so the badge was missing even though the server
+had the account as an active supporter (`sPFxF8…`, latest entry 10:54Z).
+Profile → Home refetched it and the badge came back. A clean sign-out and
+Apple sign-in with nothing installing: every `/user/sync/profile` call 200,
+badge and account state restored. Not a code bug. Possible hardening, not
+done: `syncAccount` stamps `lastFetchMs` before the request, so a failed
+fetch waits a minute for its retry.
+
+**2026-11-30, I12-07, 08, 09, 12, 14 built (local).**
+- **I12-07** `UserSyncBridge`: after a reconcile that applied the account, or
+  when the rev gate says nothing moved, `UserStateSync.publishOrderIfPending()`
+  (Android's two moments), on both iOS paths (push/socket signal, foreground).
+- **I12-08** Swift widget remembers the platform KEY beside the index
+  (`widget_page_key_<id>#<section>`), resolves by key first
+  (`WidgetBoardPage.resolve` = core `PlatformPages.resolve`), and the arrows
+  step from the page SHOWN (intent carries `shown` and the section's keys;
+  old archived intents fall back to the stored index).
+- **I12-09** `ReviewPrompt` (composeApp commonMain; pure `ReviewRule`, 8
+  tests): asks once the board shows live times, after `review.ask.min_days`
+  distinct days (3), `every_days` apart (120), never the day the support
+  banner asked or while it is up, never beside What's new. iOS:
+  `AppStore.requestReview(in:)` via `StoreReviewBridge`; Android no-op. Backend
+  `ReviewAskService` serves it on for iOS only (`REVIEW_ASK_IOS_ENABLED`).
+  Logs `review.asked`.
+- **I12-12** Backend `UserController.verifiedNow`: a "not verified" token for
+  an email/password account is checked with `auth.getUser` (tested). App:
+  `LoginViewModel` forces a fresh token after a reload shows verified, before
+  the sync (shared, both platforms). Backfill:
+  `stationly-backend/src/scripts/backfill_email_verified.cjs --key=<sa>
+  --dry-run` first (marks welcomeSent so nobody gets a late welcome; or
+  `--send-welcome`). **Owner runs it on prod** after the backend deploy.
+- **I12-14** `StorePrices` (shared): the sheet, tier chips and banner show the
+  store's own price label when known; iOS fills it from StoreKit
+  `displayPrice` at preload. Android unchanged (empty map, served figure).
+
+**2026-11-30, I12-13 verified on the iPhone** at Penton Street / Chapel Market
+(`490010928W`, real closure until 18:00): stored closure on the phone; widget
+board written with no departures and `notice` = "Bus stop closed", strip "Stop
+closed", wide line "Use the next or previous stop", narrow split in two, all
+four routes hidden. Owner: "working as expected". Not yet watched live: a
+closure arriving over the socket while the board is open (backend test covers
+the frames; the Arsenal run was posted while Arsenal was no longer a board).
+
+**2026-11-30, I12-13 device test found two iOS-only closure bugs (fixed).**
+1. `StreamBackedTflApiService` (iOS's socket-first wrapper) never passed
+   `getStationNotices` through; the interface's "for test doubles" default
+   answered empty, so every iPhone closure request saved `[]` (Penton Street
+   closed on staging, phone said nothing). Passed through, and the default
+   removed so a wrapper that forgets cannot compile.
+2. Closures were asked only at launch/resume; the flag often arrives just
+   after the launch ask, and adding a board never asked. `SummaryViewModel` now
+   asks whenever the flag turns on or the set of stops changes (shared, so
+   Android too).
+Alice Lane was a poor test: one pole closed, the other open, so the board
+rightly shows buses. Penton Street / Chapel Market (both poles closed) is the
+real test.
+
+**2026-11-30, I12-13 station closures on iOS.** Board and screensaver were
+already shared. Built:
+- **Widget.** `WidgetNoticeBuilder` (core commonMain, 7 tests) decides, by
+  Android's rules, what the widget is told: which boards a notice hides, the
+  strip, and the message lines for two widths. `buildBoard` (iosMain) leaves
+  hidden boards' departures out and writes `notice` beside the board. Swift
+  (`WidgetNotice`) draws: strip with an amber warning sign; a closed station's
+  title between signs, then TfL's words or the short details. `validUntil`
+  stops a closure that ended while the app slept staying on screen. The
+  extension's own refresh skips hidden feeds, and a closed station entirely.
+  Every widget write loads the cached config first, so a background write can
+  never see the flag off and put a closed station's trains back.
+- **Live updates without FCM.** Backend: on every Syncer post,
+  `StationStatusService.stream` compares each WATCHED stop before/after and
+  sends changed ones as a `station_status` WebSocket frame in the REST
+  answer's shape (ended closures too; unsure answers never). App:
+  `LiveStreamManager` adopts it through `StationNoticeStore.adopt` and rewrites
+  the widget. REST stays the floor: every board refresh (foreground, pull,
+  background app refresh) asks `/stations/status`.
+- **Flag.** `stationStatus.show` now allows `ios` (default off). Staging:
+  `{android: true, ios: true}` (set 2026-11-30, history record kept).
+  Production: owner turns it on for iOS once 1.2 is out.
+
+**2026-11-30, second device run (iPhone 11, staging app reinstalled; App
+Store app untouched).** 1.1 from `fab76d6`, owner signed in (Google), 4
+stations / 22 boards / 7 queued events, then 1.2 installed over it. Staging
+`SUPPORT_MONEY_ASK_MIN_DAYS` set to 1 for the run and put back to 7.
+- Upgrade again clean: v1 → v3, all 7 old events kept.
+- **What's new shown on iOS** (`whats_new.shown`, iPhone copy), "Got it"
+  (`whats_new.dismissed via=button`).
+- **Ask on reaching home shown** (`support.asked trigger=on_open`).
+- **No duplicate boards:** sign-out, then Sign in with Apple; the same
+  reconcile-then-restore overlap happened (11:14:46 / 11:14:49) and the table
+  holds 10 rows for 10 boards (was 20 before the fix). Supporter badge shown.
+
+**2026-11-30, support-prompt parity audit (owner: "the same prompts as
+Android 2.0").** Every support surface (banner after a new board, ask on
+reaching home, sheet, costs line, profile card, supporter mark, thank-you,
+What's new) is shared Compose with no platform branch. Three things kept iOS
+from getting them, all fixed (local, staging-deployed):
+1. **What's new never triggered on iOS**: only Android's `V1Upgrade.mark` set
+   `WhatsNewMarker`. Now `IosV1Restamp.wrap(onUpgradedFromV1)` sets it in the
+   App Group suite after a 1.x database migrates; fresh installs never get it
+   (3 new tests in `IosV1RestampTest`).
+2. **What's new copy was Android's** ("Up to four stations"... things iPhone
+   users had in 1.1). Backend `WhatsNewService` serves iPhone copy for
+   `platform=ios` (same keys; Android byte-identical, tested; switch
+   `WHATS_NEW_IOS_ENABLED`). **Draft copy, owner to read.**
+3. **Ask on open was Android-only**: `SUPPORT_MONEY_ASK_ON_OPEN_PLATFORMS`
+   default (code and `.env.defaults`) is now `android,ios`; iOS 1.1 ignores
+   the key. Staging `.env` line changed to match (backup
+   `~/backup_pre_ios_parity_20261130`). This replaces I12-10.
+
+Also found and fixed on the device: **boards stored twice after sign-in**.
+A `profile` reconcile and the login restore both set up the same boards;
+`saveSelection` only de-duplicated on edits. Now a save replaces any row with
+the same (station, line, direction). Shared code: Android gets it too. The
+read side already folded duplicates (`SelectionDedupeTest`), so screens looked
+right while cache and disk were wrong. Tests in `ColdProcessSaveTest`.
+
+**2026-11-30, staging deploy (owner approved; staging only).** I12-02 backend
+deployed to staging from the uncommitted local tree (`dev_iap_verify_auth`
+over `main` 4a3c26d): code synced, staging `.env` deliberately NOT rebuilt
+(unchanged, keeps `SUPPORT_MONEY_MONTHLY_COST_MINOR=60000` and Android
+support on). Backup on the host: `~/backup_pre_iap_verify_20261130` (dist +
+.env). Live checks: `verify-iap` with no token 401, forged token 401;
+home-config for iOS serves the £600 costs line.
+
+**2026-11-30, on the iPhone 11 (staging app only; the App Store 1.1 app was
+not touched).** Built 1.1 staging from `fab76d6` (worktree), owner signed in
+and added 4 stations, then installed this branch over it.
+- **I12-01 passed.** Before: `user_version` 1, 10 boards (ids 69 to 78), 24
+  unsent activity events. After: `user_version` 3, the same 10 boards in the
+  same order with the same ids, all 24 old events still queued, and the
+  PredictionEntity key now ends in `targetEpochMs` (so `2.sqm` ran and `1.sqm`
+  did not). Owner: boards all there, app working.
+- **Multi-tap passed.** Bursts of 3 and 4 "Pay" taps each produced ONE
+  `support.purchase` row (`result=cancelled, store=apple`), i.e. one App Store
+  sheet per burst. Owner confirmed.
+- Running-costs line (served, platform-neutral) shows on iOS.
+- Trap: a fresh worktree has no `composeApp/build/XCFrameworks/current`
+  symlink and Xcode fails before the select phase can create it; `ln -sfn
+  debug current` once.
+
+**2026-11-30.** Blockers built, nothing committed (owner: keep it local).
+- **I12-02** (stationly-backend, local branch `dev_iap_verify_auth`):
+  route needs the token + strict rate limit; uid from the token only; no
+  unsigned fallback. Verifiers per environment: production server takes
+  `Production` + `Sandbox` (App Review and TestFlight are Sandbox and must keep
+  working), staging takes `Sandbox` + `Xcode`. Refusals say `final` (app may
+  finish) or not; 503 when we cannot check. New: `claimedByOther` stops one
+  store payment being credited to two accounts (any rail), and
+  `appAccountToken` binding (`appleAccountToken(uid)`, lockstep with Swift).
+  Also fixed `APP_APPLE_ID` (was 6814210173, ours is 6799715716). Response
+  gains `recorded`. 328 + 20 + 57 tests pass. **Deploy before 1.2 ships**:
+  1.2 sends no uid in the body, so against today's prod server its verify
+  call is a 401 (kept, retried, not lost, but not credited until deploy).
+- **I12-01**: `IosV1Restamp` (core commonMain) wraps the iOS driver's schema;
+  a version 1 database with the full version 2 shape migrates from 2. Probes
+  every column, because August TestFlight databases had the activity table but
+  older columns. `IosV1RestampTest` upgrades a database built from the exact
+  DDL 1.1 shipped (`docs/ios-1.2/fixtures/schema-ios-1.1.sql`). Guard script
+  and its `source` lines removed; `1.sqm` comment corrected.
+- **I12-03**: `StoreKitManager.swift` rewritten: finish only when
+  `StoreKitBridge.verify` says so (`AppleVerifyOutcome.mayFinish`);
+  `resumeNativePurchases()` now walks `Transaction.unfinished` on iOS (called
+  on every Home entry, incl. after sign-in); `Transaction.updates` takes the
+  same path; signed-out purchases kept until sign-in; purchases stamped with
+  `appAccountToken`. The verify call moved into shared Kotlin
+  (`SduiApiService.verifyApplePurchase`, bearer added to `needsUserToken`),
+  with `support.purchase` / `support.verified` rows (`store=apple`). StoreKit's
+  hard-coded alerts replaced by `StoreNotices` (served copy,
+  `support_money.store.*`). **Multi-tap bug** (owner, 2026-11-30: tapping
+  "Pay £4" repeatedly opened several App Store sheets): one purchase at a
+  time, later taps absorbed, as Android does.
+
 
 ---
 
@@ -74,7 +306,7 @@ migrates, on iOS only:
   and `scripts/ios-dev.sh`.
 
 **Test (must pass).**
-- **Build a real 1.1 database.** Install 1.1 on a simulator or an iPhone
+- **Build a real 1.1 database.** Install 1.1 on the connected iPhone (never a simulator: owner rule)
   (build from `fab76d6`), sign in, and add 3 stations with filters.
 - **Make it awkward.** Leave the activity queue with unsent events.
 - **Upgrade in place.** Install this branch over the top, without deleting.
@@ -215,6 +447,56 @@ compare timings with TfL using `scripts/qa/tfl_next.py`.
 - Tapping Support opens the sheet, and a sandbox purchase appears in the
   funnel as ask, open, pay, credited.
 - The served copy for iOS says "App Store", not "Play".
+
+---
+
+## 2b. Android 2.0 parity: what iOS 1.2 gets, and what it doesn't yet
+
+Owner, 2026-11-30: everything Android 2.0 added (payments, station closures and
+the rest) must reach iOS. Checked feature by feature against the code; the
+shared Compose UI is both apps, so most of it is free, but every Swift-owned
+surface (widget, StoreKit, push) needs its own work.
+
+| 2.0 feature | iOS 1.2 | Work |
+|---|---|---|
+| Up to four stations, filters, carousel/list, drag order | Free (shared) | Verify (I12-05) |
+| Same boards on both phones, order follows | Partly | I12-07 (iPhone never publishes a pending order) |
+| **Station closures on the board** | Free (shared `Board.kt`, notices refreshed with every departure refresh) | Flag `stationStatus.show` for `ios` (backend, `{ "ios": true }`) |
+| **Station closures on the widget** | **Missing** | **I12-13**: the iOS widget is Swift and has no closure state at all. Android hides departures and shows the red card + amber signs (`DepartureWidgetProvider.noticesFor`) |
+| Station closures on the screensaver | Free (shared `DreamData`) | Verify |
+| Closure arriving live | **Slower** | Syncer pushes closures on the FCM `Station_<id>` topic; iOS subscribes to no topics (APNs signals only), so an iPhone sees a closure at its next refresh, not at once. Acceptable for 1.2; a backend APNs signal would close it |
+| Widget remembers the platform it was paged to | Missing | I12-08 |
+| Widget for each station, placed from the app | n/a | iOS has no API to place a widget; the in-app widget guide covers it |
+| **Support: StoreKit purchase recorded every time** | Built (I12-03) | Sandbox tests |
+| Support: running-costs line, Supporter mark, sheet | Free (shared) | Verify (I12-06) |
+| Support: funnel logging | Built (I12-03 adds `support.purchase` / `support.verified` from Swift) | Verify with `support_funnel.cjs` |
+| Support: ask when reaching home | Free (shared), served off for iOS | I12-10 after release |
+| Support: What's new screen | Free (shared) | I12-06 (decide copy for iPhone 1.1 → 1.2) |
+| Support: price in the buyer's currency | Missing on both (2.0 list AV2-11.1x) | I12-14: StoreKit knows `displayPrice`; the sheet shows the served £ figure |
+| Line alerts | Missing | 1.3 (needs a backend-decided design, `IOS_NOTIFICATIONS.md`) |
+| Update prompt when a build is too old, dark mode, served copy | Free (shared) | Verify |
+
+### I12-13 Station closures on the iOS widget
+
+**Problem.** The in-app board shows a closure on iOS as soon as the flag is on,
+but the home-screen widget (Swift, WidgetKit) shows departures and "Good
+Service" at a closed station, the exact thing the feature exists to stop.
+
+**Fix.**
+- **Feed.** The iosMain widget feed (`Platform.ios.kt`) writes each station's
+  notice beside its departures, using `StationNoticeStore.forBoard` exactly as
+  Android's `noticesFor` does, and only when `FeatureFlags.STATION_STATUS` is on.
+- **Widget.** `WidgetViews.swift` renders it with the owner-approved look
+  (red card with the warning icon and no "NEXT DEPARTURE"; amber warning signs
+  round the title; TfL's own words on the rows when they fit), hiding
+  departures only when the notice `hides`, as Android does.
+- **Copy.** Served (`widget.state.*` / station-status keys for `ios`), with
+  compiled fallbacks; same wording as Android ("Station closed", "Exit only",
+  "Closes 23:35").
+- **Flag.** Set `stationStatus.show` for `ios` once 1.2 is out (1.1 ignores it).
+
+**Verify.** On staging with the flag on for `ios`, a board at a station with a
+live closure: app, widget (small, medium, large) and screensaver all agree.
 
 ---
 

@@ -1,5 +1,9 @@
 package com.stationly.app.ui.support
 
+import androidx.compose.runtime.getValue
+
+import androidx.compose.runtime.collectAsState
+
 /**
  * How a contribution is taken, per platform. Read this first.
  *
@@ -89,10 +93,10 @@ expect fun nativeProductId(tier: SupportTier): String
 /**
  * Finish any store purchase a previous run left unfinished.
  *
- * Android only in practice: a Play purchase is not credited until our server
- * has verified it, and the app can die between Play's sheet closing and that
- * call. Play keeps such a purchase unconsumed, and this sends it again. iOS
- * already does the same from StoreKit's `Transaction.updates` in Swift.
+ * A store purchase is not credited until our server has verified it, and the
+ * app can die between the store's sheet closing and that call. Play keeps such
+ * a purchase unconsumed; StoreKit keeps the transaction unfinished (from iOS
+ * 1.2, I12-03). This sends them again.
  * Idempotent and cheap to call more than once.
  */
 expect fun resumeNativePurchases()
@@ -149,4 +153,29 @@ private fun urlEncode(value: String): String = buildString {
         if (v < 0x80 && c in UNRESERVED) append(c)
         else append('%').append(HEX[v shr 4]).append(HEX[v and 0x0F])
     }
+}
+
+/**
+ * What the store will actually charge, per product id, in the buyer's own
+ * currency and price point (I12-14): StoreKit's `displayPrice` on iOS, set by
+ * Swift once products load. The served figure (`tier.amountMinor`) is our
+ * tier, in pounds; Apple charges a price point in the buyer's currency, which
+ * can differ ("£3.99", "4,99 €"). Showing the store's own label is the honest
+ * one at the moment of paying. Empty (Android today, or products not loaded
+ * yet) means the served figure, as before.
+ */
+object StorePrices {
+    private val _prices = kotlinx.coroutines.flow.MutableStateFlow<Map<String, String>>(emptyMap())
+    val prices: kotlinx.coroutines.flow.StateFlow<Map<String, String>> = _prices
+
+    fun set(prices: Map<String, String>) {
+        _prices.value = prices.filterValues { it.isNotBlank() }
+    }
+}
+
+/** A tier's price as the buyer will be charged it, else our served figure. */
+@androidx.compose.runtime.Composable
+fun tierPriceLabel(tier: SupportTier, currency: String): String {
+    val prices by StorePrices.prices.collectAsState()
+    return prices[nativeProductId(tier)]?.takeIf { it.isNotBlank() } ?: formatMoney(tier.amountMinor, currency)
 }
