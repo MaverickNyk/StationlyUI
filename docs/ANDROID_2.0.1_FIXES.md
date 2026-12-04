@@ -12,6 +12,7 @@ finding is fixed or answered (§7).
 4. Fix 3: direction names
 5. Fix 4: messages instead of blank picker screens
 6. What the backend already does (no app change)
+6a. Fix 5: the home board's scroll bar
 7. Code review: every finding, its verdict and its fix
 8. How it was tested
 9. Before release
@@ -27,6 +28,7 @@ finding is fixed or answered (§7).
 | 2 | Hero and board height scale with font size | Platform chip no longer cut; boards always show departures | No |
 | 3 | Direction names | H&C, Central, Jubilee, W&C, Piccadilly and others say the right way; old boards rename themselves | Yes, already in prod |
 | 4 | Empty states in the picker | A clear message instead of a blank card | Wording yes, already in prod; the app has a fallback |
+| 5 | Home board scroll bar | The widget's fading bar, a little brighter, instead of 2.0's always-on rail | No |
 
 17 app files (2 new tests) and 1 backend line.
 
@@ -197,6 +199,41 @@ In prod since 2026-12-04 (backend PR #182, Syncer PR #91). 2.0 users have it now
 - Direction words learned from TfL platform signs.
 
 Full record: backend `docs/BUS_DIRECTIONS.md` and `docs/DIRECTION_NAMES.md`.
+
+---
+
+## 6a. Fix 5: the home board's scroll bar
+
+**Problem.** Owner, 2026-12-04: the 2.0 home board's scroll bar (a lit amber
+thumb on an always-visible rail, 4dp) was not liked. v1 and the widget use
+Android's own fading scrollbar, which the owner likes: keep that.
+
+**Fix.** `BoardScrollbar` in `Board.kt` now mirrors the widget's list
+(`widget_departure_board.xml`, `drawable/scrollbar_thumb.xml`):
+
+| | Widget | Home board now | Home board in 2.0 |
+|---|---|---|---|
+| Width | 3dp | 3dp | 4dp |
+| Rail behind the thumb | None | None | Always visible |
+| Colour | `#FFD54F` gradient | `#FFD54F` gradient | Board amber `#FFC819` |
+| Thumb alpha, centre / ends | 44% / 0% | 90% / 30% | 72 to 95% |
+| When shown | On appear and while scrolling | Same | Always, when the board overflows |
+| Fade | After 600 ms, over 1500 ms | Same | Never |
+
+Brighter than the widget on purpose: on the board's black panel the widget's
+44% thumb was almost invisible (owner: "keep the scroll bar a bit bright").
+
+Only drawn when the rows overflow by at least half a row. The fade state lives
+as long as the board, not as long as it overflows, so a board near the limit
+does not flash the bar when a departure comes or goes.
+
+**Tested.** Pixel 10 Pro Fold, staging, font size 2.0 (to make the board
+scroll): shown on launch, faded after about 2 seconds, clearly visible while
+swiping. Font size restored to 1.1. No crashes.
+
+**Review (same day).** No bugs. Fixed: the KDoc said "exactly" though the
+thumb is brighter; the crash history behind the two draw guards was restored;
+the fade state moved above the overflow check (the flash above).
 
 ---
 
@@ -390,7 +427,7 @@ Not tested on a phone:
 | `android/.../widget/WidgetConfigureActivity.kt` | No HOME before the user accepts |
 | `android/.../widget/WidgetPinner.kt` | KDoc: both routes rely on the callback |
 | `android/.../widget/CLAUDE.md` | New gotcha, bullet order fixed (R8), callback evidence (R7) |
-| `composeApp/.../summary/components/Board.kt` | Hero height, line heights, measured growth, chip wording ladder |
+| `composeApp/.../summary/components/Board.kt` | Hero height, line heights, measured growth, chip wording ladder; widget-style fading scroll bar (Fix 5) |
 | `composeApp/.../summary/HomeBoardBudget.kt` | `minBoardHeight` scales text parts only (R6), `FLOOR_TEXT_PARTS`, `HERO_DEFAULT_HEIGHT` |
 | `composeApp/.../summary/SummaryScreen.kt` | Uses the scaled floor with the measured hero |
 | `composeApp/.../summary/SummaryViewModel.kt` | Backfill renames outdated boards; reruns on a new cutoff (R1, C1) |
