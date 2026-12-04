@@ -28,7 +28,7 @@ finding is fixed or answered (§7).
 | 2 | Hero and board height scale with font size | Platform chip no longer cut; boards always show departures | No |
 | 3 | Direction names | H&C, Central, Jubilee, W&C, Piccadilly and others say the right way; old boards rename themselves | Yes, already in prod |
 | 4 | Empty states in the picker | A clear message instead of a blank card | Wording yes, already in prod; the app has a fallback |
-| 5 | Home board scroll bar | The widget's fading bar, a little brighter, instead of 2.0's always-on rail | No |
+| 5 | Home board scroll bar | The widget's gradient thumb, brighter and always on, instead of 2.0's thumb on a rail | No |
 
 17 app files (2 new tests) and 1 backend line.
 
@@ -205,11 +205,11 @@ Full record: backend `docs/BUS_DIRECTIONS.md` and `docs/DIRECTION_NAMES.md`.
 ## 6a. Fix 5: the home board's scroll bar
 
 **Problem.** Owner, 2026-12-04: the 2.0 home board's scroll bar (a lit amber
-thumb on an always-visible rail, 4dp) was not liked. v1 and the widget use
-Android's own fading scrollbar, which the owner likes: keep that.
+thumb on an always-visible rail, 4dp) was not liked. The widget's thumb, a
+soft gradient with no rail, is.
 
-**Fix.** `BoardScrollbar` in `Board.kt` now mirrors the widget's list
-(`widget_departure_board.xml`, `drawable/scrollbar_thumb.xml`):
+**Fix.** `BoardScrollbar` in `Board.kt` now draws the widget's thumb
+(`drawable/scrollbar_thumb.xml`), brighter, and always on:
 
 | | Widget | Home board now | Home board in 2.0 |
 |---|---|---|---|
@@ -217,23 +217,26 @@ Android's own fading scrollbar, which the owner likes: keep that.
 | Rail behind the thumb | None | None | Always visible |
 | Colour | `#FFD54F` gradient | `#FFD54F` gradient | Board amber `#FFC819` |
 | Thumb alpha, centre / ends | 44% / 0% | 90% / 30% | 72 to 95% |
-| When shown | On appear and while scrolling | Same | Always, when the board overflows |
-| Fade | After 600 ms, over 1500 ms | Same | Never |
+| When shown | On appear and while scrolling, then fades | Always, when the board has more rows than fit | Always, when the board overflows |
 
-Brighter than the widget on purpose: on the board's black panel the widget's
-44% thumb was almost invisible (owner: "keep the scroll bar a bit bright").
+**How it got here, same evening.**
+1. First it faded like the widget's (600 ms delay, 1500 ms fade). Owner: too
+   faint, so the thumb was made brighter (the widget's 44% is almost invisible
+   on the black panel).
+2. Owner: it did not show when the board opened, only once they scrolled. The
+   fade was timed from when the board was first drawn, but its departures load
+   a moment later and only then does it overflow, so it had faded unseen.
+3. Owner: "don't let the scrollbar disappear ever, it's anyway gradient". A
+   fading bar only tells someone who has already scrolled. So it is always on,
+   and all fade and timing code was removed.
 
-Only drawn when the rows overflow by at least half a row. The fade state lives
-as long as the board, not as long as it overflows, so a board near the limit
-does not flash the bar when a departure comes or goes.
+Only drawn when the rows overflow by at least half a row, so a board that fits
+shows no bar.
 
 **Tested.** Pixel 10 Pro Fold, staging, font size 2.0 (to make the board
-scroll): shown on launch, faded after about 2 seconds, clearly visible while
-swiping. Font size restored to 1.1. No crashes.
-
-**Review (same day).** No bugs. Fixed: the KDoc said "exactly" though the
-thumb is brighter; the crash history behind the two draw guards was restored;
-the fade state moved above the overflow check (the flash above).
+scroll): bar lit from the moment the board loaded through 12 seconds untouched,
+and moved down with the rows when scrolled. Font size restored to 1.1. No
+crashes.
 
 ---
 
@@ -427,7 +430,7 @@ Not tested on a phone:
 | `android/.../widget/WidgetConfigureActivity.kt` | No HOME before the user accepts |
 | `android/.../widget/WidgetPinner.kt` | KDoc: both routes rely on the callback |
 | `android/.../widget/CLAUDE.md` | New gotcha, bullet order fixed (R8), callback evidence (R7) |
-| `composeApp/.../summary/components/Board.kt` | Hero height, line heights, measured growth, chip wording ladder; widget-style fading scroll bar (Fix 5) |
+| `composeApp/.../summary/components/Board.kt` | Hero height, line heights, measured growth, chip wording ladder; widget-style gradient scroll bar (Fix 5) |
 | `composeApp/.../summary/HomeBoardBudget.kt` | `minBoardHeight` scales text parts only (R6), `FLOOR_TEXT_PARTS`, `HERO_DEFAULT_HEIGHT` |
 | `composeApp/.../summary/SummaryScreen.kt` | Uses the scaled floor with the measured hero |
 | `composeApp/.../summary/SummaryViewModel.kt` | Backfill renames outdated boards; reruns on a new cutoff (R1, C1) |

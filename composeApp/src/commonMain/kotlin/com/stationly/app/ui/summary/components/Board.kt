@@ -1900,61 +1900,33 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
 }
 
 /**
- * The panel's scroll indicator: the SAME fading bar the Android widget's list
- * has, so the board scrolls the same on the home screen as on the home-screen
- * widget.
+ * The panel's scroll indicator: the widget's thumb, always on.
  *
  * Owner, 2026-12-04: the 2.0 bar (a lit amber thumb on an always-visible rail)
- * was not liked; v1 and the widget use Android's own fading scrollbar, which is
- * "really good", so the home board matches it. Mirrors
- * `widget_departure_board.xml` and `drawable/scrollbar_thumb.xml` in everything
- * but brightness:
+ * was not liked; the widget's thumb (`drawable/scrollbar_thumb.xml`: a soft
+ * `#FFD54F` gradient, no rail) is. It was first made to fade like the widget's,
+ * but a fading bar only shows once somebody has already scrolled, so a user who
+ * never scrolls never learns there is more. Owner: "don't let the scrollbar
+ * disappear ever, it's anyway gradient". So:
  * - 3dp wide, no rail;
- * - the thumb is a vertical gradient in `#FFD54F`, brightest at its centre,
- *   with fully rounded ends (`scrollbar_thumb.xml`), brighter than the
- *   widget's (see [SCROLLBAR_PEAK_ALPHA]);
- * - shown when the board first appears (a ListView's `awakenScrollBars` on
- *   attach) and whenever it scrolls;
- * - fades after 600 ms still (`scrollbarDefaultDelayBeforeFade`), over 1500 ms
- *   (`scrollbarFadeDuration`).
+ * - the widget's gradient thumb, brighter (see [SCROLLBAR_PEAK_ALPHA]);
+ * - visible whenever the board has more rows than fit, and never otherwise.
  *
- * Only when the rows actually overflow, by at least half a row: a board that
- * visually fits routinely overflows by a pixel or two (2dp row spacing, whole-dp
- * panel on a fractional-density viewport), and `Int.MAX_VALUE` is
- * [ScrollState]'s "not measured yet", not an enormous board.
+ * Only when the rows overflow by at least half a row: a board that visually
+ * fits routinely overflows by a pixel or two (2dp row spacing, whole-dp panel
+ * on a fractional-density viewport), and a bar that is always there answers
+ * nothing. `Int.MAX_VALUE` is [ScrollState]'s "not measured yet", not an
+ * enormous board; without that check the bar flickered on every card's first
+ * frame.
  *
- * The thumb and its alpha are read inside `drawBehind`, so scrolling and fading
- * invalidate the DRAW phase only, never the rows.
+ * The thumb is placed inside `drawBehind`, so scrolling invalidates the DRAW
+ * phase only, never the rows.
  */
 @Composable
 private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
-    // 1 = fully shown. Starts shown, as a ListView's bar does when it appears.
-    //
-    // Kept ABOVE the overflow check, so it lives as long as the board does, not
-    // as long as the board happens to overflow. Below it, a board whose rows sat
-    // right at the limit got a fresh, fully shown bar each time a departure came
-    // or went and it tipped back into overflowing: a flash, up to once a minute,
-    // with nobody touching it. Now the bar shows when the board opens and when
-    // it is scrolled, and at no other time.
-    val shown = remember { androidx.compose.animation.core.Animatable(1f) }
-    val scrolling = scroll.isScrollInProgress
-    LaunchedEffect(scrolling) {
-        if (scrolling) {
-            shown.snapTo(1f)
-        } else {
-            delay(SCROLLBAR_FADE_DELAY_MS)
-            shown.animateTo(0f, tween(SCROLLBAR_FADE_MS, easing = androidx.compose.animation.core.LinearEasing))
-        }
-    }
-
-    // Half a departure row of overflow at least. `maxValue > 0` was true on
-    // boards with nothing to scroll: 2dp row spacing and a whole-dp panel on a
-    // fractional-density viewport overflow by a pixel or two, and a bar that is
-    // always there answers nothing. `Int.MAX_VALUE` is ScrollState's "not
-    // measured yet"; without that check the bar flickered on the first frame of
-    // every card.
     val minOverflowPx = with(LocalDensity.current) { 13.dp.toPx() }
     if (scroll.maxValue == Int.MAX_VALUE || scroll.maxValue < minOverflowPx) return
+
     Box(
         modifier = modifier
             // Out over the panel's 8dp padding, on the black edge, so it never
@@ -1964,7 +1936,6 @@ private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
             .fillMaxHeight()
             .padding(vertical = 2.dp)
             .drawBehind {
-                val alpha = shown.value
                 val viewport = size.height
                 val overflow = scroll.maxValue
                 // Both read at DRAW time: layout can set `maxValue` to 0 one frame
@@ -1973,7 +1944,7 @@ private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
                 // through; a gradient with a NaN end makes Skia return a null
                 // shader, and iOS aborts on it ("Can't wrap nullptr", first
                 // frame, every launch). Past crash: keep this guard.
-                if (alpha <= 0f || viewport <= 0f || overflow <= 0) return@drawBehind
+                if (viewport <= 0f || overflow <= 0) return@drawBehind
                 // Floor, so a very long board still shows a thumb, not a pixel.
                 val minThumb = 26.dp.toPx()
                 // Opening a card expands it from ZERO height, so the strip passes
@@ -1990,9 +1961,9 @@ private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA * alpha),
-                            ScrollThumb.copy(alpha = SCROLLBAR_PEAK_ALPHA * alpha),
-                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA * alpha),
+                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA),
+                            ScrollThumb.copy(alpha = SCROLLBAR_PEAK_ALPHA),
+                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA),
                         ),
                         startY = offsetY,
                         endY = offsetY + thumbHeight,
@@ -2018,12 +1989,6 @@ private val ScrollThumb = Color(0xFFFFD54F)
  */
 private const val SCROLLBAR_PEAK_ALPHA = 0.9f
 private const val SCROLLBAR_END_ALPHA = 0.3f
-
-/** `android:scrollbarDefaultDelayBeforeFade` on the widget's list. */
-private const val SCROLLBAR_FADE_DELAY_MS = 600L
-
-/** `android:scrollbarFadeDuration` on the widget's list. */
-private const val SCROLLBAR_FADE_MS = 1500
 
 /**
  * A "lit cell" strip on the dot-matrix panel. Matches the Android board's
