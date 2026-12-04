@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.stationly.app.ui.util.boardMarquee
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -520,7 +520,8 @@ fun DreamBoard(
                         Text(" : ", color = BoardAmber, fontSize = statusSp)
                         Text(
                             reason, color = BoardAmber, fontSize = statusSp, maxLines = 1,
-                            modifier = Modifier.weight(1f).basicMarquee()
+                            // boardMarquee, never basicMarquee: crashes on Android 9 (see BoardMarquee.kt).
+                            modifier = Modifier.weight(1f).boardMarquee()
                         )
                     }
                 }

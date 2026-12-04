@@ -27,7 +27,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -72,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.stationly.app.ui.util.boardMarquee
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1777,8 +1777,9 @@ internal fun BoardWarning(size: Dp, modifier: Modifier = Modifier) {
  * Scrolls the disruption reason when it does not fit. BACK ON (2026-08-03).
  *
  * It was briefly off, and the history matters because it is easy to reintroduce:
- * this strip used to live INSIDE the departure rows' scroller, and
- * `basicMarquee` animates continuously, which kept that whole subtree dirty
+ * this strip used to live INSIDE the departure rows' scroller, and a marquee
+ * (then `basicMarquee`, now [boardMarquee], 2026-12-04, see BoardMarquee.kt for
+ * the Android 9 crash) animates continuously, which kept that whole subtree dirty
  * every frame. The rows above it repainted at 60/120fps whether or not anything
  * had changed — and each row was then re-issuing ~800 `drawCircle` calls for its
  * dot grid. Together that is what made the in-card scroll feel clanky.
@@ -1892,7 +1893,7 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
                     // signal that there is more text.
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                        .then(if (STATUS_MARQUEE) Modifier.basicMarquee() else Modifier)
+                        .then(if (STATUS_MARQUEE) Modifier.boardMarquee() else Modifier)
                 )
             }
         }

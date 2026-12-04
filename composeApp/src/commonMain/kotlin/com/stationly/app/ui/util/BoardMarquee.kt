@@ -1,0 +1,105 @@
+package com.stationly.app.ui.util
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/**
+ * Scrolls a single line of text sideways when it does not fit. Use this, NEVER
+ * `Modifier.basicMarquee()`.
+ *
+ * ## Why not basicMarquee (crash, Android 9, 2.0 build 10)
+ * Play Console, 2026-12: "IllegalStateException: LayoutNode should be attached
+ * to an owner" in `MarqueeModifierNode.draw`, 3 times on a Samsung Galaxy J7
+ * Prime2 (Android 9). `basicMarquee` draws its text into a GraphicsLayer. Below
+ * Android 10 Compose backs that layer with a View (`ViewLayer`), which records
+ * the drawing LATER, in the View's own draw pass. When the text has just left
+ * the screen (the home status strip swaps lines every 8 s), that late recording
+ * runs on a node that is already detached, and Compose throws. Android 10 and
+ * newer record at once (RenderNode), so it never happened there.
+ *
+ * This draws the text directly in the normal draw pass, twice for the seamless
+ * loop, with no layer of its own, so nothing can run after the text is gone.
+ *
+ * Matches `basicMarquee`'s defaults, so it looks the same: 30 dp a second, a
+ * 1.2 s pause before each pass, a gap of a third of the width between the end
+ * and the next start, and 3 passes, then it rests at the start.
+ *
+ * The offset is read only in the draw phase, so scrolling repaints the text and
+ * never recomposes or re-lays-out anything.
+ */
+fun Modifier.boardMarquee(
+    velocity: Dp = 30.dp,
+    delayMillis: Long = 1_200L,
+    iterations: Int = 3,
+): Modifier = composed {
+    var containerPx by remember { mutableIntStateOf(0) }
+    var contentPx by remember { mutableIntStateOf(0) }
+    val offset = remember { Animatable(0f) }
+    val pxPerSecond = with(LocalDensity.current) { velocity.toPx() }
+    val overflows = containerPx in 1 until contentPx
+    val gapPx = containerPx / 3f
+
+    LaunchedEffect(overflows, contentPx, containerPx) {
+        offset.snapTo(0f)
+        if (!overflows) return@LaunchedEffect
+        val distance = contentPx + gapPx
+        val durationMs = (distance / pxPerSecond * 1000f).toInt().coerceAtLeast(1)
+        // At real speed even when the phone's animations are turned off
+        // (Developer options, or Remove animations in Accessibility): that
+        // setting finishes every Compose animation at once, so the text never
+        // moved and a long reason was never readable. basicMarquee does the
+        // same, for the same reason.
+        withContext(FullSpeed) {
+            repeat(iterations) {
+                delay(delayMillis)
+                offset.animateTo(distance, tween(durationMs, easing = LinearEasing))
+                offset.snapTo(0f)
+            }
+        }
+    }
+
+    this
+        .clipToBounds()
+        .layout { measurable, constraints ->
+            // Measured at its full width, shown at the width it was given.
+            val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+            val width = constraints.constrainWidth(placeable.width)
+            if (containerPx != width) containerPx = width
+            if (contentPx != placeable.width) contentPx = placeable.width
+            layout(width, placeable.height) { placeable.place(0, 0) }
+        }
+        .drawWithContent {
+            val x = offset.value
+            if (x == 0f || !overflows) {
+                drawContent()
+            } else {
+                translate(left = -x) { this@drawWithContent.drawContent() }
+                translate(left = contentPx + gapPx - x) { this@drawWithContent.drawContent() }
+            }
+        }
+}
+
+/** Animation speed 1, whatever the phone's animation setting says. */
+private object FullSpeed : MotionDurationScale {
+    override val scaleFactor: Float get() = 1f
+}

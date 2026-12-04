@@ -13,6 +13,7 @@ finding is fixed or answered (§7).
 5. Fix 4: messages instead of blank picker screens
 6. What the backend already does (no app change)
 6a. Fix 5: the home board's scroll bar
+6b. Fix 6: Android 9 crash in the status strip's scrolling text
 7. Code review: every finding, its verdict and its fix
 8. How it was tested
 9. Before release
@@ -29,6 +30,7 @@ finding is fixed or answered (§7).
 | 3 | Direction names | H&C, Central, Jubilee, W&C, Piccadilly and others say the right way; old boards rename themselves | Yes, already in prod |
 | 4 | Empty states in the picker | A clear message instead of a blank card | Wording yes, already in prod; the app has a fallback |
 | 5 | Home board scroll bar | The widget's gradient thumb, brighter and always on, instead of 2.0's thumb on a rail | No |
+| 6 | Android 9 crash in the scrolling status text | No more crash; the text scrolls as before | No |
 
 17 app files (2 new tests) and 1 backend line.
 
@@ -237,6 +239,35 @@ shows no bar.
 scroll): bar lit from the moment the board loaded through 12 seconds untouched,
 and moved down with the rows when scrolled. Font size restored to 1.1. No
 crashes.
+
+---
+
+## 6b. Fix 6: Android 9 crash in the status strip's scrolling text
+
+**Crash.** Play Console, 2.0 build 10: `IllegalStateException: LayoutNode
+should be attached to an owner` in `MarqueeModifierNode.draw`. One user,
+3 events in 28 days, Samsung Galaxy J7 Prime2, Android 9.
+
+**Cause.** `Modifier.basicMarquee()` (the home board's status strip and the
+screensaver's) draws its text into a GraphicsLayer. Below Android 10, Compose
+backs that layer with a View, which records the drawing later, in the View's
+own draw pass. The home strip swaps lines every 8 s; when the old text leaves,
+the late recording can run on a node that is already detached, and Compose
+throws. Android 10 and newer record straight away, so only Android 9 and older
+can hit it, and only when that timing lines up, which is why it is rare.
+
+**Fix.** New `Modifier.boardMarquee()` (`ui/util/BoardMarquee.kt`) used in
+both strips. It draws the text directly in the normal draw pass (twice, for the
+loop), with no layer of its own, so nothing runs after the text is gone. Same
+look and timing as `basicMarquee`: 30 dp/s, 1.2 s pause, a third of the width
+as the gap, 3 passes. Like `basicMarquee`, it runs at full speed even when the
+phone's animations are turned off (found on the Fold, whose animation scale is
+0: a first version did not move at all).
+
+**Tested.** Pixel 10 Pro Fold, staging: the strip scrolls, no crashes. Not
+reproduced on Android 9: no Android 9 phone, and no emulator by the owner's
+rule. The fix removes the code path in the stack trace, so the crash cannot
+come from there again.
 
 ---
 
