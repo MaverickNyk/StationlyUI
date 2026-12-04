@@ -81,12 +81,48 @@ internal val MIN_BOARD_HEIGHT =
     CARD_CHROME_HEIGHT +         // rail + container padding + border
     STATION_HEADER_HEIGHT +      // the card's own nameplate
     34.dp +                      // line pills row (2 top + 22 pill + 10 bottom)
-    104.dp +                     // hero (HERO_HEIGHT) + its 10dp spacer
+    106.dp +                     // hero (HERO_HEIGHT) + its 10dp spacer
     16.dp +                      // panel padding, 8 top and 8 bottom
     26.dp +                      // one platform header
     (BOARD_ROW_HEIGHT * MIN_VISIBLE_ROWS) +
     22.dp +                      // status strip
     34.dp                        // footer: clock + maker mark
+
+/** The hero card's height at the default font size; mirrors `HERO_HEIGHT` in Board.kt. */
+internal val HERO_DEFAULT_HEIGHT = 96.dp
+
+/**
+ * The parts of [MIN_BOARD_HEIGHT] that are TEXT and grow with the font size: the
+ * line pills, one platform header, the rows, the status strip and the footer.
+ * The rest (card chrome, the 44dp nameplate, panel padding) is fixed dp, and the
+ * hero is measured on its own (`rememberHeroHeight`).
+ */
+internal val FLOOR_TEXT_PARTS =
+    34.dp +                      // line pills row
+    26.dp +                      // one platform header
+    (BOARD_ROW_HEIGHT * MIN_VISIBLE_ROWS) +
+    22.dp +                      // status strip
+    34.dp                        // footer: clock + maker mark
+
+/**
+ * [MIN_BOARD_HEIGHT] at the user's font size.
+ *
+ * At the largest size (2.0, Pixel 11 Pro, 2026-12-04) the dp floor left the
+ * panel no room at all: the card showed the status strip and the clock and not
+ * one departure. So the TEXT parts ([FLOOR_TEXT_PARTS]) are scaled by how much
+ * text has actually grown ([textScale]: Android 14+ grows large text less than
+ * the nominal setting), the hero counts at its real, measured height
+ * ([heroHeight]), and the fixed dp parts stay as they are. Scaling the whole
+ * floor (the first version) reserved room for chrome that does not grow, and
+ * the page scrolled sooner than it had to.
+ *
+ * Exactly [MIN_BOARD_HEIGHT] at the default size; never below it.
+ */
+internal fun minBoardHeight(textScale: Float, heroHeight: Dp = HERO_DEFAULT_HEIGHT): Dp {
+    val grownText = FLOOR_TEXT_PARTS * (textScale.coerceAtLeast(1f) - 1f)
+    val grownHero = (heroHeight - HERO_DEFAULT_HEIGHT).coerceAtLeast(0.dp)
+    return MIN_BOARD_HEIGHT + grownText + grownHero
+}
 
 /**
  * The tallest a station card may be: exactly the room left after everything else
@@ -140,6 +176,8 @@ internal fun boardMaxHeight(
      * the moment the last one is dismissed.
      */
     extraChrome: Dp = 0.dp,
+    /** The floor for every open board; [minBoardHeight] at the user's font size. */
+    minBoard: Dp = MIN_BOARD_HEIGHT,
 ): Dp {
     // Blocks in the scroll: [chrome?] + boards + Network. Each pair costs one gap.
     val gapCount = if (chromeHeight > 0.dp) 2 else 1
@@ -167,8 +205,8 @@ internal fun boardMaxHeight(
     // three departures each and the page scrolls, which is the honest outcome of
     // opening more than a screen holds.
     val others = (expandedCount - 1).coerceAtLeast(0)
-    val forOthers = (MIN_BOARD_HEIGHT + HOME_GAP) * others
-    return (budget - forOthers).coerceAtLeast(MIN_BOARD_HEIGHT)
+    val forOthers = (minBoard + HOME_GAP) * others
+    return (budget - forOthers).coerceAtLeast(minBoard)
 }
 
 /**

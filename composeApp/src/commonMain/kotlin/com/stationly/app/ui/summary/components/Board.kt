@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -2198,7 +2199,11 @@ private fun agoLabel(lastUpdated: Long, nowMs: Long): String {
  * The split (two-direction) hero uses this SAME height, so splitting never moves
  * anything below it.
  */
-private val HERO_HEIGHT = 94.dp
+// The content is centred in it, so the space is split evenly above the label
+// and below the chip. Measured on a Pixel 11 Pro (2026-12-04): at 96dp that is
+// ~15dp each, a little more than the 12dp at the sides. 94 read as cramped at
+// the bottom; 100 (~17dp) read as wasted space. Owner: enough margin, no waste.
+private val HERO_HEIGHT = 96.dp
 
 /**
  * Height of the hero's lower slot — platform chip or disruption reason.
@@ -2207,6 +2212,74 @@ private val HERO_HEIGHT = 94.dp
  * plus 2dp padding each side), so the chip was clipped in half by its own slot.
  */
 private val HERO_SLOT_HEIGHT = 24.dp
+
+/**
+ * Line height of the hero's two small texts: the label above the destination
+ * and the platform chip.
+ *
+ * Unset, they took the theme's body line (24sp) for 10-11sp text, and the hero's
+ * column came out taller than the card: the empty line space sat above the label
+ * and the chip was pushed down against the bottom edge (owner, 2026-12-04: "margin
+ * on top but very close to the bottom"). 14sp holds the glyphs and lets the column
+ * fit and centre, with even space above and below.
+ */
+private val HERO_SMALL_LINE = 14.sp
+
+/** The hero's height and its lower slot's height at the user's font size. */
+internal class HeroSizes(val height: Dp, val slot: Dp)
+
+/**
+ * [HERO_HEIGHT] and [HERO_SLOT_HEIGHT] grown by exactly as much as the hero's
+ * TEXT grows at the user's font size, and not at all at the default size.
+ *
+ * The two constants are dp, the text inside is sp. At a larger font size (seen
+ * on a Pixel 10, 2026-12-04) the label and destination grew, the card did not,
+ * and the last thing in the column, the platform chip, was pushed out of the
+ * card and cut in half.
+ *
+ * Measured, not estimated: the hero's lines are measured at the current font
+ * size and at 1.0 with the same style the Texts use, and only the DIFFERENCE is
+ * added, so at the default size the card is exactly what it was. Still one
+ * height for every state of the hero, so switching lines or losing the last
+ * train never moves the board below it; it changes only when the font size does.
+ */
+@Composable
+internal fun rememberHeroSizes(): HeroSizes {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val base = LocalTextStyle.current
+    return remember(density, base) {
+        val unscaled = androidx.compose.ui.unit.Density(density.density, 1f)
+        fun linePx(
+            size: androidx.compose.ui.unit.TextUnit,
+            d: androidx.compose.ui.unit.Density,
+            mono: Boolean = false,
+            small: Boolean = false,
+        ): Int =
+            measurer.measure(
+                "Ag",
+                base.merge(androidx.compose.ui.text.TextStyle(
+                    fontSize = size,
+                    fontFamily = if (mono) FontFamily.Monospace else null,
+                    lineHeight = if (small) HERO_SMALL_LINE else androidx.compose.ui.unit.TextUnit.Unspecified,
+                )),
+                maxLines = 1,
+                density = d,
+            ).size.height
+        // The tallest column of the hero, in the full-width sizes (the compact
+        // split hero uses smaller type and the SAME height, so this covers it).
+        // Left: label 10sp, destination 16sp, chip 11sp. Right: ETA 30sp, "min" 11sp.
+        fun neededPx(d: androidx.compose.ui.unit.Density): Int = maxOf(
+            linePx(10.sp, d, small = true) + linePx(16.sp, d) + linePx(11.sp, d, small = true),
+            linePx(30.sp, d, mono = true) + linePx(11.sp, d),
+        )
+        val extraPx = (neededPx(density) - neededPx(unscaled)).coerceAtLeast(0)
+        val slotExtraPx = (linePx(11.sp, density, small = true) - linePx(11.sp, unscaled, small = true)).coerceAtLeast(0)
+        with(density) {
+            HeroSizes(height = HERO_HEIGHT + extraPx.toDp(), slot = HERO_SLOT_HEIGHT + slotExtraPx.toDp())
+        }
+    }
+}
 
 /**
  * Reserved width for the ETA column — see the comment at its call site.
@@ -2284,15 +2357,18 @@ private fun NextDepartureRow(
         else -> homeConfig["board.hero.no_departures"] ?: "No departures reported yet"
     }
 
+    val sizes = rememberHeroSizes()
     Surface(
-        modifier = Modifier.fillMaxWidth().height(HERO_HEIGHT),
+        modifier = Modifier.fillMaxWidth().height(sizes.height),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(if (closure != null) 1.5.dp else 1.dp, accent.copy(alpha = if (closure != null) 0.75f else 0.20f)),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().background(accent.copy(alpha = if (closure != null) 0.16f else 0.05f))) {
+        Box(modifier = Modifier.fillMaxSize().background(accent.copy(alpha = if (closure != null) 0.16f else 0.05f))) {
             Row(
-                modifier = Modifier.fillMaxWidth()
+                // Full height, so CenterVertically centres the content in the
+                // card rather than in its own content-sized row at the top.
+                modifier = Modifier.fillMaxSize()
                     .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2322,6 +2398,10 @@ private fun NextDepartureRow(
                                     if (closure != null) "" else " \u00B7 NEXT DEPARTURE"
                             },
                             color = onSurfMute, fontSize = if (compact) 9.sp else 10.sp,
+                            // Tight, like the chip's: the theme's 24sp line left
+                            // ~7dp of empty line above 10sp capitals, so the card
+                            // looked padded at the top and cramped at the bottom.
+                            lineHeight = HERO_SMALL_LINE,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = if (compact) 0.8.sp else 1.1.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -2341,8 +2421,8 @@ private fun NextDepartureRow(
                     // nothing to ellipsise against and was hard-cut mid-word by
                     // the card's edge instead of truncating.
                     val platform = prediction?.platform?.takeIf { it.isNotBlank() && it != "null" }
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(HERO_SLOT_HEIGHT),
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxWidth().height(sizes.slot),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         when {
@@ -2350,17 +2430,37 @@ private fun NextDepartureRow(
                                 color = onSurface.copy(alpha = 0.07f),
                                 shape = RoundedCornerShape(4.dp)
                             ) {
+                                val chipSize = if (compact) 10.sp else 11.sp
+                                val chipStyle = LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(
+                                    fontSize = chipSize, lineHeight = HERO_SMALL_LINE,
+                                    fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
+                                ))
+                                val chipMeasurer = rememberTextMeasurer()
+                                // The room inside the chip's own padding.
+                                val roomPx = with(LocalDensity.current) { (maxWidth - 14.dp).toPx() }
+                                // The longest wording that fits, down the same
+                                // ladder the board's platform headers use:
+                                // "Platform 2 (Westbound)" → "Plat. 2 (Westbound)"
+                                // → … → "Plat. 2". Ellipsising cut the direction
+                                // off at larger font sizes, the half that says
+                                // which way the train goes. Split mode starts one
+                                // rung down, as it always has: "Plat. 2" beats
+                                // "Platfor…" in half the width.
+                                val label = remember(platform, compact, roomPx, chipStyle) {
+                                    val variants = MultiLineBoardProcessor.headerVariants(platform)
+                                        .let { if (compact) it.drop(1).ifEmpty { it } else it }
+                                    variants.firstOrNull {
+                                        chipMeasurer.measure(it, chipStyle, maxLines = 1).size.width <= roomPx
+                                    } ?: variants.last()
+                                }
                                 Text(
-                                    // Half the width in split mode, so spend the
-                                    // boilerplate word rather than the number:
-                                    // "Plat. 2" beats "Platfor…".
-                                    if (compact) MultiLineBoardProcessor.headerVariants(platform)
-                                        .getOrElse(1) { platform }
-                                    else platform,
+                                    label,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     color = onSurface.copy(alpha = 0.65f),
-                                    fontSize = if (compact) 10.sp else 11.sp,
+                                    fontSize = chipSize,
+                                    lineHeight = HERO_SMALL_LINE,
                                     fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
+                                    // Last resort only, on a very narrow screen.
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -2374,6 +2474,11 @@ private fun NextDepartureRow(
                                 reason,
                                 color = if (closure != null) onSurface else onSurfMute,
                                 fontSize = if (compact) 10.sp else 11.sp,
+                                // The slot grows by the CHIP's line (see
+                                // rememberHeroSizes); the theme's 24sp line
+                                // grows faster and outgrew it at large font
+                                // sizes. Same tight line as the chip.
+                                lineHeight = HERO_SMALL_LINE,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )

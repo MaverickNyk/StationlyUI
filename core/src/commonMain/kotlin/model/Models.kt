@@ -166,7 +166,7 @@ data class UserSelection(
      * What the LINE PICKER called this direction — "Southbound", "Clockwise",
      * "Towards" on a bus. Blank on a board saved before this was stored.
      *
-     * The backend computes it (`getCompassDirection` in `lineController.ts`) and
+     * The backend computes it (`compassDirection` in `directionSignService.ts`: the station's own platform sign, else a per-line table) and
      * serves it as `SduiDropdownOption.directionName`, which is the string the
      * user actually chose from. Storing it is what lets the settings screen name
      * a board in the same words the picker used, instead of showing TfL's raw

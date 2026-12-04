@@ -16,6 +16,7 @@ import com.stationly.core.model.sdui.SduiAppComponent
 import com.stationly.core.model.sdui.SduiAppScreen
 import com.stationly.core.model.sdui.SduiDropdownOption
 import com.stationly.core.config.AppConfig
+import com.stationly.app.ui.station.RouteTextBackfill
 import com.stationly.core.config.BoardPolicyStore
 import com.stationly.core.config.BoardQuota
 import com.stationly.core.platform.Platform
@@ -853,7 +854,7 @@ class SelectionViewModel(
                 val cachedJson = storageManager.loadString(cacheKey)
                 val cachedTs = storageManager.loadString(tsKey)?.toLongOrNull() ?: 0L
                 val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
-                if (cachedJson != null && isDropdownCacheFresh(cachedTs, now) && !superseded()) {
+                if (cachedJson != null && isDropdownCacheFresh(cachedTs, now, deps["mode"]) && !superseded()) {
                     try {
                         val cached = jsonFormat.decodeFromString<List<SduiDropdownOption>>(cachedJson)
                         _directionsByLine.value = _directionsByLine.value + (lineId to cached)
@@ -863,7 +864,7 @@ class SelectionViewModel(
 
                 val options = sduiService.getDropdownData(finalUrl)
                 storageManager.saveString(cacheKey, jsonFormat.encodeToString(options))
-                storageManager.saveString(tsKey, now.toString())
+                storageManager.saveString(tsKey, RouteTextBackfill.stamp(now).toString())
                 if (superseded()) return@launch
 
                 _directionsByLine.value = _directionsByLine.value + (lineId to options)
@@ -1117,8 +1118,11 @@ class SelectionViewModel(
             directionDestinations = dirOption?.destinations?.map { it.label }
                 ?: existing?.directionDestinations.orEmpty(),
             directionTowards = dirOption?.towards ?: existing?.directionTowards.orEmpty(),
+            // At least the rename cutoff (RouteTextBackfill.stamp): this was
+            // read from a list that is current, even on a phone whose clock
+            // runs behind the server's.
             routeResolvedAt = if (resolution.isEmpty) 0L
-                              else kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
+                              else RouteTextBackfill.stamp(kotlinx.datetime.Clock.System.now().toEpochMilliseconds()),
         )
     }
 
@@ -1544,7 +1548,11 @@ class SelectionViewModel(
                 val cachedTsStr = storageManager.loadString(tsKey)
                 val cachedTs = cachedTsStr?.toLongOrNull() ?: 0L
                 val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
-                val cacheValid = cachedJson != null && isDropdownCacheFresh(cachedTs, now)
+                // Only the direction list carries direction words, so only it is
+                // checked against the rename cutoff.
+                val cacheValid = cachedJson != null && isDropdownCacheFresh(
+                    cachedTs, now, deps["mode"], wordsDirections = dropdown.id == "direction",
+                )
 
                 if (cacheValid && !superseded()) {
                     try {
@@ -1564,7 +1572,7 @@ class SelectionViewModel(
 
                 val options = sduiService.getDropdownData(finalUrl)
                 storageManager.saveString(cacheKey, jsonFormat.encodeToString(options))
-                storageManager.saveString(tsKey, now.toString())
+                storageManager.saveString(tsKey, RouteTextBackfill.stamp(now).toString())
                 rememberLineShortNames(dropdown.id, options)
                 if (superseded()) return@launch
 
@@ -1613,6 +1621,18 @@ class SelectionViewModel(
         }
     }
 
-    private fun isDropdownCacheFresh(cachedTs: Long, now: Long): Boolean =
-        now - cachedTs < BoardPolicyStore.current.dropdownCacheTtlMs
+    /**
+     * Within the 24h window, and, for a list that names directions, not saved
+     * before the backend last renamed one ([RouteTextBackfill.cacheIsCurrent]:
+     * never for bus). Stamps are written with [RouteTextBackfill.stamp], so a
+     * phone whose clock runs behind the server still trusts what it just fetched.
+     */
+    private fun isDropdownCacheFresh(
+        cachedTs: Long,
+        now: Long,
+        mode: String?,
+        wordsDirections: Boolean = true,
+    ): Boolean =
+        now - cachedTs < BoardPolicyStore.current.dropdownCacheTtlMs &&
+            (!wordsDirections || RouteTextBackfill.cacheIsCurrent(cachedTs, mode))
 }

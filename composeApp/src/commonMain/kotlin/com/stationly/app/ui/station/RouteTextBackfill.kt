@@ -8,6 +8,7 @@ import com.stationly.core.model.sdui.SduiDropdownOption
 import com.stationly.core.platform.Platform
 import com.stationly.core.repository.SelectionRepository
 import com.stationly.core.service.NetworkModule
+import com.stationly.core.util.MultiLineBoardProcessor
 import kotlinx.datetime.Clock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
@@ -27,13 +28,54 @@ import kotlinx.serialization.json.Json
  * costs no network. A failure is silent: the labels stay as they were. A board that
  * resolves is stamped and left alone for [BoardPolicyStore]'s `routeTextMaxAgeMs`; one
  * that does not (TfL withdrew the direction) is tried again, at the price of a storage
- * read inside the cache's window.
+ * read inside the cache's window. Since 2026-12-04 a board TfL answered for
+ * but no longer lists is stamped too, so it waits the same max age instead of
+ * being asked about on every launch.
  */
 object RouteTextBackfill {
 
     /** Whether nothing has ever been resolved for this board. */
     fun lacksText(board: UserSelection): Boolean =
         board.directionName.isBlank() && board.directionDestinations.isEmpty() && board.directionTowards.isBlank()
+
+    /**
+     * Resolved before the backend last renamed a direction, so its stored name
+     * may be the old one: King's Cross boards saved "Eastbound" for the
+     * westbound Hammersmith & City platform until 2026-12-04. Never true until
+     * the backend serves `station.route_text.valid_after_ms`.
+     *
+     * Never true for a bus board. The cutoff moves when TfL's PLATFORM signs
+     * change (tube, DLR, Overground, Elizabeth, tram); a bus direction is named
+     * from its route, so re-asking for every bus board on each change would be
+     * calls for nothing.
+     */
+    fun isOutdated(board: UserSelection): Boolean {
+        val validAfter = BoardPolicyStore.current.routeTextValidAfterMs
+        return validAfter > 0L && !MultiLineBoardProcessor.isBus(board.mode) &&
+            board.routeResolvedAt < validAfter
+    }
+
+    /**
+     * The time to stamp on a board or a cached list resolved NOW: the phone's
+     * clock, but never earlier than the served cutoff.
+     *
+     * The cutoff is the SERVER's clock and the stamps are the phone's. On a phone
+     * whose clock runs behind, a board resolved a second ago would still read as
+     * before the cutoff, so it would be asked about again on every launch and
+     * its cached list would never be trusted. What is fetched now is by
+     * definition newer than the cutoff the app already holds, so it is stamped
+     * at least that.
+     */
+    fun stamp(now: Long): Long = maxOf(now, BoardPolicyStore.current.routeTextValidAfterMs)
+
+    /**
+     * Whether a cached direction list for [mode], saved at [cachedAt], is still
+     * worded as the backend words it now. Bus lists are never invalidated by the
+     * cutoff (see [isOutdated]); everything else is, if saved before it.
+     */
+    fun cacheIsCurrent(cachedAt: Long, mode: String?): Boolean =
+        MultiLineBoardProcessor.isBus(mode.orEmpty()) ||
+            cachedAt >= BoardPolicyStore.current.routeTextValidAfterMs
 
     /**
      * Boards [run] has already tried in this process with `oncePerProcess`. One
@@ -49,7 +91,7 @@ object RouteTextBackfill {
     ) {
         val now = Clock.System.now().toEpochMilliseconds()
         val stale = repository.selections.value.filter(boards).filter {
-            lacksText(it) || now - it.routeResolvedAt > BoardPolicyStore.current.routeTextMaxAgeMs
+            lacksText(it) || isOutdated(it) || now - it.routeResolvedAt > BoardPolicyStore.current.routeTextMaxAgeMs
         }.filter { !oncePerProcess || it.boardKey !in tried }
         if (stale.isEmpty()) return
         val template = directionUrlTemplate() ?: return
@@ -58,6 +100,10 @@ object RouteTextBackfill {
         // TEXT by board, never as finished rows: the fetches await the network, and the
         // rows may be edited or deleted meanwhile.
         val resolved = mutableMapOf<String, RouteText>()
+        // TfL answered and this board's direction is not in it (withdrawn) or has
+        // no words. Nothing to write, but stamped, so it waits the max age like a
+        // resolved board instead of being asked about again on every launch.
+        val answeredEmpty = mutableSetOf<String>()
         for ((_, same) in stale.groupBy { Triple(it.line, it.mode, it.groupingId) }) {
             val sample = same.first()
             val url = template
@@ -66,21 +112,26 @@ object RouteTextBackfill {
                 .replace("{station}", sample.groupingId)
             // A placeholder we do not know. Guessing could answer for the wrong station.
             if (url.contains("{")) continue
-            val options = directionOptions(url) ?: continue
+            val options = directionOptions(url, sample.mode) ?: continue
             // Tried for real: TfL answered. A failed fetch (offline) tries again.
             if (oncePerProcess) same.forEach { tried.add(it.boardKey) }
             for (board in same) {
-                val option = options.find { it.id.equals(board.direction, ignoreCase = true) } ?: continue
+                val option = options.find { it.id.equals(board.direction, ignoreCase = true) }
+                if (option == null) { answeredEmpty += board.boardKey; continue }
                 val text = RouteText(
                     option.directionName.orEmpty(),
                     option.destinations?.map { it.label }.orEmpty(),
                     option.towards.orEmpty(),
                 )
-                if (text.name.isBlank() && text.destinations.isEmpty() && text.towards.isBlank()) continue
+                if (text.name.isBlank() && text.destinations.isEmpty() && text.towards.isBlank()) {
+                    answeredEmpty += board.boardKey
+                    continue
+                }
                 resolved[board.boardKey] = text
             }
         }
-        if (resolved.isEmpty()) return
+        if (resolved.isEmpty() && answeredEmpty.isEmpty()) return
+        val stampAt = stamp(now)
 
         // One write, of the rows as they are then.
         repository.editInPlace { row ->
@@ -89,9 +140,9 @@ object RouteTextBackfill {
                     directionName = it.name,
                     directionDestinations = it.destinations,
                     directionTowards = it.towards,
-                    routeResolvedAt = now,
+                    routeResolvedAt = stampAt,
                 )
-            }
+            } ?: if (row.boardKey in answeredEmpty) row.copy(routeResolvedAt = stampAt) else null
         }
     }
 
@@ -111,12 +162,12 @@ object RouteTextBackfill {
     }
 
     /** The line picker's 24-hour dropdown cache, read first and written on a miss. */
-    private suspend fun directionOptions(url: String): List<SduiDropdownOption>? {
+    private suspend fun directionOptions(url: String, mode: String): List<SduiDropdownOption>? {
         val cacheKey = "cached_dropdown_$url"
         val tsKey = "${cacheKey}_ts"
         val now = Clock.System.now().toEpochMilliseconds()
         val cachedAt = Platform.storageManager.loadString(tsKey)?.toLongOrNull() ?: 0L
-        if (now - cachedAt < BoardPolicyStore.current.dropdownCacheTtlMs) {
+        if (now - cachedAt < BoardPolicyStore.current.dropdownCacheTtlMs && cacheIsCurrent(cachedAt, mode)) {
             Platform.storageManager.loadString(cacheKey)
                 ?.let { raw -> runCatching { json.decodeFromString(options, raw) }.getOrNull() }
                 // One that will not decode is not an answer: fetched again and overwritten.
@@ -125,7 +176,7 @@ object RouteTextBackfill {
         return runCatching {
             val fetched = NetworkModule.sduiApi.getDropdownData(url)
             Platform.storageManager.saveString(cacheKey, json.encodeToString(options, fetched))
-            Platform.storageManager.saveString(tsKey, now.toString())
+            Platform.storageManager.saveString(tsKey, stamp(now).toString())
             fetched
         }.getOrNull()
     }

@@ -1,0 +1,407 @@
+# Android 2.0.1: the fixes, and their review
+
+Branch: `dev_android_2_0_fixes`, from `master` at `b040a39`. Not committed yet.
+Written 2026-12-04, after a full code review of the branch. Every review
+finding is fixed or answered (§7).
+
+## Contents
+
+1. What ships
+2. Fix 1: "Add a widget" no longer covers the launcher's dialog
+3. Fix 2: the board at large font sizes
+4. Fix 3: direction names
+5. Fix 4: messages instead of blank picker screens
+6. What the backend already does (no app change)
+7. Code review: every finding, its verdict and its fix
+8. How it was tested
+9. Before release
+10. File list
+
+---
+
+## 1. What ships
+
+| # | Change | User sees | Needs the backend? |
+|---|---|---|---|
+| 1 | Widget pin flow | The launcher's "Add widget" dialog stays up | No |
+| 2 | Hero and board height scale with font size | Platform chip no longer cut; boards always show departures | No |
+| 3 | Direction names | H&C, Central, Jubilee, W&C, Piccadilly and others say the right way; old boards rename themselves | Yes, already in prod |
+| 4 | Empty states in the picker | A clear message instead of a blank card | Wording yes, already in prod; the app has a fallback |
+
+17 app files (2 new tests) and 1 backend line.
+
+Shared code: fixes 2, 3 and 4 are in `commonMain`, so iOS gets them on its next
+build. The Q5 rule still stands: no iOS build from `master` until the iOS
+database fix lands (release record §12.1).
+
+---
+
+## 2. Fix 1: "Add a widget" no longer covers the launcher's dialog
+
+**Problem.** On the Widgets screen, "Add a widget" did nothing on the Pixel 11
+Pro (Android 17). The user landed on the home screen, and no widget was added.
+
+**Cause.** `WidgetConfigureActivity.pinAndFinish` asked the launcher to pin the
+widget, then started HOME straight away. The Pixel launcher shows its confirm
+dialog as its own activity (`QuickstepAddItemActivity`). HOME arrived 8 ms after
+the request and covered that dialog, so the user never saw it.
+
+**Fix.**
+- `pinAndFinish` now only calls `finish()`. The dialog shows over the app.
+- Going home happens on ACCEPT, in the pin callback (`ACTION_PINNED` →
+  `WidgetPinner.showHomeScreen`). Station settings already worked this way.
+- Cancel leaves the user in the app they came from.
+- `showHomeScreen` only goes home while the app is visible. When the pin came
+  from the launcher's own gallery, the launcher is already in front.
+
+**Files.** `WidgetConfigureActivity.kt`, `WidgetPinner.kt` (KDoc only),
+`widget/CLAUDE.md` (new gotcha).
+
+**Tested.** Pixel 11 Pro, Android 17: dialog stays, Add places one widget, then
+home.
+
+**Risk.** Going home now depends on the launcher sending the pin callback. See
+finding R7.
+
+---
+
+## 3. Fix 2: the board at large font sizes
+
+**Problem.** At a large phone font size, the hero's platform chip was cut in
+half at the card's bottom edge. At the largest size (2.0), a board showed the
+status strip and the clock but not one departure.
+
+**Causes.**
+1. The hero's height was a fixed 94dp, but the text inside is in sp and grows
+   with the font size. The chip, last in the column, was pushed out.
+2. The label and the chip used the theme's 24sp line height for 10 to 11sp
+   text. The empty line space made the column taller than the card, padded at
+   the top and cramped at the bottom.
+3. The board's minimum height (`MIN_BOARD_HEIGHT`) was in dp, so at large
+   font sizes the room for rows ran out.
+
+**Fix.**
+- `HERO_HEIGHT` is 96dp (was 94). Owner's rule: enough margin, no wasted space.
+  At 96dp there is about 15dp above and below the content.
+- `HERO_SMALL_LINE = 14.sp` line height for the label and chip.
+- `rememberHeroSizes()` measures the hero's tallest column at the current font
+  size and at 1.0, and adds only the difference. At the default size nothing
+  changes. The height stays the same for every hero state, so switching lines
+  never moves the board below it.
+- The chip picks the longest wording that fits, from the same list the platform
+  headers use: "Platform 2 (Westbound)" → "Plat. 2 (Westbound)" → ... →
+  "Plat. 2". The split hero starts one step down, as before. Ellipsis is only a
+  last resort on a very narrow screen.
+- The hero's row fills the card, so content is centred in the card.
+- `minBoardHeight(textScale)` scales the board's minimum by how much text has
+  actually grown (Android 14+ grows large text less than the setting says). It
+  never goes below the dp floor.
+- `MIN_BOARD_HEIGHT` counts the hero as 106dp (96 + 10 spacer).
+
+**Files.** `Board.kt`, `HomeBoardBudget.kt`, `SummaryScreen.kt`.
+
+**Tested.** Pixel 11 Pro at font sizes 1.0, 1.3 and 2.0. Owner checked the
+spacing.
+
+**Risks.** Findings R5 and R6.
+
+---
+
+## 4. Fix 3: direction names
+
+**Problem.** Boards and the picker named some directions wrongly. King's Cross
+Hammersmith & City said "Eastbound" for the westbound platform.
+
+**Cause.** The backend's old per-line table was wrong for several lines, and
+some lines change words along their length. The backend now learns each
+station's words from TfL's own platform names (`DirectionSignService`, in prod
+since PR #182). The app has two leftovers to fix:
+1. Its own mirror of the table (`BoardLabels.compassFallback`), used for boards
+   saved before the name was stored.
+2. Names already saved on phones, which never change on their own.
+
+**Fix, part A: the mirror table.** Now matches the backend's `fallbackCompass`
+row for row (checked against `directionSignService.ts`).
+
+| Line | Inbound | Outbound | Before |
+|---|---|---|---|
+| Hammersmith & City | Westbound | Eastbound | flipped |
+| Central | Westbound | Eastbound | flipped |
+| Waterloo & City | Westbound | Eastbound | flipped |
+| Piccadilly | Westbound | Eastbound | Southbound / Northbound |
+| Circle | Westbound | Eastbound | Clockwise / Anticlockwise |
+| Liberty | Westbound | Eastbound | Southbound / Northbound |
+| Jubilee | Northbound | Southbound | Eastbound / Westbound |
+| Metropolitan | Northbound | Southbound | Westbound / Eastbound |
+| District, Suffragette | Westbound | Eastbound | same |
+| Victoria, Northern, Bakerloo, Lioness, Weaver | Southbound | Northbound | same |
+| DLR, Windrush | Northbound | Southbound | Windrush was Southbound / Northbound |
+| Mildmay | Eastbound | Westbound | same |
+| Elizabeth, tram, others | Eastbound | Westbound | same |
+
+Lines that change words along their length (Jubilee, Metropolitan, Circle, DLR,
+Mildmay, Windrush) are only right in this table where they are signed the
+majority way. The backend names every station; this table is only a fallback.
+
+**Fix, part B: old names renamed.**
+- New policy value `routeTextValidAfterMs`, from the served key
+  `station.route_text.valid_after_ms`. The backend sends the time it last
+  changed a direction's name. 0 means never.
+- `RouteTextBackfill.isOutdated(board)`: a board resolved before that time.
+- The home screen backfill now runs for those boards too, once per process.
+  Station settings already re-resolves every board at its station.
+- The picker's cached lists (`isDropdownCacheFresh`) and the backfill's own
+  cache count as stale if saved before that time.
+
+**Files.** `BoardLabels.kt`, `BoardLabelsTest.kt`, `BoardPolicy.kt`,
+`BoardPolicyStore.kt`, `RouteTextBackfill.kt`, `SummaryViewModel.kt`,
+`SelectionViewModel.kt`, `Models.kt` (KDoc only).
+
+**Tested.** `BoardLabelsTest` pins all 20 rows. On staging, the picker showed
+King's Cross H&C "Westbound towards Euston Square".
+
+**Risks.** Findings R1 to R4.
+
+---
+
+## 5. Fix 4: messages instead of blank picker screens
+
+**Problem.** The backend now hides bus routes you cannot board at a stop, and
+answers an empty direction list where a route ends or no longer calls. The app
+showed an empty list or a blank card, which read as a fault.
+
+**Fix.** Two empty states in `SelectionScreen.kt`:
+
+| Where | Served key | App fallback |
+|---|---|---|
+| Line list, nothing leaves here | `screen_line_empty` | "No buses leave from this stop right now. Try a stop nearby." |
+| One line's directions, nothing to board | `dir_none_label` | "No buses on this route leave from this stop. It may end here, or no longer call here. Untick it to carry on." |
+
+The words "buses", "route" and "stop" follow the mode. Both keys are in prod
+(`sduiService.ts`).
+
+**Small mismatch, fixed (B1).** The backend's `screen_line_empty` text
+hard-coded "Try a stop nearby", where the app says "{stop}", so rail read "Try
+a stop nearby". The backend now uses `{stop}` (branch `dev_line_empty_wording`).
+
+---
+
+## 6. What the backend already does (no app change)
+
+In prod since 2026-12-04 (backend PR #182, Syncer PR #91). 2.0 users have it now:
+- Correct bus destinations from TfL's stop lists, rebuilt weekly.
+- Routes you cannot board at a stop are hidden.
+- New TfL routes added (10, SL12).
+- Group stops fixed (H2 at Golders Green), and a chip for every bus terminus
+  (B11).
+- Direction words learned from TfL platform signs.
+
+Full record: backend `docs/BUS_DIRECTIONS.md` and `docs/DIRECTION_NAMES.md`.
+
+---
+
+## 7. Code review: every finding, its verdict and its fix
+
+Review run 2026-12-04 at high depth over the whole uncommitted diff, then each
+finding checked by hand against the code. Nothing blocked the release. At the
+owner's request ("let's fix all issues") every finding was then fixed the same
+evening.
+
+| ID | Where | Finding | Verdict | Status |
+|---|---|---|---|---|
+| R1 | `SummaryViewModel.kt` | Rename check can be one launch late | Confirmed | Fixed |
+| R2 | `RouteTextBackfill.kt` | Phone clock compared with server time | Confirmed | Fixed |
+| R3 | `SelectionViewModel.kt` | One cutoff clears every cache, all modes | Confirmed | Fixed |
+| R4 | `RouteTextBackfill.kt` | Some boards always count as out of date | Partly older behaviour | Fixed for the new case |
+| R5 | `Board.kt` | Disruption reason uses the 24sp line | Confirmed in code | Fixed |
+| R6 | `HomeBoardBudget.kt` | Board minimum scales fixed parts too | Confirmed | Fixed |
+| R7 | `WidgetConfigureActivity.kt` | Going home relies on the pin callback | Disproved from Android source | Documented |
+| R8 | `widget/CLAUDE.md` | A sentence sat under the wrong bullet | Confirmed | Fixed |
+| B1 | backend `sduiService.ts` | `screen_line_empty` said "stop" for rail | Confirmed | Fixed on backend branch `dev_line_empty_wording` |
+| C1 | `SummaryViewModel.kt` | Crash on launch, introduced by the first R1 fix | Found on the Fold | Fixed |
+
+### R1. The rename can be one launch late
+
+**Problem.** The home backfill ran once, right after the boards load. The
+served policy is adopted in another coroutine (`fetchHomeConfig`: cache first,
+then network), and `HomeConfigCache.load()` suspends, so either could finish
+first. When the backend moved the cutoff, the first launch could still hold the
+old value, and the board kept its old name until the next cold start.
+
+**Fix.**
+- The pass is now `backfillRouteText()`, behind a `Mutex`, and records the
+  cutoff it ran with (`routeTextCutoffSeen`, -1 until the first pass).
+- Every config adoption goes through `adoptHomeConfig()`. If the adopted cutoff
+  is newer than the one the last pass used, it runs the pass again.
+- Boards the first pass already handled are not asked about twice
+  (`oncePerProcess`).
+
+### C1. The crash the first R1 fix caused (found on the phone)
+
+The new fields were first declared BELOW the class's `init` block. `init`
+launches `fetchHomeConfig` on `Main.immediate`, which runs at once and reached
+the fields before they were set: a null `Mutex` and 0 instead of -1. The app
+crashed on launch with a `NullPointerException` in `backfillRouteText`. Unit
+tests passed; the Fold caught it. Fixed by declaring the fields above `init`,
+with a comment saying why they must stay there. Relaunched cleanly after.
+
+### R2. Phone clock against server time
+
+**Problem.** `routeResolvedAt` and the cache stamps use the phone's clock; the
+cutoff is the server's. On a phone whose clock runs behind, a board resolved a
+second ago still read as older than the cutoff, so it was asked about on every
+launch, and its cached list was never trusted.
+
+**Fix.** New `RouteTextBackfill.stamp(now) = max(now, cutoff)`. Anything
+fetched now is newer than the cutoff the app holds, so it is stamped at least
+that. Used for:
+- the backfill's board stamps and its cache stamp;
+- both picker cache stamps in `SelectionViewModel`;
+- `routeResolvedAt` when the picker saves a filtered board.
+
+### R3. One cutoff cleared every cache
+
+**Problem.** `isDropdownCacheFresh` covered modes, lines, stations and
+directions, and `isOutdated` covered bus boards, though bus names never come
+from platform signs.
+
+**Fix.**
+- `isOutdated` is never true for a bus board.
+- New `RouteTextBackfill.cacheIsCurrent(cachedAt, mode)`: never stale for bus.
+- The picker applies the cutoff only to the direction list
+  (`wordsDirections = dropdown.id == "direction"`), not to modes, lines or
+  stations.
+
+Note: these picker lists are stale-while-revalidate; the network fetch always
+runs. The cutoff only decides whether the cached list is shown first.
+
+### R4. Boards that never resolve
+
+**Problem.** A board was only stamped when the backfill found its direction
+with some text. One whose direction TfL withdrew was never stamped, so once a
+cutoff was served it counted as outdated forever.
+
+**Fix.** When TfL answers and the board's direction is missing or has no words,
+the board is stamped anyway (`answeredEmpty`), with no change to its text. It
+then waits the normal 14-day max age.
+
+Left as before, on purpose: a board with NO text at all (`lacksText`) is still
+retried each launch, as it always was, because that is what fixes "Bus 498"
+headings. Unfiltered saves keep `routeResolvedAt = 0` until the first backfill
+stamps them, as before.
+
+### R5. Disruption reason line height
+
+**Problem.** The reason text in the hero's lower slot had no `lineHeight`, so
+it used the theme's 24sp line, which grows faster than the slot.
+
+**Fix.** `lineHeight = HERO_SMALL_LINE`, like the chip.
+
+### R6. Board minimum scaled fixed parts
+
+**Problem.** `minBoardHeight` multiplied the whole floor by the text scale,
+including card chrome and the 44dp nameplate, which do not grow.
+
+**Fix.**
+- `FLOOR_TEXT_PARTS`: line pills, platform header, three rows, status strip,
+  footer (194dp). Only these scale.
+- The hero counts at its real measured height: `rememberHeroSizes()` is now
+  `internal`, and `SummaryScreen` passes its height in.
+- Fixed parts (chrome 20, nameplate 44, panel padding 16) stay fixed.
+- Exactly `MIN_BOARD_HEIGHT` at the default size; never below it.
+
+### R7. Going home relies on the pin callback
+
+**Concern.** The Widgets screen now goes home only on `ACTION_PINNED`. A
+launcher that adds the widget without that callback would leave the user in
+the app.
+
+**Checked in Android's own source** (`ShortcutRequestPinProcessor`, API 33 in
+the local SDK): `PinItemRequestInner.accept()` runs in the system server and
+calls `sendResultIntent` itself. The launcher cannot complete a pin any other
+way than `PinItemRequest.accept()`. So the callback comes from Android on every
+launcher, Samsung and Xiaomi included. The live 2.0 app already relies on the
+same callback to bind a new widget to its station (`bindPinned`).
+
+**Done.** Comments added in `WidgetConfigureActivity.pinAndFinish` and the
+widget `CLAUDE.md`. No code change needed. A non-Pixel test is still welcome
+but no longer a release blocker.
+
+### R8. Widget notes sentence moved
+
+**Fix.** The "To spot one: `dumpsys appwidget` ..." sentence is back at the end
+of the duplicate-widget bullet; the new bullet follows it.
+
+### B1. Backend wording
+
+`screen_line_empty` now reads "Try a {stop} nearby." so rail says "station".
+Backend branch `dev_line_empty_wording`, one line, not committed.
+
+### Also checked, no finding
+
+- Direction table matches the backend's `fallbackCompass` row for row.
+- Prod serves `station.route_text.valid_after_ms`, `screen_line_empty` and
+  `dir_none_label`.
+- The backend moves the cutoff only when a sign actually changes
+  (`changed ? now : this.changedAtMs`).
+- `routeTextValidAfterMs` defaults to 0, so a backend without the key changes
+  nothing.
+- The hero is the same height in every state, so the board below never jumps.
+
+---
+
+## 8. How it was tested
+
+| Check | Result |
+|---|---|
+| Widget pin, Pixel 11 Pro, Android 17 | Pass |
+| Hero at font sizes 1.0, 1.3, 2.0, Pixel 11 Pro | Pass |
+| King's Cross H&C in the picker, staging | Pass: Westbound towards Euston Square |
+| New unit tests: `RouteTextCutoffTest` (5), `BoardFloorTest` (3) | Pass |
+| `BoardLabelsTest` (20 lines, both ways) | Pass |
+| App gate after all fixes: core and composeApp unit tests, DB migration check, Android and composeApp compile | Pass: 744 tests, 0 failures |
+| Backend: typecheck and tests on `dev_line_empty_wording` | Pass: 348/348, 20, 57 |
+| Pixel 10 Pro Fold, staging, after all fixes | Launches, signed in, live bus boards, 0 crashes |
+| Fold at font size 2.0 | Board shows its departures and scrolls inside the card; restored to 1.1 after |
+
+Not tested on a phone:
+- R1 rerun after a cutoff change: needs a tube board on the account and a
+  moved staging cutoff. Covered by reading and by the unit tests of its parts.
+- R5: needs a line with a disruption reason and no departures.
+- Non-Pixel launchers (R7): covered by Android's source, see above.
+- iOS: no iOS build planned (Q5).
+
+---
+
+## 9. Before release
+
+1. Owner's go-ahead to commit the app branch `dev_android_2_0_fixes`.
+2. Owner's go-ahead to commit and PR the backend branch `dev_line_empty_wording`.
+3. Build 2.0.1 with the next version code and upload to internal testing.
+4. Smoke check on the Pixel 11 Pro from Play: widget pin, King's Cross H&C
+   name, a bus stop with nothing to board.
+
+---
+
+## 10. File list
+
+| File | Change |
+|---|---|
+| `android/.../widget/WidgetConfigureActivity.kt` | No HOME before the user accepts |
+| `android/.../widget/WidgetPinner.kt` | KDoc: both routes rely on the callback |
+| `android/.../widget/CLAUDE.md` | New gotcha, bullet order fixed (R8), callback evidence (R7) |
+| `composeApp/.../summary/components/Board.kt` | Hero height, line heights, measured growth, chip wording ladder |
+| `composeApp/.../summary/HomeBoardBudget.kt` | `minBoardHeight` scales text parts only (R6), `FLOOR_TEXT_PARTS`, `HERO_DEFAULT_HEIGHT` |
+| `composeApp/.../summary/SummaryScreen.kt` | Uses the scaled floor with the measured hero |
+| `composeApp/.../summary/SummaryViewModel.kt` | Backfill renames outdated boards; reruns on a new cutoff (R1, C1) |
+| `composeApp/.../station/RouteTextBackfill.kt` | `isOutdated` (not bus), `stamp`, `cacheIsCurrent`, stamps answered-empty boards (R2 to R4) |
+| `composeApp/.../selection/SelectionViewModel.kt` | Cutoff on the direction cache only; stamps via `stamp` (R2, R3) |
+| `composeApp/.../selection/SelectionScreen.kt` | Two empty states |
+| `core/.../config/BoardPolicy.kt` | `routeTextValidAfterMs` and its key |
+| `core/.../config/BoardPolicyStore.kt` | Reads the key |
+| `core/.../model/Models.kt` | KDoc points at `directionSignService.ts` |
+| `core/.../util/BoardLabels.kt` | Fallback table fixed |
+| `core/.../util/BoardLabelsTest.kt` | All 20 rows pinned |
+| `composeApp/src/commonTest/.../RouteTextCutoffTest.kt` | New: cutoff, bus exemption, slow clock, cache rule |
+| `composeApp/src/commonTest/.../BoardFloorTest.kt` | New: floor at default and larger font sizes |
+| backend `src/services/sduiService.ts` | `screen_line_empty` uses `{stop}` (branch `dev_line_empty_wording`) |

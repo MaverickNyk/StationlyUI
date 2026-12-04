@@ -566,6 +566,11 @@ fun SummaryScreen(
                           }
                       }
 
+                      // How much text has really grown at this font size (the
+                      // board rows are 15sp), and the hero's measured height;
+                      // see minBoardHeight.
+                      val heroHeight = com.stationly.app.ui.summary.components.rememberHeroSizes().height
+                      val boardFloor = minBoardHeight(with(density) { 15.sp.toDp().value } / 15f, heroHeight)
                       val primaryBoardMaxHeight = boardMaxHeight(
                           viewportHeight = maxHeight,
                           expandedCount = if (isCarousel) 1 else expandedIds.size,
@@ -575,6 +580,7 @@ fun SummaryScreen(
                           exploreHeight = with(density) { explorePx.toDp() },
                           bottomInset = bottomInset,
                           extraChrome = if (isCarousel) PAGER_DOTS_BLOCK else 0.dp,
+                          minBoard = boardFloor,
                       )
 
                       PullToRefreshBox(
@@ -807,9 +813,9 @@ fun SummaryScreen(
                                             !isCarousel,
                                             // The top open station gets the leftover
                                             // room; the rest get the floor, which is
-                                            // three departures (MIN_BOARD_HEIGHT).
+                                            // three departures (minBoardHeight).
                                             if (stationId == primaryStationId) primaryBoardMaxHeight
-                                            else MIN_BOARD_HEIGHT,
+                                            else boardFloor,
                                         )
                                     }
                                 }

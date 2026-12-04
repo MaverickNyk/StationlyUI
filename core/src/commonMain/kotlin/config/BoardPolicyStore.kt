@@ -143,6 +143,10 @@ object BoardPolicyStore {
                 strings, BoardPolicy.KEY_ROUTE_TEXT_MAX_AGE,
                 default = BoardPolicy.DEFAULT.routeTextMaxAgeMs, min = 86_400_000L, max = 7_776_000_000L,
             ),
+            routeTextValidAfterMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_ROUTE_TEXT_VALID_AFTER,
+                default = BoardPolicy.DEFAULT.routeTextValidAfterMs, min = 0L, max = Long.MAX_VALUE,
+            ),
             supportFetchIntervalMs = RemoteConfig.long(
                 strings, BoardPolicy.KEY_SUPPORT_FETCH_INTERVAL,
                 default = BoardPolicy.DEFAULT.supportFetchIntervalMs, min = 5_000L, max = 600_000L,

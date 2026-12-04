@@ -476,27 +476,27 @@ class WidgetConfigureActivity : ComponentActivity() {
             finish()
             return
         }
-        // ── Land on the home screen, where the widget now is ────────────────
+        // ── Do NOT go home here: the launcher's dialog is still to come ──────
         //
-        // Finishing alone drops the user back on whatever was behind this
-        // screen, which is the app they started from — so the widget they just
-        // added is behind it, and the flow ends with them pressing back twice
-        // to find out whether it worked.
+        // This used to start HOME straight after the request, to land the user
+        // where the widget would be. On the Pixel launcher (Android 17, Pixel 11
+        // Pro, measured 2026-12-04) the confirm dialog is its own activity
+        // (`QuickstepAddItemActivity`), started by the request; HOME arrived 8 ms
+        // later and covered it. The user saw the home screen, never the dialog,
+        // and no widget was added: "it brings me to the home screen but no
+        // widget". Station settings never had this because it does not go home
+        // until the user has accepted.
         //
-        // An app cannot scroll the launcher to the page the widget landed on;
-        // there is no API for it, and the launcher already animates there
-        // itself. What an app CAN do is get out of the way, which is the half
-        // that was missing.
+        // So this route now does the same: finish, the dialog shows over the
+        // app, and going home happens on ACCEPT, in the pin callback
+        // (`WidgetPinner.showHomeScreen`, which also avoids the launcher placing
+        // the widget twice). Cancel leaves the user in the app they came from.
         //
-        // After `finish()`, so the app is not left sitting under the home
-        // screen in the back stack.
+        // That callback is sent by Android, not by the launcher: the system's
+        // `PinItemRequestInner.accept` (ShortcutRequestPinProcessor) fires it when
+        // any launcher calls `PinItemRequest.accept()`, the only way to complete
+        // a pin. So this holds on Samsung and Xiaomi launchers as on Pixel.
         finish()
-        startActivity(
-            Intent(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            },
-        )
     }
 
     /**
