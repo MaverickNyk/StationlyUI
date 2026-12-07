@@ -238,13 +238,17 @@ stop, outbound side), no `setup_v1`.
 | Earl's Court upright | every platform name has its trains, no gap |
 | One Stationly mark | small, quiet, bottom centre, on the screensaver and in every preview; no mark on the boards |
 
+**Staging backend (2026-12-07).** `stationly-backend` `33a70fe` deployed to staging.
+`GET /api/v1/sdui/app/home-config` serves `flag.dream.designer` as `true` to Android and
+`false` to iOS.
+
 **Not checked on the phone in this pass:** the inner (unfolded) screen, and the iOS app
 (iOS is compile-checked only; the flag is never on for iOS).
 
 ## 8. Before release
 
 - Commit both repos on `dev_dream_designer` (owner's go-ahead), PRs, review.
-- Backend: deploy to staging; turn `dream.designer` on for Android staging only.
+- Backend: deployed to staging (done, `33a70fe`); the flag is on for Android staging only.
 - Test on the unfolded screen and a tablet; then a staged Android rollout.
 - iOS: test the designer on an iPhone before adding `ios` to the flag's targets.
 - A later version may stop writing the old keys (§12.3 of the plan), once every live
