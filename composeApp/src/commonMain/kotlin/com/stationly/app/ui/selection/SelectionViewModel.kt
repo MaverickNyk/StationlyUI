@@ -125,6 +125,11 @@ class SelectionViewModel(
 
     /** Directions available per checked line, keyed by line id. */
     private val _directionsByLine = MutableStateFlow<Map<String, List<SduiDropdownOption>>>(emptyMap())
+    /**
+     * When each line's direction list on screen was worded: its cache stamp, or
+     * when it was fetched. A saved board is stamped with it, not "now".
+     */
+    private val directionsAt = mutableMapOf<String, Long>()
     val directionsByLine: StateFlow<Map<String, List<SduiDropdownOption>>> = _directionsByLine.asStateFlow()
 
     /** Line ids whose direction list is currently in flight. */
@@ -858,6 +863,7 @@ class SelectionViewModel(
                     try {
                         val cached = jsonFormat.decodeFromString<List<SduiDropdownOption>>(cachedJson)
                         _directionsByLine.value = _directionsByLine.value + (lineId to cached)
+                        directionsAt[lineId] = cachedTs
                         invalidateGraphs(lineId)
                     } catch (_: Exception) {}
                 }
@@ -868,6 +874,7 @@ class SelectionViewModel(
                 if (superseded()) return@launch
 
                 _directionsByLine.value = _directionsByLine.value + (lineId to options)
+                directionsAt[lineId] = RouteTextBackfill.stamp(now)
                 invalidateGraphs(lineId)
                 _uiState.value = _uiState.value.copy(
                     failedFetches = _uiState.value.failedFetches - failKey
@@ -1118,11 +1125,17 @@ class SelectionViewModel(
             directionDestinations = dirOption?.destinations?.map { it.label }
                 ?: existing?.directionDestinations.orEmpty(),
             directionTowards = dirOption?.towards ?: existing?.directionTowards.orEmpty(),
-            // At least the rename cutoff (RouteTextBackfill.stamp): this was
-            // read from a list that is current, even on a phone whose clock
-            // runs behind the server's.
-            routeResolvedAt = if (resolution.isEmpty) 0L
-                              else RouteTextBackfill.stamp(kotlinx.datetime.Clock.System.now().toEpochMilliseconds()),
+            // When the words were worded: the shown direction list's own time
+            // (its cache stamp, or RouteTextBackfill.stamp when just fetched),
+            // so words from a list cached before a newer rename cutoff stay
+            // outdated under it and are renamed. Words kept from the board's
+            // last save keep that save's time (code review, 2026-12-07).
+            routeResolvedAt = when {
+                resolution.isEmpty -> 0L
+                dirOption != null -> directionsAt[line]
+                    ?: RouteTextBackfill.stamp(kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
+                else -> existing?.routeResolvedAt ?: 0L
+            },
         )
     }
 
@@ -1151,6 +1164,7 @@ class SelectionViewModel(
         _expandedLine.value = null
         _boardFilters.value = emptyMap()
         _directionsByLine.value = emptyMap()
+        directionsAt.clear()
         _loadingDirections.value = emptySet()
         _uiState.value = _uiState.value.copy(
             // "line" too: it is the PREVIOUS station's failure, and left set it

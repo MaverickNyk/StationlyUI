@@ -659,7 +659,13 @@ class SummaryViewModel(
      * [RouteTextBackfill]. Once per board per process.
      */
     private suspend fun backfillRouteText() = routeTextMutex.withLock {
-        routeTextCutoffSeen = BoardPolicyStore.current.routeTextValidAfterMs
+        // A cutoff newer than the last pass's: boards that pass answered may
+        // be outdated under it, so they are asked about again, not skipped as
+        // tried. Under the lock, so a pass still running cannot re-add them
+        // after the clear (code review, 2026-12-07).
+        val cutoff = BoardPolicyStore.current.routeTextValidAfterMs
+        if (routeTextCutoffSeen >= 0 && cutoff > routeTextCutoffSeen) RouteTextBackfill.forgetTried()
+        routeTextCutoffSeen = cutoff
         runCatching {
             RouteTextBackfill.run(selectionRepository, oncePerProcess = true) {
                 (MultiLineBoardProcessor.isBus(it.mode) && RouteTextBackfill.lacksText(it)) || RouteTextBackfill.isOutdated(it)

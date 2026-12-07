@@ -56,6 +56,27 @@ object RouteTextBackfill {
     }
 
     /**
+     * Whether [board] should be asked about at [now]: it has no words and was
+     * never answered (a stamp of 0), its words predate the served cutoff, or
+     * they are older than the max age. One TfL answered empty for is stamped
+     * and waits the max age with the rest, rather than being asked about on
+     * every launch (code review, 2026-12-07).
+     */
+    fun isDue(board: UserSelection, now: Long): Boolean =
+        (lacksText(board) && board.routeResolvedAt == 0L) || isOutdated(board) ||
+            now - board.routeResolvedAt > BoardPolicyStore.current.routeTextMaxAgeMs
+
+    /**
+     * Whether a direction list cached at [cachedAt] is young enough to answer
+     * from at [now]. A board takes the list's own time as its stamp, so a list
+     * past half a board's max age is fetched again, or the board it answers
+     * would be due again almost at once.
+     */
+    fun listIsYoung(cachedAt: Long, now: Long): Boolean = now - cachedAt < minOf(
+        BoardPolicyStore.current.dropdownCacheTtlMs, BoardPolicyStore.current.routeTextMaxAgeMs / 2,
+    )
+
+    /**
      * The time to stamp on a board or a cached list resolved NOW: the phone's
      * clock, but never earlier than the served cutoff.
      *
@@ -66,7 +87,15 @@ object RouteTextBackfill {
      * definition newer than the cutoff the app already holds, so it is stamped
      * at least that.
      */
-    fun stamp(now: Long): Long = maxOf(now, BoardPolicyStore.current.routeTextValidAfterMs)
+    fun stamp(now: Long): Long =
+        // A cutoff served in the future (a typo, or a rename set ahead) is not
+        // a reason to stamp lists and boards days ahead, where caches would
+        // look fresh too long and max ages never run: a phone's clock is
+        // trusted to within a day (code review, 2026-12-07).
+        maxOf(now, BoardPolicyStore.current.routeTextValidAfterMs.coerceAtMost(now + STAMP_SKEW_MS))
+
+    /** How far behind the server a phone's clock is allowed to be when stamping. */
+    private const val STAMP_SKEW_MS = 24L * 60 * 60 * 1000
 
     /**
      * Whether a cached direction list for [mode], saved at [cachedAt], is still
@@ -84,15 +113,21 @@ object RouteTextBackfill {
      */
     private val tried = mutableSetOf<String>()
 
+    /**
+     * Ask about every board again, once. For when the served cutoff moves on
+     * while the app runs: a board the launch pass answered from older words
+     * is outdated again, and must not be skipped as already tried.
+     */
+    fun forgetTried() { tried.clear() }
+
     suspend fun run(
         repository: SelectionRepository,
         oncePerProcess: Boolean = false,
         boards: (UserSelection) -> Boolean,
     ) {
         val now = Clock.System.now().toEpochMilliseconds()
-        val stale = repository.selections.value.filter(boards).filter {
-            lacksText(it) || isOutdated(it) || now - it.routeResolvedAt > BoardPolicyStore.current.routeTextMaxAgeMs
-        }.filter { !oncePerProcess || it.boardKey !in tried }
+        val stale = repository.selections.value.filter(boards).filter { isDue(it, now) }
+            .filter { !oncePerProcess || it.boardKey !in tried }
         if (stale.isEmpty()) return
         val template = directionUrlTemplate() ?: return
 
@@ -104,6 +139,10 @@ object RouteTextBackfill {
         // no words. Nothing to write, but stamped, so it waits the max age like a
         // resolved board instead of being asked about again on every launch.
         val answeredEmpty = mutableSetOf<String>()
+        // When each board's words were worded: the list's own time, not now.
+        // A list cached before a newer cutoff must leave the board outdated
+        // under it, so the board is renamed again (code review, 2026-12-07).
+        val wordedAt = mutableMapOf<String, Long>()
         for ((_, same) in stale.groupBy { Triple(it.line, it.mode, it.groupingId) }) {
             val sample = same.first()
             val url = template
@@ -112,7 +151,8 @@ object RouteTextBackfill {
                 .replace("{station}", sample.groupingId)
             // A placeholder we do not know. Guessing could answer for the wrong station.
             if (url.contains("{")) continue
-            val options = directionOptions(url, sample.mode) ?: continue
+            val (options, listAt) = directionOptions(url, sample.mode) ?: continue
+            same.forEach { wordedAt[it.boardKey] = listAt }
             // Tried for real: TfL answered. A failed fetch (offline) tries again.
             if (oncePerProcess) same.forEach { tried.add(it.boardKey) }
             for (board in same) {
@@ -131,7 +171,7 @@ object RouteTextBackfill {
             }
         }
         if (resolved.isEmpty() && answeredEmpty.isEmpty()) return
-        val stampAt = stamp(now)
+        fun stampAt(key: String) = wordedAt[key] ?: stamp(now)
 
         // One write, of the rows as they are then.
         repository.editInPlace { row ->
@@ -140,9 +180,9 @@ object RouteTextBackfill {
                     directionName = it.name,
                     directionDestinations = it.destinations,
                     directionTowards = it.towards,
-                    routeResolvedAt = stampAt,
+                    routeResolvedAt = stampAt(row.boardKey),
                 )
-            } ?: if (row.boardKey in answeredEmpty) row.copy(routeResolvedAt = stampAt) else null
+            } ?: if (row.boardKey in answeredEmpty) row.copy(routeResolvedAt = stampAt(row.boardKey)) else null
         }
     }
 
@@ -161,23 +201,27 @@ object RouteTextBackfill {
         return runCatching { extract(NetworkModule.sduiApi.getSelectionLayout()) }.getOrNull()
     }
 
-    /** The line picker's 24-hour dropdown cache, read first and written on a miss. */
-    private suspend fun directionOptions(url: String, mode: String): List<SduiDropdownOption>? {
+    /**
+     * The direction list for [url] and when it was worded (its cache stamp, or
+     * now): the line picker's dropdown cache, read first and written on a miss.
+     */
+    private suspend fun directionOptions(url: String, mode: String): Pair<List<SduiDropdownOption>, Long>? {
         val cacheKey = "cached_dropdown_$url"
         val tsKey = "${cacheKey}_ts"
         val now = Clock.System.now().toEpochMilliseconds()
         val cachedAt = Platform.storageManager.loadString(tsKey)?.toLongOrNull() ?: 0L
-        if (now - cachedAt < BoardPolicyStore.current.dropdownCacheTtlMs && cacheIsCurrent(cachedAt, mode)) {
+        if (listIsYoung(cachedAt, now) && cacheIsCurrent(cachedAt, mode)) {
             Platform.storageManager.loadString(cacheKey)
                 ?.let { raw -> runCatching { json.decodeFromString(options, raw) }.getOrNull() }
                 // One that will not decode is not an answer: fetched again and overwritten.
-                ?.let { return it }
+                ?.let { return it to cachedAt }
         }
         return runCatching {
             val fetched = NetworkModule.sduiApi.getDropdownData(url)
             Platform.storageManager.saveString(cacheKey, json.encodeToString(options, fetched))
-            Platform.storageManager.saveString(tsKey, stamp(now).toString())
-            fetched
+            val at = stamp(now)
+            Platform.storageManager.saveString(tsKey, at.toString())
+            fetched to at
         }.getOrNull()
     }
 

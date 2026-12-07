@@ -24,12 +24,54 @@ class RouteTextCutoffTest {
     )
     @AfterTest fun tearDown() = BoardPolicyStore.resetForTest()
 
-    private fun board(mode: String, resolvedAt: Long) = UserSelection(
+    private fun board(mode: String, resolvedAt: Long, name: String = "") = UserSelection(
         mode = mode, line = "hammersmith-city", station = "940GZZLUKSX",
         stationName = "King's Cross St. Pancras", direction = "outbound",
         destinations = emptyList(), destinationIds = emptyList(),
-        routeResolvedAt = resolvedAt,
+        routeResolvedAt = resolvedAt, directionName = name,
     )
+
+    private val day = 86_400_000L
+    private val maxAge get() = BoardPolicyStore.current.routeTextMaxAgeMs
+
+    @Test
+    fun `a board never answered is due, one answered empty waits the max age`() {
+        val now = cutoff + 30 * day
+        // No words, never asked: due.
+        assertTrue(RouteTextBackfill.isDue(board("bus", 0L), now))
+        // No words, but TfL answered (withdrawn direction) a day ago: not due
+        // on the next launch (code review, 2026-12-07)...
+        assertFalse(RouteTextBackfill.isDue(board("bus", now - day), now))
+        // ...until the max age has passed.
+        assertTrue(RouteTextBackfill.isDue(board("bus", now - maxAge - 1), now))
+    }
+
+    @Test
+    fun `a named board is due when outdated or past the max age, not before`() {
+        val now = cutoff + 30 * day
+        assertFalse(RouteTextBackfill.isDue(board("tube", now - day, "Westbound"), now))
+        assertTrue(RouteTextBackfill.isDue(board("tube", cutoff - 1, "Westbound"), now))
+        assertTrue(RouteTextBackfill.isDue(board("tube", now - maxAge - 1, "Westbound"), now))
+    }
+
+    @Test
+    fun `a cached list is answered from only while young`() {
+        val now = cutoff + 30 * day
+        assertTrue(RouteTextBackfill.listIsYoung(now - 60_000L, now))
+        // Never older than half a board's max age, so a board stamped with the
+        // list's time is not due again at once, whatever TTL is served.
+        assertFalse(RouteTextBackfill.listIsYoung(now - maxAge / 2, now))
+        assertFalse(RouteTextBackfill.listIsYoung(now - BoardPolicyStore.current.dropdownCacheTtlMs, now))
+    }
+
+    @Test
+    fun `a board stamped from a list cached before a newer cutoff is outdated under it`() {
+        // Worded by a list cached at the old cutoff; the served cutoff moved on.
+        val listAt = cutoff
+        BoardPolicyStore.refresh(mapOf(BoardPolicy.KEY_ROUTE_TEXT_VALID_AFTER to (cutoff + day).toString()))
+        assertTrue(RouteTextBackfill.isOutdated(board("tube", listAt, "Westbound")))
+        assertFalse(RouteTextBackfill.cacheIsCurrent(listAt, "tube"))
+    }
 
     @Test
     fun `a tube board resolved before the cutoff is outdated, after it is not`() {
@@ -67,5 +109,15 @@ class RouteTextCutoffTest {
         assertFalse(RouteTextBackfill.cacheIsCurrent(cutoff - 1, "tube"))
         assertTrue(RouteTextBackfill.cacheIsCurrent(cutoff - 1, "bus"))
         assertTrue(RouteTextBackfill.cacheIsCurrent(cutoff, "dlr"))
+    }
+
+    @Test
+    fun `a cutoff served far ahead stamps no more than a day ahead`() {
+        val now = cutoff - 7 * day
+        // The cutoff is a week in the future (a typo, or set ahead).
+        val stamped = RouteTextBackfill.stamp(now)
+        assertEquals(now + day, stamped)
+        // A phone a few minutes behind still stamps the cutoff itself.
+        assertEquals(cutoff, RouteTextBackfill.stamp(cutoff - 600_000L))
     }
 }
