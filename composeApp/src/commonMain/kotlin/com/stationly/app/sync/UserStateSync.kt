@@ -223,6 +223,7 @@ object UserStateSync {
             DreamSettings.setTheme(DreamTheme.SYSTEM)
             DreamSettings.setClockStyle(ClockStyle.DIGITAL)
             DreamSettings.setStationId(null)
+            DreamSettings.setSetup(null)
         }
     }
 

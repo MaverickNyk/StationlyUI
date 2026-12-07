@@ -1,5 +1,6 @@
 package com.stationly.app.ui.util
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -59,9 +60,10 @@ fun Modifier.boardMarquee(
     val overflows = containerPx in 1 until contentPx
     val gapPx = containerPx / 3f
 
-    LaunchedEffect(overflows, contentPx, containerPx) {
+    val still = LocalStillFrame.current
+    LaunchedEffect(overflows, contentPx, containerPx, still) {
         offset.snapTo(0f)
-        if (!overflows) return@LaunchedEffect
+        if (!overflows || still) return@LaunchedEffect
         val distance = contentPx + gapPx
         val durationMs = (distance / pxPerSecond * 1000f).toInt().coerceAtLeast(1)
         // At real speed even when the phone's animations are turned off
@@ -103,3 +105,10 @@ fun Modifier.boardMarquee(
 private object FullSpeed : MotionDurationScale {
     override val scaleFactor: Float get() = 1f
 }
+
+/**
+ * True where a board is drawn as a still picture (a preview beside the one in
+ * focus): marquees and clocks hold still there, so a row of live previews
+ * does not run a dozen animations nobody is looking at.
+ */
+val LocalStillFrame = staticCompositionLocalOf { false }

@@ -1,6 +1,7 @@
 package com.stationly.app.ui.dream
 
 import com.stationly.app.platform.DreamPrefsBackend
+import com.stationly.app.ui.dream.designer.DreamSetup
 import com.stationly.core.model.user.PlatformNav
 
 /**
@@ -77,6 +78,8 @@ object DreamSettings {
     private const val KEY_CLOCK_STYLE = "clock_style"
     private const val KEY_PLATFORM_NAV = "platform_nav"
     private const val KEY_STATION_ID  = "station_id"  // optional override
+    private const val KEY_SETUP       = "setup_v1"    // the designer's setup, JSON
+    private const val KEY_PREVIEW_TURN = "preview_turn" // + ":phone" or ":large"
 
     /**
      * The account these settings belong to, or null when signed out.
@@ -209,7 +212,15 @@ object DreamSettings {
     }
 
     fun getLayout(): DreamLayout = DreamLayout.fromStored(read(KEY_LAYOUT))
-    fun setLayout(layout: DreamLayout) = write(key(KEY_LAYOUT), layout.storedAs)
+    /**
+     * The old screen's layout. It also forgets any designer setup, so a choice
+     * made with the designer off is still the user's latest one when it comes
+     * back on (getSetup falls back to these keys).
+     */
+    fun setLayout(layout: DreamLayout) {
+        write(key(KEY_LAYOUT), layout.storedAs)
+        clearSetup()
+    }
 
     fun getTheme(): DreamTheme = DreamTheme.fromStored(read(KEY_THEME))
     fun setTheme(theme: DreamTheme) = write(key(KEY_THEME), theme.storedAs)
@@ -240,7 +251,64 @@ object DreamSettings {
      * to display. Null → use the first selection on the home screen.
      */
     fun getStationId(): String? = read(KEY_STATION_ID)?.ifBlank { null }
-    fun setStationId(stationId: String?) = write(key(KEY_STATION_ID), stationId)
+    /** The old screen's station; forgets any designer setup, as [setLayout] does. */
+    fun setStationId(stationId: String?) {
+        write(key(KEY_STATION_ID), stationId)
+        clearSetup()
+    }
+
+    /**
+     * The way round the designer shows its preview, if the user has turned it,
+     * per [sizeKey] ("phone" or "large"); null until then, when the designer
+     * picks a sensible way round for the device.
+     */
+    fun getPreviewTurn(sizeKey: String): String? = read("$KEY_PREVIEW_TURN:$sizeKey")
+    fun setPreviewTurn(sizeKey: String, turn: String) = write(key("$KEY_PREVIEW_TURN:$sizeKey"), turn)
+
+    /**
+     * The screensaver's setup: layout, what each space shows, distance.
+     * Plan: docs/SCREENSAVER_DESIGNER_PLAN.md §12.
+     *
+     * Until one is saved, it is the setup the old keys describe, so an upgrade
+     * shows exactly what the user had ([DreamSetup.fromLegacy]). A broken value
+     * reads the same way rather than throwing.
+     */
+    fun getSetup(): DreamSetup =
+        DreamSetup.fromJson(read(KEY_SETUP)?.ifBlank { null }) ?: DreamSetup.fromLegacy(getLayout(), getStationId())
+
+    /**
+     * Forget the designer setup. Signed in, removing the account's own key
+     * would let [read] fall back to the device-wide one (a setup saved while
+     * signed out), so it is set empty instead, which reads as "none" (code
+     * review, 2026-12-07).
+     */
+    private fun clearSetup() = write(key(KEY_SETUP), if (accountScope != null) "" else null)
+
+    /**
+     * Save a setup, and keep the old keys in step with it.
+     *
+     * The old keys are still written (for one version, §12.3) so going back to
+     * an app that only knows them shows the nearest thing it can: Fullscreen
+     * Board for one board, Clock + Board otherwise, at the first station shown.
+     *
+     * Null clears it, which is what logout does: the old keys then describe the
+     * screensaver again.
+     *
+     * [legacyStationId] is what the old station key gets: a stop's own code,
+     * which every older app (and the old screensaver) matches on. The setup
+     * itself holds the hub; the caller, which has the user's boards, turns it
+     * into that hub's first stop.
+     */
+    fun setSetup(setup: DreamSetup?, legacyStationId: String? = setup?.normalised()?.legacyStationId()) {
+        if (setup == null) {
+            clearSetup()
+            return
+        }
+        val clean = setup.normalised()
+        write(key(KEY_LAYOUT), clean.legacyLayout().storedAs)
+        write(key(KEY_STATION_ID), legacyStationId)
+        write(key(KEY_SETUP), clean.toJson())
+    }
 
     // `hasEverStarted()` / `markStarted()` and their `ever_started` key were
     // removed on 2026-08-23 along with the home "Set as Screensaver" promo,

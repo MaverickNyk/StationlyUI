@@ -63,8 +63,17 @@ object WeatherStation {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Start the polling loop. Safe to call repeatedly. */
+    /**
+     * How many things on screen are showing the weather. A layout can have a
+     * clock (with its weather line) and weather spaces at once, and one of them
+     * leaving must not stop the others' updates.
+     * Called in pairs from `DisposableEffect`, on the main thread.
+     */
+    private var users = 0
+
+    /** Start the polling loop. Pair every call with [stop]. */
     fun start() {
+        users++
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
             while (true) {
@@ -83,6 +92,8 @@ object WeatherStation {
 
     /** Cancel the poll loop; the scope stays alive for a future [start]. */
     fun stop() {
+        users = (users - 1).coerceAtLeast(0)
+        if (users > 0) return
         pollJob?.cancel()
         pollJob = null
     }
