@@ -30,6 +30,10 @@ class DreamScreenSweepTest {
         "fold inner sideways" to (880f to 840f),
         "tablet" to (800f to 1280f),
         "tablet sideways" to (1280f to 800f),
+        "large tablet" to (1024f to 1366f),
+        "large tablet sideways" to (1366f to 1024f),
+        "small tablet" to (600f to 960f),
+        "small tablet sideways" to (960f to 600f),
     )
     private val fonts = listOf(0.85f, 1f, 1.3f, 1.6f, 2f)
 

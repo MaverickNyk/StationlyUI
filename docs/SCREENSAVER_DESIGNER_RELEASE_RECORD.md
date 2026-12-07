@@ -242,8 +242,16 @@ stop, outbound side), no `setup_v1`.
 `GET /api/v1/sdui/app/home-config` serves `flag.dream.designer` as `true` to Android and
 `false` to iOS.
 
-**Not checked on the phone in this pass:** the inner (unfolded) screen, and the iOS app
-(iOS is compile-checked only; the flag is never on for iOS).
+**Inner (unfolded) screen:** tested by the owner on the Pixel Fold, 2026-12-07.
+
+**Tablets:** no physical tablet tested. `DreamScreenSweepTest` lays out every layout and
+several Design yours shapes at 5 font sizes on small (600 x 960 dp), 10-inch (800 x 1280
+dp) and 12-inch (1024 x 1366 dp) tablets, upright and sideways: on screen, no overlap,
+boards side by side matching, a name and two trains at least. The unfolded Fold inner
+screen (about 840 x 880 dp) is the nearest real device tested.
+
+**Not checked:** the iOS app (compile-checked only; the flag is never on for iOS), and
+a real tablet.
 
 ## 8. Before release
 
