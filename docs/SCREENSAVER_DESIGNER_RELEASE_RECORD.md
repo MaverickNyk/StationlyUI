@@ -2,8 +2,9 @@
 
 The single record of what the screensaver designer changes, how existing users carry
 over, why prod users are not affected, how it was reviewed and tested, and what is
-still open. Branch `dev_dream_designer` (StationlyUI and stationly-backend), uncommitted
-as of 2026-12-07.
+still open. Built on `dev_dream_designer`; on 2026-12-07 the StationlyUI work was folded
+into `dev_android_2_0_fixes` (the Android lane), so it ships with Android 2.0.1, flag off.
+The backend change is in prod (stationly-backend PR #185).
 
 Related: `SCREENSAVER_DESIGNER_PLAN.md` (the design and owner decisions),
 `SCREENSAVER_UX_REGRESSION.md` (the step-by-step UX checklist and its results),
@@ -255,9 +256,11 @@ a real tablet.
 
 ## 8. Before release
 
-- Commit both repos on `dev_dream_designer` (owner's go-ahead), PRs, review.
-- Backend: deployed to staging (done, `33a70fe`); the flag is on for Android staging only.
-- Test on the unfolded screen and a tablet; then a staged Android rollout.
+- Committed and pushed (done). App: on `dev_android_2_0_fixes`. Backend: in prod, PR #185;
+  the flag is off for everyone in prod, on for Android staging only.
+- Unfolded screen: tested by the owner (done). Tablet: layout tests only, no real tablet.
+- Ships in Android 2.0.1 with the flag off. Turn it on in prod only after that release is
+  out, ideally for a staged rollout.
 - iOS: test the designer on an iPhone before adding `ios` to the flag's targets.
 - A later version may stop writing the old keys (§12.3 of the plan), once every live
   app reads `setup_v1`.
