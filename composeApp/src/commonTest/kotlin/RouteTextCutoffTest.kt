@@ -35,15 +35,17 @@ class RouteTextCutoffTest {
     private val maxAge get() = BoardPolicyStore.current.routeTextMaxAgeMs
 
     @Test
-    fun `a board never answered is due, one answered empty waits the max age`() {
+    fun `a board with no words is due whatever its stamp`() {
         val now = cutoff + 30 * day
-        // No words, never asked: due.
+        // Never asked: due.
         assertTrue(RouteTextBackfill.isDue(board("bus", 0L), now))
-        // No words, but TfL answered (withdrawn direction) a day ago: not due
-        // on the next launch (code review, 2026-12-07)...
-        assertFalse(RouteTextBackfill.isDue(board("bus", now - day), now))
-        // ...until the max age has passed.
-        assertTrue(RouteTextBackfill.isDue(board("bus", now - maxAge - 1), now))
+        // Restored from the account on a new phone: saved a day ago, no words
+        // (the cloud keeps none). Due, or it reads "Bus 498" for 14 days
+        // (final PR #111 review, 2026-12-08).
+        assertTrue(RouteTextBackfill.isDue(board("bus", now - day), now))
+        assertTrue(RouteTextBackfill.isDue(board("tube", now - 60_000L), now))
+        // A board WITH words a day old is not due.
+        assertFalse(RouteTextBackfill.isDue(board("bus", now - day, "Towards Croydon"), now))
     }
 
     @Test

@@ -584,3 +584,17 @@ Tested: 854 composeApp and core unit tests, 0 failures; iOS compiles; staging de
 **Owner, 2026-12-08: no clock and no "ago" on screensaver boards.** With the designer on, boards have no footer at all (One board's bottom-centre clock is gone) and no red "N min ago" in the status line. Old times still fall to the board's stale/signal-lost message. The old screensaver (flag off, what prod users see today) keeps its footer as shipped.
 
 Tested: 856 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds.
+
+### Final review of PR #111 (after `31610c8`)
+
+| # | Finding | Fix |
+|---|---|---|
+| F1 | Introduced by this PR: boards restored on a new phone have a saved time but no words (the cloud keeps no text), and `isDue` needed a stamp of 0, so a bus stop read "Bus 498" for up to 14 days. | `isDue`: no words is due whatever the stamp, as on master. A withdrawn direction is asked about once per launch again (home pass is once per process). Test `a board with no words is due whatever its stamp`. |
+| F2 | Signed in, saving a designer setup with Auto first REMOVED the account's station key, so the old screensaver fell back to a device-wide station. | `setSetup` writes it empty when signed in. Same fix in `setStationId` (Auto on the old settings screen), found in the self-review. |
+| F3 | "Once per run" rating rule could slip when a second call waited on the lock. | `triedThisRun` checked again under the lock. |
+| F4 | `ReviewState.lastActiveDay` KDoc still said UTC. | Says London calendar day. |
+| F5 | `DreamBoardsForTest` / `DreamStationOptionsTest` claimed poles are separate under the default, which now groups by hub. | The pole tests pass `byHub = false` and say "designer off"; new tests with a shared hub cover the default. |
+| F6 | Opening the designer put the first card into the draft, so changing only the theme and tapping Done replaced the saved layout. | Opening only marks the visit; a layout enters the draft when swiped to, tapped, or carried on from. The carousel still opens on the first card (owner, 2026-12-07). |
+| R | "A board can be stamped newer than its words when `directionsAt` is unset." | Rejected: `_directionsByLine` is only filled where `directionsAt` is set, and both are cleared together. |
+
+Tested: 858 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds.

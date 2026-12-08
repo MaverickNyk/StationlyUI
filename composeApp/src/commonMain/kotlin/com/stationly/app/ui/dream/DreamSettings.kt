@@ -253,7 +253,8 @@ object DreamSettings {
     fun getStationId(): String? = read(KEY_STATION_ID)?.ifBlank { null }
     /** The old screen's station; forgets any designer setup, as [setLayout] does. */
     fun setStationId(stationId: String?) {
-        write(key(KEY_STATION_ID), stationId)
+        // Auto (null) is blanked, not removed, when signed in: see [setSetup].
+        write(key(KEY_STATION_ID), stationId ?: if (accountScope != null) "" else null)
         clearSetup()
     }
 
@@ -320,7 +321,11 @@ object DreamSettings {
         }
         val clean = setup.normalised()
         write(key(KEY_LAYOUT), clean.legacyLayout().storedAs)
-        write(key(KEY_STATION_ID), legacyStationId)
+        // Auto (null) is written empty when signed in, not removed: removing
+        // the account's key lets [read] fall back to a device-wide station
+        // saved while signed out, and the old screensaver would open on it
+        // (final PR #111 review; the same trap as [clearSetup]).
+        write(key(KEY_STATION_ID), legacyStationId ?: if (accountScope != null) "" else null)
         write(key(KEY_SETUP), clean.toJson())
     }
 

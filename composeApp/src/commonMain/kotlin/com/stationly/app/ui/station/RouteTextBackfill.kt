@@ -78,14 +78,20 @@ object RouteTextBackfill {
     private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     /**
-     * Whether [board] should be asked about at [now]: it has no words and was
-     * never answered (a stamp of 0), its words predate the served cutoff, or
-     * they are older than the max age. One TfL answered empty for is stamped
-     * and waits the max age with the rest, rather than being asked about on
-     * every launch (code review, 2026-12-07).
+     * Whether [board] should be asked about at [now]: it has no words (whatever
+     * its stamp), its words predate the served cutoff, or they are older than
+     * the max age.
+     *
+     * No words is due WHATEVER the stamp, as on master. A stamp does not mean
+     * words: a board restored from the account on a new phone carries the time
+     * it was saved but no words (the cloud keeps no text), and requiring a
+     * stamp of 0 left both sides of a bus stop reading "Bus 498" for up to the
+     * 14-day max age (final PR #111 review, 2026-12-08). The cost: a board
+     * whose direction TfL withdrew is asked about once per launch (the home
+     * pass runs once per process), as it was before this PR.
      */
     fun isDue(board: UserSelection, now: Long): Boolean =
-        (lacksText(board) && board.routeResolvedAt == 0L) || isOutdated(board, now) ||
+        lacksText(board) || isOutdated(board, now) ||
             now - board.routeResolvedAt > BoardPolicyStore.current.routeTextMaxAgeMs
 
     /**

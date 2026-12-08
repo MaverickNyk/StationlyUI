@@ -132,6 +132,10 @@ object ReviewPrompter {
         if (!StoreReview.supported || triedThisRun) return false
         val before: ReviewState
         val trigger = mutex.withLock {
+            // Again under the lock: a second call can pass the check above while
+            // the first is still running, and a "could not ask" from the first
+            // gives its claim back (final PR #111 review).
+            if (triedThisRun) return false
             val current = loadLocked()
             val trigger = reviewTriggerAt(
                 nowMs = nowMs,
@@ -212,7 +216,7 @@ object ReviewPrompter {
 data class ReviewState(
     /** Separate days the home screen was reached, capped. */
     val activeDays: Int = 0,
-    /** The last day counted, as a whole UTC day number. */
+    /** The last day counted: a London calendar day, as days since 1970-01-01. */
     val lastActiveDay: Long = 0L,
     /** When the store was last asked. 0 = never. */
     val lastRequestedMs: Long = 0L,

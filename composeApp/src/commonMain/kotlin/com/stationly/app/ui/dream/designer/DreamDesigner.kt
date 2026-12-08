@@ -320,7 +320,7 @@ fun DreamDesigner(
     }
     // Customising always opens on the first layout, not on the one saved
     // (owner, 2026-12-07: it opened at the end, on Design yours). The draft
-    // follows the card in the middle, so it starts as that first layout too;
+    // follows the card in the middle once the user moves it (see below);
     // nothing is saved until Done. Once per visit: turning the phone or
     // coming back to this step keeps where the user is.
     var opened by rememberSaveable { mutableStateOf(false) }
@@ -342,11 +342,13 @@ fun DreamDesigner(
         onSelectSpace(0)
         onSetup(DreamSetupEdits.withLayoutKeeping(setup, def, pool))
     }
-    LaunchedEffect(Unit) {
-        if (opened) return@LaunchedEffect
-        opened = true
-        commit(offered.first())
-    }
+    // Opening only marks the visit. It no longer puts the first card into the
+    // draft: someone who opened the designer, changed only the theme and
+    // tapped Done had their saved layout replaced (final PR #111 review). The
+    // carousel still opens on the first card (owner, 2026-12-07); a layout
+    // goes into the draft only when it is swiped to, tapped, or carried on
+    // from with the forward arrow.
+    LaunchedEffect(Unit) { opened = true }
 
     // Stations whose board turns through pages in the layout in the middle,
     // as the boards themselves report it: a space too small to show them at
