@@ -1,5 +1,6 @@
 package com.stationly.app.ui.dream
 
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -36,9 +37,11 @@ fun FullscreenBoardLayout(
     snapshot: DreamSnapshot,
     sduiStrings: Map<String, String>,
     platformNav: PlatformNav = PlatformNav.SCROLL,
+    /** Fill spare room with more departures; see DreamBoard. Designer only. */
+    growToFit: Boolean = false,
 ) {
     val ld = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val cutout = com.stationly.app.ui.util.dreamCutout()
     val horizDp = maxOf(cutout.calculateLeftPadding(ld), cutout.calculateRightPadding(ld))
     val vertDp  = maxOf(cutout.calculateTopPadding(), cutout.calculateBottomPadding())
 
@@ -54,7 +57,12 @@ fun FullscreenBoardLayout(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(canvasPad),
+            // Designer on: clear the camera on its own side only, as the
+            // layouts of the grid do; the edges get the grid's breathing room.
+            .then(
+                if (growToFit) Modifier.padding(horizontal = horizDp, vertical = vertDp)
+                else Modifier.padding(canvasPad),
+            ),
     ) {
         val isLandscape = maxWidth > maxHeight
         val shortEdgeDp = minOf(maxWidth, maxHeight).value
@@ -65,8 +73,12 @@ fun FullscreenBoardLayout(
         val baseScale = (shortEdgeDp * 0.0018f + 0.76f).coerceIn(1.3f, 2.8f)
         val textScale = if (isLandscape) baseScale else baseScale * 0.90f
 
-        val cardMaxWidth  = maxWidth
-        val cardMaxHeight = maxHeight
+        // Designer on: room at the edges, and never wider than a sign of a
+        // few lines looks right (owner, 2026-12-05: "not stretched end to end").
+        val edgeX = if (growToFit) com.stationly.app.ui.dream.designer.DreamFit.edgeDp(maxWidth.value).dp else 0.dp
+        val edgeY = if (growToFit) com.stationly.app.ui.dream.designer.DreamFit.edgeYDp(maxHeight.value).dp else 0.dp
+        val cardMaxWidth  = if (growToFit) minOf(maxWidth - edgeX * 2, maxHeight * 2.4f, 760.dp) else maxWidth
+        val cardMaxHeight = maxHeight - edgeY * 2
 
         // Column + Center arrangement is the bulletproof centering pattern
         // when the child chains widthIn + fillMaxWidth.
@@ -87,6 +99,8 @@ fun FullscreenBoardLayout(
                 showClock  = true,
                 sduiStrings = sduiStrings,
                 fullscreen = true,
+                growToFit = growToFit,
+                fitHeightDp = cardMaxHeight.value,
             )
         }
     }

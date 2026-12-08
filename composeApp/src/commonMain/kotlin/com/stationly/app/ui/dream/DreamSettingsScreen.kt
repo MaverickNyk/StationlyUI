@@ -1,5 +1,7 @@
 package com.stationly.app.ui.dream
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
@@ -42,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import com.stationly.app.ui.dream.designer.clearDesignerPreviews
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -83,6 +87,21 @@ import com.stationly.app.platform.performHaptic
 import com.stationly.app.ui.common.pressScale
 import com.stationly.app.ui.common.SegmentedRow
 import com.stationly.core.model.user.PlatformNav
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import com.stationly.app.ui.dream.designer.DesignerState
+import com.stationly.app.ui.dream.designer.DesignerTab
+import com.stationly.app.ui.dream.designer.DreamDesigner
+import com.stationly.app.ui.dream.designer.DreamSetup
+import com.stationly.app.ui.dream.designer.FitConfig
+import com.stationly.app.ui.dream.designer.PreviewTurn
+import com.stationly.app.ui.dream.designer.DeviceSize
+import com.stationly.app.ui.dream.designer.SpaceKind
+import com.stationly.core.config.FeatureFlags
+import com.stationly.core.config.SduiConfig
 
 /**
  * Screensaver configuration screen — port of Android's
@@ -105,21 +124,103 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
     // SDUI string map — cache-first (Android HomeConfigStore parity), then a
     // best-effort network refresh; hardcoded fallbacks keep it functional.
     var strings by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // Nothing is drawn until the cached config is adopted: it carries the
+    // `dream.designer` flag, and drawing first would show the old screen for
+    // a moment and then swap (as DreamHost waits too).
+    var configRead by remember { mutableStateOf(false) }
+    // `dream.designer` as it was when the cached config was adopted, latched
+    // for as long as this screen is open. The network config adopted a moment
+    // later can flip the flag, and the draft below is keyed on it: without the
+    // latch an admin toggle mid-edit would swap screens and drop the unsaved
+    // draft (PR #111 review). Set in the same step that sets [configRead], so
+    // no frame ever reads the flag unlatched (second review, 2026-12-08). The
+    // next visit picks up the new value.
+    var designerLatch by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
-        HomeConfigCache.load().takeIf { it.isNotEmpty() }?.let { strings = it }
+        // Adopted, not only read: the served map carries the feature flags
+        // (`dream.designer`), and on Android this screen is opened from system
+        // Settings, often in a fresh process where nothing else has adopted it.
+        HomeConfigCache.load().takeIf { it.isNotEmpty() }?.let { strings = it; SduiConfig.refresh(it) }
+        if (designerLatch == null) designerLatch = FeatureFlags.DREAM_DESIGNER in FeatureFlags.on.value
+        configRead = true
         runCatching { NetworkModule.sduiApi.getHomeConfig().strings }
-            .onSuccess { strings = it; HomeConfigCache.save(it) }
+            .onSuccess { strings = it; HomeConfigCache.save(it); SduiConfig.refresh(it) }
     }
 
     var layout     by remember { mutableStateOf(DreamSettings.getLayout()) }
-    var theme      by remember { mutableStateOf(DreamSettings.getTheme()) }
-    var clockStyle by remember { mutableStateOf(DreamSettings.getClockStyle()) }
+    // Saveable: in the designer these are a draft until Done, and turning
+    // the phone rebuilds the screen.
+    var theme      by rememberSaveable { mutableStateOf(DreamSettings.getTheme()) }
+    var clockStyle by rememberSaveable { mutableStateOf(DreamSettings.getClockStyle()) }
     var stationId  by remember { mutableStateOf(DreamSettings.getStationId()) }
-    var platformNav by remember { mutableStateOf(DreamSettings.getPlatformNav()) }
+    var platformNav by rememberSaveable { mutableStateOf(DreamSettings.getPlatformNav()) }
 
     var stations by remember { mutableStateOf<List<UserSelection>>(emptyList()) }
     LaunchedEffect(Unit) {
         stations = withContext(Dispatchers.Default) { Platform.sqlStorage.getAllSelections() }
+    }
+
+    // ── The designer (`dream.designer`), docs/SCREENSAVER_DESIGNER_PLAN.md §8 ─
+    //
+    // With the flag on, the screen below gives way to [DreamDesigner]: the
+    // preview fixed at the top, tabs under it, choices as cards that swipe.
+    // With it off, this screen is exactly what it was.
+    val flags by FeatureFlags.on.collectAsState()
+    // Latched above; the live flag only until the latch is set.
+    val designerOn = designerLatch ?: (FeatureFlags.DREAM_DESIGNER in flags)
+    // The designer works on a draft: nothing is saved until the last step's
+    // Done (owner, 2026-12-05: "only save once the user completes all the
+    // steps"). Leaving before that keeps the screensaver as it was.
+    var setup by rememberSaveable(designerOn, stateSaver = DreamSetupSaver) { mutableStateOf(DreamSettings.getSetup()) }
+    var saved by remember { mutableStateOf(false) }
+    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
+    LaunchedEffect(saved) {
+        if (saved) {
+            kotlinx.coroutines.delay(SAVED_BANNER_MS)
+            pendingExit?.let { go -> pendingExit = null; go() }
+        }
+    }
+    // Saved, so turning the phone (which rebuilds the screen) keeps the step.
+    var tab by rememberSaveable { mutableStateOf(DesignerTab.LAYOUT) }
+    // Which way round the window was last seen; null until the first frame.
+    var seenWide by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    // The turn the user picked, per device size; null means "let the designer
+    // pick", which it does from the screen's size (PreviewTurn.smartDefault).
+    var turnPicks by remember { mutableStateOf(mapOf<DeviceSize, PreviewTurn?>()) }
+    // The saved turn per size, read from storage once per screen, not on
+    // every recomposition (third PR #111 review).
+    val storedTurns = remember { mutableMapOf<DeviceSize, PreviewTurn?>() }
+    // The designer's preview pictures are big; none outlive the screen.
+    DisposableEffect(Unit) { onDispose { clearDesignerPreviews() } }
+    var selectedSpace by rememberSaveable(designerOn) {
+        mutableStateOf(setup.spaces.indexOfFirst { it.spaceKind == SpaceKind.BOARD }.coerceAtLeast(0))
+    }
+    val fontScale = LocalDensity.current.fontScale
+    val fitConfig = remember(strings) { FitConfig.from(strings) }
+    val appDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    // No haptic here: the card, chip or switch that called this gave its own.
+    fun saveSetup(next: DreamSetup) {
+        setup = next.normalised()
+        if (designerOn) return
+        DreamSettings.setSetup(setup)
+        layout = setup.legacyLayout()
+        stationId = setup.legacyStationId()
+    }
+    // Done: everything at once, a moment's "saved", then away.
+    fun commitDesign(then: () -> Unit) {
+        if (saved) return
+        // The old station key holds a stop, not a hub (see setSetup).
+        val first = setup.normalised().legacyStationId()
+        val stop = first?.let { id -> stations.firstOrNull { it.station == id }?.station ?: stations.firstOrNull { it.groupingId == id }?.station ?: id }
+        DreamSettings.setSetup(setup, legacyStationId = stop)
+        DreamSettings.setTheme(theme)
+        DreamSettings.setClockStyle(clockStyle)
+        DreamSettings.setPlatformNav(platformNav)
+        layout = setup.legacyLayout()
+        stationId = stop
+        // The success buzz comes as the banner's check finishes drawing.
+        saved = true
+        pendingExit = then
     }
 
     Scaffold(
@@ -146,6 +247,80 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { inner ->
+        if (!configRead) {
+            Box(Modifier.padding(inner).fillMaxSize())
+        } else if (designerOn) {
+            BoxWithConstraints(Modifier.padding(inner).fillMaxSize()) {
+                // The screensaver fills the whole screen, bars and all, so
+                // the top bar, status bar and navigation bar are added back.
+                val dir = LocalLayoutDirection.current
+                val barsW = (inner.calculateLeftPadding(dir) + inner.calculateRightPadding(dir)).value
+                val barsH = (inner.calculateTopPadding() + inner.calculateBottomPadding()).value
+                val fullW = maxWidth.value + barsW
+                val fullH = maxHeight.value + barsH
+                val size = DeviceSize.of(fullW, fullH)
+                // Turning the phone turns the preview (owner, 2026-12-05: "if I
+                // rotate the screen the preview orientation should change").
+                // Opening the screen still starts on the smart or saved turn;
+                // only a rotation seen while it is open overrides that.
+                val windowWide = fullW > fullH
+                val followed = if (windowWide) PreviewTurn.LANDSCAPE else PreviewTurn.UPRIGHT
+                val rotated = seenWide != null && seenWide != windowWide
+                val turn = (if (rotated) followed else null)
+                    ?: turnPicks[size]
+                    ?: storedTurns.getOrPut(size) { PreviewTurn.fromStored(DreamSettings.getPreviewTurn(size.key)) }
+                    ?: PreviewTurn.smartDefault(fullW, fullH)
+                LaunchedEffect(windowWide) {
+                    if (seenWide != null && seenWide != windowWide) {
+                        turnPicks = turnPicks + (size to followed)
+                        DreamSettings.setPreviewTurn(size.key, followed.name)
+                    }
+                    seenWide = windowWide
+                }
+                DreamDesigner(
+                    state = DesignerState(setup, theme, clockStyle, platformNav),
+                    options = remember(stations) { dreamStationOptions(stations) },
+                    strings = strings,
+                    accent = accent,
+                    windowW = fullW,
+                    windowH = fullH,
+                    tab = tab,
+                    onTab = { tab = it },
+                    turn = turn,
+                    onTurn = {
+                        turnPicks = turnPicks + (size to it)
+                        DreamSettings.setPreviewTurn(size.key, it.name)
+                    },
+                    selectedSpace = selectedSpace,
+                    onSelectSpace = { selectedSpace = it },
+                    fontScale = fontScale,
+                    config = fitConfig,
+                    systemDark = appDark,
+                    onSetup = { saveSetup(it) },
+                    onTheme = { performHaptic(HapticType.SELECTION); theme = it },
+                    onClockStyle = { performHaptic(HapticType.SELECTION); clockStyle = it },
+                    onPlatformNav = { platformNav = it },
+                    onStart = if (screensaverIsStartedBySystem) null else { { commitDesign(onStartDream) } },
+                    onDone = { commitDesign(onBack) },
+                    systemNote = if (screensaverIsStartedBySystem) {
+                        strings["dream.settings.whenitshows"]
+                            ?: ("Your screensaver appears on its own while the phone " +
+                                "is charging or docked, or idle on the lock screen. " +
+                                "Which of those is up to you, in Settings, Display, Screen saver.")
+                    } else null,
+                )
+                DesignSaved(
+                    visible = saved,
+                    title = strings["dream.designer.saved.title"] ?: "Your screensaver is set",
+                    body = if (screensaverIsStartedBySystem)
+                        strings["dream.designer.saved.body"] ?: "Charge or dock your phone and it will be there, your stations live at a glance."
+                    else strings["dream.designer.saved.body.start"] ?: "Start it any time from here, your stations live at a glance.",
+                    accent = accent,
+                    onSkip = { pendingExit?.let { go -> pendingExit = null; go() } },
+                )
+            }
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .padding(inner)
@@ -278,12 +453,9 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
 
                 // ── How platforms are reached ───────────────────────────
                 //
-                // A screensaver is read from across a room and nobody walks
-                // over to scroll it, so a station with several platforms is
-                // either stepped through or half-invisible. The dream is
-                // `isInteractive = true`, which is what makes the chevrons real
-                // controls rather than a picture of one — without it the first
-                // tap would dismiss the screensaver.
+                // The old screensaver (designer off) keeps its choice, exactly
+                // as it was. The designer's boards turn their own pages, so it
+                // has no such choice.
                 Section(label = strings["dream.settings.section.platforms"] ?: "Platforms") {
                     SegmentedRow(
                         options = PlatformNav.entries,
@@ -316,7 +488,8 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
                 // one naptan, so one row per naptan: listing boards drew a row
                 // per line per direction, all named the same, all writing the
                 // same value, all lighting up together.
-                val stationOptions = remember(stations) { dreamStationOptions(stations) }
+                // The old screen's picker: one per stop, exactly as it was.
+                val stationOptions = remember(stations) { dreamStationOptions(stations, byHub = false) }
                 if (stationOptions.size > 1) {
                     Section(label = strings["dream.settings.section.station"] ?: "Station to display") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -610,7 +783,7 @@ private fun LayoutChip(
 /* ── THEME TILE — mini board mockup rendered in that theme ──────────────── */
 
 @Composable
-private fun ThemeTile(
+internal fun ThemeTile(
     theme: DreamTheme,
     selected: Boolean,
     accent: Color,
@@ -748,7 +921,7 @@ private fun MiniBoardMockup(canvas: Color, accent: Color, halfMode: Boolean = fa
 /* ── CLOCK STYLE TILE ───────────────────────────────────────────────────── */
 
 @Composable
-private fun ClockStyleTile(
+internal fun ClockStyleTile(
     style: ClockStyle,
     selected: Boolean,
     accent: Color,
@@ -956,5 +1129,91 @@ private fun SelectedTick(accent: Color, size: Dp = 22.dp) {
             tint = MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(size - 8.dp),
         )
+    }
+}
+
+/** How long the "set" moment shows before the designer closes (a tap closes it sooner). */
+private const val SAVED_BANNER_MS = 2_600L
+
+private val DreamSetupSaver = androidx.compose.runtime.saveable.Saver<DreamSetup, String>(
+    save = { it.toJson() },
+    restore = { DreamSetup.fromJson(it) },
+)
+
+/**
+ * The design is saved (owner, 2026-12-05: "a big banner, your screensaver is
+ * configured, and when it will be there, with proper haptics"). The screen
+ * dims, a ring pops in and its check draws itself, with a success haptic as
+ * it lands; then the designer closes on its own. A tap anywhere closes it
+ * sooner.
+ */
+@Composable
+private fun DesignSaved(visible: Boolean, title: String, body: String, accent: Color, onSkip: () -> Unit) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(180)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(160)),
+    ) {
+        val pop = remember { androidx.compose.animation.core.Animatable(0.6f) }
+        val draw = remember { androidx.compose.animation.core.Animatable(0f) }
+        val words = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(Unit) {
+            pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f))
+        }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(140)
+            draw.animateTo(1f, androidx.compose.animation.core.tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+            performHaptic(HapticType.SUCCESS)
+        }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(260)
+            words.animateTo(1f, androidx.compose.animation.core.tween(280))
+        }
+        Box(
+            Modifier.fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .clickable(interactionSource = null, indication = null, onClick = onSkip),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                Modifier.widthIn(max = 420.dp).padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier.size(96.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+                        .clip(CircleShape).background(accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ink = MaterialTheme.colorScheme.onPrimary
+                    Canvas(Modifier.size(44.dp)) {
+                        val path = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(size.width * 0.12f, size.height * 0.54f)
+                            lineTo(size.width * 0.40f, size.height * 0.80f)
+                            lineTo(size.width * 0.90f, size.height * 0.22f)
+                        }
+                        val measure = androidx.compose.ui.graphics.PathMeasure().apply { setPath(path, false) }
+                        val part = androidx.compose.ui.graphics.Path()
+                        measure.getSegment(0f, measure.length * draw.value, part, true)
+                        drawPath(part, ink, style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                    }
+                }
+                Spacer(Modifier.height(28.dp))
+                Text(
+                    title,
+                    fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.graphicsLayer { alpha = words.value; translationY = (1f - words.value) * 12.dp.toPx() },
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    body,
+                    fontSize = 16.sp, lineHeight = 23.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.graphicsLayer { alpha = words.value; translationY = (1f - words.value) * 16.dp.toPx() },
+                )
+            }
+        }
     }
 }

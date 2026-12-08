@@ -3,9 +3,13 @@
 
 <head>
     <meta charset="UTF-8">
+    <script>
+        if (location.hash === '#developer') location.replace('/developers/');
+        if (location.hash === '#support') location.replace('/help/');
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Stationly: Live London Departure Board Widget | TfL Tube, Bus &amp; Train Times</title>
-    <meta name="description" content="Live London departure boards on your home screen. Real-time TfL Tube, Overground, Elizabeth line, DLR, train and bus times across 270+ stations and 19,000+ bus stops. Free widget for iOS and Android.">
+    <title>Live Tube Departures &amp; TfL Departure Boards | Stationly</title>
+    <meta name="description" content="Live TfL departures for the Tube, Overground, Elizabeth line, DLR and buses. Put your station\'s departure board on your home screen. Free for iPhone and Android.">
     <meta name="keywords" content="London departure board, TfL live times, tube times, bus times London, live train times London, next train widget, London Underground times, Elizabeth line times, Overground times, DLR times, bus countdown London, home screen departure board">
     <link rel="canonical" href="https://stationly.co.uk/">
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
@@ -30,6 +34,9 @@
     <meta property="og:title" content="Stationly: Live London Departure Boards on Your Home Screen">
     <meta property="og:description" content="Real-time TfL Tube, train and bus times on your home screen widget and a full-screen departure board. 270+ stations, 19,000+ bus stops. iOS and Android.">
     <meta property="og:image" content="https://stationly.co.uk/og-image.png">
+    <meta property="og:image:width" content="1500">
+    <meta property="og:image:height" content="535">
+    <meta property="og:image:alt" content="Stationly live London TfL departure board widget">
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:title" content="Stationly: Live London Departure Boards on Your Home Screen">
     <meta property="twitter:description" content="Real-time TfL Tube, train and bus times on your home screen widget and a full-screen departure board. 270+ stations, 19,000+ bus stops.">
@@ -96,24 +103,6 @@
           "publisher": { "@id": "https://stationly.co.uk/#organization" },
           "areaServed": { "@type": "City", "name": "London" },
           "offers": { "@type": "Offer", "price": "0", "priceCurrency": "GBP" }
-        },
-        {
-          "@type": "FAQPage",
-          "@id": "https://stationly.co.uk/#faq",
-          "mainEntity": [
-            { "@type": "Question", "name": "Which lines does Stationly support?",
-              "acceptedAnswer": { "@type": "Answer", "text": "All of them. Stationly covers the London Underground, Overground, DLR, Elizabeth line and buses, with live data straight from TfL." } },
-            { "@type": "Question", "name": "Does it work for buses?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Yes. Stationly covers every TfL bus stop in London with live countdowns, route numbers, and destination boards, right on your home screen." } },
-            { "@type": "Question", "name": "Can I use it as a full-screen departure board?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Yes. On Android, Stationly offers a full-screen screen saver that turns on when your phone is docked or charging, so any old device becomes a real-time departure board on your desk or by the door." } },
-            { "@type": "Question", "name": "How accurate is the departure data?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Stationly pulls data directly from TfL Open Data, the same source used by official TfL apps and journey planners. Every board shows exactly when the data was last refreshed." } },
-            { "@type": "Question", "name": "Which platforms does Stationly support?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Stationly is available for free on both iOS (iPhone) and Android. You can download it directly from the Apple App Store and Google Play Store." } },
-            { "@type": "Question", "name": "Is Stationly really free?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Yes. No adverts, no paywall and nothing locked away, for everyone. That works because some of the people who use it choose to give a little back, and it pays for the servers and live data behind every board. If Stationly has ever saved you a run for a train, you can <a href=\"https://stationly.co.uk/support/\">join them here</a>." } }
-          ]
         }
       ]
     }
@@ -130,6 +119,7 @@
             });
         })();
     </script>
+    <noscript><style>.reveal { opacity: 1 !important; transform: none !important; }</style></noscript>
 </head>
 
 <body>
@@ -138,24 +128,24 @@
     <!-- Header -->
     <header class="header">
         <div class="container nav-container">
-            <a href="#" class="logo" onclick="switchTab('home')">
-                <img src="assets/stationly_logo_web.png" alt="Stationly">
+            <a href="/" class="logo">
+                <img src="/assets/stationly_logo_web.png" alt="Stationly">
                 <span>Stationly</span>
             </a>
             <nav class="nav-links">
-                <button class="nav-btn active" data-tab="home" onclick="switchTab('home')">Home</button>
-                <button class="nav-btn" data-tab="developer" onclick="switchTab('developer')">Developers</button>
-                <button class="nav-btn" data-tab="support" onclick="switchTab('support')">Help &amp; FAQ</button>
+                <a href="/" class="nav-btn active">Home</a>
+                <a href="/developers/" class="nav-btn">Developers</a>
+                <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
                 <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
             </nav>
-            <button class="hamburger" type="button" onclick="toggleMenu()" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu">
+            <button class="hamburger" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu" onclick="var h=this.closest('.header');this.setAttribute('aria-expanded', h.classList.toggle('nav-open'));">
                 <span></span><span></span><span></span>
             </button>
         </div>
         <div class="mobile-menu" id="mobile-menu">
-            <button class="nav-btn" data-tab="home" onclick="switchTab('home')">Home</button>
-            <button class="nav-btn" data-tab="developer" onclick="switchTab('developer')">Developers</button>
-            <button class="nav-btn" data-tab="support" onclick="switchTab('support')">Help &amp; FAQ</button>
+            <a href="/" class="nav-btn active">Home</a>
+            <a href="/developers/" class="nav-btn">Developers</a>
+            <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
             <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
         </div>
     </header>
@@ -165,7 +155,7 @@
         <!-- ══════════════════════════════════════
              HOME TAB
         ══════════════════════════════════════ -->
-        <div id="home" class="tab-content" style="padding-top: 0;">
+        <div id="home">
 
             <!-- ── Hero ── -->
             <section class="hero">
@@ -176,7 +166,7 @@
                     <div class="hero-inner">
                         <div class="hero-text">
                             <h1 class="gradient-text">The only departure<br>board you need.</h1>
-                            <p class="hero-subtitle">Live TfL departures on your home screen. Just glance at your phone. No tapping, no apps to open.</p>
+                            <p class="hero-subtitle">Live TfL Tube, train and bus times on your home screen widget. Just glance at your phone. No tapping, no apps to open.</p>
                             <div class="store-badges">
                                 <a href="/mobile/app/ios/" class="store-badge store-badge-ios" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on the Apple App Store">
                                     <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor">
@@ -437,200 +427,104 @@
                 </div>
             </section>
 
+            <!-- ── Visible FAQ for SEO & visitors ── -->
+            <section class="section reveal" aria-labelledby="home-faq-heading">
+                <div class="container">
+                    <div class="faq-section" style="margin-top: 0;">
+                        <h2 id="home-faq-heading" style="text-align:center; margin-bottom: 2.5rem;">Common questions</h2>
+                        <div class="faq-list">
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Which lines does Stationly support?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>All of them. Stationly covers the London Underground, Overground, DLR, Elizabeth line and buses, with live data straight from TfL.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Does it work for buses?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Yes. Stationly covers every TfL bus stop in London with live countdowns, route numbers, and destination boards, right on your home screen.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Can I use it as a full-screen departure board?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Yes. On Android, Stationly offers a full-screen screen saver that turns on when your phone is docked or charging, so any old device becomes a real-time departure board on your desk or by the door.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Why isn't my widget updating?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>This is usually caused by battery optimisation settings restricting background processes. Go to Settings → Battery → Battery Optimisation and set Stationly to "Not optimised". You can also tap the refresh icon directly on the widget to force an update.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>How accurate is the departure data?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Stationly pulls data directly from TfL Open Data, the same source used by official TfL apps and journey planners. Departure times are as accurate as TfL's own systems, and every board shows exactly when the data was last refreshed.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Does Stationly work offline?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Departure times require a live connection. There is no way around that, since the data is real-time. If you go offline, the widget shows the last known times with a timestamp so you know how old the data is.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Which platforms does Stationly support?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Stationly is available on both iOS (iPhone) and Android. You can download it for free from the Apple App Store and Google Play Store.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>Is Stationly really free?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Yes. No adverts, no paywall and nothing locked away, for everyone. That works because some of the people who use it choose to give a little back, and it pays for the servers and live data behind every board. If Stationly has ever saved you a run for a train, you can <a href="/support/">join them here</a>.</p>
+                                </div>
+                            </div>
+                            <div class="faq-item">
+                                <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                    <span>How do I add multiple stations to the widget?</span>
+                                    <span class="faq-chevron">+</span>
+                                </button>
+                                <div class="faq-answer">
+                                    <p>Open the app and tap the + button to add a station. You can keep up to four, each with every line and direction you use. Every station can have its own widget: add one from the station's settings, or from your home screen.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
 
 
 
 
         </div>
         <!-- /home -->
-
-        <!-- ══════════════════════════════════════
-             DEVELOPER TAB
-        ══════════════════════════════════════ -->
-        <div id="developer" class="tab-content" style="padding-top: 80px;">
-
-            <!-- Dev Hero -->
-            <div style="background: rgba(255,255,255,0.02); border-bottom: 1px solid rgba(255,255,255,0.06); padding: 3rem 0 2.5rem;">
-                <div class="container">
-                    <div class="dev-hero">
-                        <div>
-                            <div class="launch-badge" style="margin-bottom:1rem;">
-                                <span class="launch-dot"></span>
-                                API v1 · Live
-                            </div>
-                            <h2 style="font-size: 2.5rem; margin-bottom: 0.5rem;">Stationly Developer API</h2>
-                            <p style="max-width: 520px; margin-bottom: 0;">Real-time TfL departure data. Clean JSON, no wrappers, no nonsense. Base URL: <code class="dev-code-inline">api.stationly.co.uk</code></p>
-                        </div>
-                        <div class="dev-stats">
-                            <div class="dev-stat">
-                                <span class="dev-stat-val">REST</span>
-                                <span class="dev-stat-lbl">JSON API</span>
-                            </div>
-                            <div class="dev-stat">
-                                <span class="dev-stat-val">Live</span>
-                                <span class="dev-stat-lbl">TfL Feed</span>
-                            </div>
-                            <div class="dev-stat">
-                                <span class="dev-stat-val">Free</span>
-                                <span class="dev-stat-lbl">To explore</span>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Quick start -->
-                    <div class="dev-quickstart">
-                        <div class="dev-qs-label">Quick start</div>
-                        <div class="dev-codeblock">
-                            <div class="dev-codeblock-bar">
-                                <span class="dev-lang">curl</span>
-                                <span class="dev-endpoint">GET /departures/{station_id}</span>
-                            </div>
-                            <pre class="dev-pre"><code>curl https://api.stationly.co.uk/departures/940GZZLUPAC \
-  -H "Accept: application/json"</code></pre>
-                        </div>
-                    </div>
-
-                    <!-- API access note -->
-                    <div style="margin-top: 1.5rem; padding: 1.1rem 1.4rem; background: rgba(221,44,51,0.07); border: 1px solid rgba(221,44,51,0.2); border-radius: 10px; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
-                        <span style="font-size: 1.2rem;">🔑</span>
-                        <p style="margin: 0; font-size: 0.9rem; color: var(--text-muted); line-height: 1.6;">
-                            <strong style="color: var(--text-main);">Want to use our API?</strong> The public endpoints are open to explore. For dedicated access, higher rate limits, or integration support, just reach out at <a href="mailto:support@stationly.co.uk" style="color: var(--primary); text-decoration: none;">support@stationly.co.uk</a> and we'll get you sorted.
-                        </p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Live docs iframe -->
-            <div class="container-fluid" style="padding: 1.5rem 2rem;">
-                <div class="glass" style="padding: 0.75rem; overflow: hidden;">
-                    <div style="padding: 0.75rem 1rem; border-bottom: 1px solid rgba(255,255,255,0.06); display:flex; align-items:center; gap:0.75rem;">
-                        <span style="font-size:0.8rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Interactive API Reference</span>
-                        <a id="api-docs-link" href="https://api.stationly.co.uk/docs" target="_blank" style="font-size:0.8rem; color:var(--primary); text-decoration:none; margin-left:auto;">Open in new tab ↗</a>
-                    </div>
-                    <div class="api-container">
-                        <iframe id="api-docs-iframe" src="https://api.stationly.co.uk/docs" style="width: 100%; height: 100%; border: none;"></iframe>
-                    </div>
-                </div>
-            </div>
-
-        </div>
-
-        <!-- ══════════════════════════════════════
-             SUPPORT TAB
-        ══════════════════════════════════════ -->
-        <div id="support" class="tab-content">
-            <div class="container">
-                <div class="support-hero">
-                    <h2 class="support-title">Got a question?</h2>
-                    <p>Widget playing up? Something not showing right? Or just want to tell us what you think? We're one email away.</p>
-                </div>
-
-                <div class="grid grid-2" style="max-width: 900px; margin: 2.5rem auto 0;">
-                    <div class="glass contact-card">
-                        <h3>Need Support?</h3>
-                        <p>For bugs, crashes, and "why isn't this working" questions.</p>
-                        <a href="mailto:support@stationly.co.uk" class="email-link">support@stationly.co.uk</a>
-                    </div>
-                    <div class="glass contact-card">
-                        <h3>General Enquiries</h3>
-                        <p>For press, partnerships, or just to say hello.</p>
-                        <a href="mailto:info@stationly.co.uk" class="email-link">info@stationly.co.uk</a>
-                    </div>
-                </div>
-
-                <p class="help-support-note"><span class="keep-together"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-4.4-9.5-9C.8 8.6 3 5 6.5 5c2 0 3.5 1.2 5.5 3.2C14 6.2 15.5 5 17.5 5 21 5 23.2 8.6 21.5 12 19 16.6 12 21 12 21z"/></svg>Enjoying Stationly?</span> It stays free because people like you <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
-
-                <!-- FAQ -->
-                <div class="faq-section">
-                    <h2 style="text-align:center; margin-bottom: 2.5rem;">Common questions</h2>
-                    <div class="faq-list">
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Which lines does Stationly support?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>All of them. Stationly covers the London Underground, Overground, DLR, Elizabeth line and buses, with live data straight from TfL.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Does it work for buses?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Yes. Stationly covers every TfL bus stop in London with live countdowns, route numbers, and destination boards, right on your home screen.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Can I use it as a full-screen departure board?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Yes. On Android, Stationly offers a full-screen screen saver that turns on when your phone is docked or charging, so any old device becomes a real-time departure board on your desk or by the door.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Why isn't my widget updating?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>This is usually caused by battery optimisation settings restricting background processes. Go to Settings → Battery → Battery Optimisation and set Stationly to "Not optimised". You can also tap the refresh icon directly on the widget to force an update.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>How accurate is the departure data?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Stationly pulls data directly from TfL Open Data, the same source used by official TfL apps and journey planners. Departure times are as accurate as TfL's own systems, and every board shows exactly when the data was last refreshed.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Does Stationly work offline?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Departure times require a live connection. There is no way around that, since the data is real-time. If you go offline, the widget shows the last known times with a timestamp so you know how old the data is.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Which platforms does Stationly support?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Stationly is available on both iOS (iPhone) and Android. You can download it for free from the Apple App Store and Google Play Store.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>Is Stationly really free?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Yes. No adverts, no paywall and nothing locked away, for everyone. That works because some of the people who use it choose to give a little back, and it pays for the servers and live data behind every board. If Stationly has ever saved you a run for a train, you can <a href="/support/">join them here</a>.</p>
-                            </div>
-                        </div>
-                        <div class="faq-item">
-                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
-                                <span>How do I add multiple stations to the widget?</span>
-                                <span class="faq-chevron">+</span>
-                            </button>
-                            <div class="faq-answer">
-                                <p>Open the app and tap the + button to add a station. You can keep up to four, each with every line and direction you use. Every station can have its own widget: add one from the station's settings, or from your home screen.</p>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-            </div>
-        </div>
-
 
     </main>
 
@@ -644,11 +538,12 @@
                     <div style="opacity: 0.45; margin-top: 0.4rem; font-size: 0.82rem; line-height: 1.6;">Powered by TfL Open Data.<br>Contains OS data &copy; Crown copyright 2026.</div>
                 </div>
                 <div class="footer-links">
-                    <a href="#" onclick="switchTab('support')">Contact Us</a>
+                    <a href="/help/">Contact Us</a>
                     <a href="/support/">Support Stationly</a>
                     <a href="/privacy/">Privacy Policy</a>
                     <a href="/terms/">Terms of Service</a>
-                    <a href="#developer" onclick="switchTab('developer'); return false;">Developers</a>
+                    <a href="/developers/">Developers</a>
+                    <a href="/lines/">Lines we cover</a>
                     <a href="#" onclick="manageCookies(event)">Cookie Settings</a>
                 </div>
             </div>
@@ -664,20 +559,6 @@
 
     <!-- Init scripts -->
     <script>
-        // Tab init - runs before main.js to prevent flash
-        (function () {
-            try {
-                var hash = window.location.hash.substring(1);
-                if (['home', 'developer', 'support'].indexOf(hash) === -1) hash = 'home';
-                document.getElementById(hash).classList.add('active');
-                document.querySelectorAll('.nav-btn').forEach(function (b) {
-                    b.classList.toggle('active', b.getAttribute('data-tab') === hash);
-                });
-            } catch (e) {
-                document.getElementById('home').classList.add('active');
-            }
-        })();
-
         // Scroll reveal
         (function () {
             var obs = new IntersectionObserver(function (entries) {
@@ -685,18 +566,6 @@
             }, { threshold: 0.08 });
             document.querySelectorAll('.reveal').forEach(function (el) { obs.observe(el); });
         })();
-
-        // Resolve API base from hostname so staging site hits staging backend
-        var API_BASE = window.location.hostname === 'staging.stationly.co.uk'
-            ? 'https://staging-api.stationly.co.uk'
-            : 'https://api.stationly.co.uk';
-
-        // Patch developer section docs iframe and link to use correct API base
-        var docsUrl = API_BASE + '/docs';
-        var docsIframe = document.getElementById('api-docs-iframe');
-        var docsLink = document.getElementById('api-docs-link');
-        if (docsIframe) docsIframe.src = docsUrl;
-        if (docsLink) docsLink.href = docsUrl;
 
         // Cookie consent is handled by /js/cookie-consent.js, loaded at the end of <body> on every page.
 

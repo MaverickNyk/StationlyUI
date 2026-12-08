@@ -1020,6 +1020,22 @@ private fun LineDirectionScreen(
         when {
             errLines -> Err("Couldn't load lines", primary, onRetry)
             loadingLines -> Loader(primary)
+            // Loaded, and nothing boards here (the backend now answers an
+            // empty list rather than every route on the mode). Wording is
+            // served (screen_line_empty); this is the fallback.
+            lines.isEmpty() -> Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), Alignment.Center) {
+                Text(
+                    layout?.sdText(
+                        "screen_line_empty",
+                        mapOf(
+                            "vehicle" to vehicleNounPlural(mode).lowercase(),
+                            "line_noun" to lineNounSingular(mode),
+                            "stop" to stopNounSingular(mode),
+                        )
+                    ) ?: "No ${vehicleNounPlural(mode).lowercase()} leave from this ${stopNounSingular(mode)} right now. Try a ${stopNounSingular(mode)} nearby.",
+                    color = White55, fontSize = 15.sp, textAlign = TextAlign.Center
+                )
+            }
             else -> LazyColumn(
                 state = lineListState,
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
@@ -1140,6 +1156,24 @@ private fun LineDirectionScreen(
                                         Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) {
                                             StationlySpinner(size = 22.dp, color = primary)
                                         }
+
+                                    // Loaded, and nothing to board here: the route
+                                    // ends at this stop or no longer calls at it.
+                                    // A blank card read as a fault. Wording is
+                                    // served (dir_none_label); this is the fallback.
+                                    directionsByLine[line.id]!!.isEmpty() ->
+                                        Text(
+                                            layout?.sdText(
+                                                "dir_none_label",
+                                                mapOf(
+                                                    "vehicle" to vehicleNounPlural(mode).lowercase(),
+                                                    "line_noun" to lineNounSingular(mode),
+                                                    "stop" to stopNounSingular(mode),
+                                                )
+                                            ) ?: "No ${vehicleNounPlural(mode).lowercase()} on this ${lineNounSingular(mode)} leave from this ${stopNounSingular(mode)}. It may end here, or no longer call here. Untick it to carry on.",
+                                            color = White55, fontSize = 13.sp,
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
+                                        )
 
                                     // Directions side by side, two per row, each
                                     // independently checkable — both directions of a

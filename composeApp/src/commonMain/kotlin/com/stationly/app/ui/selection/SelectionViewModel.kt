@@ -16,6 +16,7 @@ import com.stationly.core.model.sdui.SduiAppComponent
 import com.stationly.core.model.sdui.SduiAppScreen
 import com.stationly.core.model.sdui.SduiDropdownOption
 import com.stationly.core.config.AppConfig
+import com.stationly.app.ui.station.RouteTextBackfill
 import com.stationly.core.config.BoardPolicyStore
 import com.stationly.core.config.BoardQuota
 import com.stationly.core.platform.Platform
@@ -124,6 +125,11 @@ class SelectionViewModel(
 
     /** Directions available per checked line, keyed by line id. */
     private val _directionsByLine = MutableStateFlow<Map<String, List<SduiDropdownOption>>>(emptyMap())
+    /**
+     * When each line's direction list on screen was worded: its cache stamp, or
+     * when it was fetched. A saved board is stamped with it, not "now".
+     */
+    private val directionsAt = mutableMapOf<String, Long>()
     val directionsByLine: StateFlow<Map<String, List<SduiDropdownOption>>> = _directionsByLine.asStateFlow()
 
     /** Line ids whose direction list is currently in flight. */
@@ -853,20 +859,22 @@ class SelectionViewModel(
                 val cachedJson = storageManager.loadString(cacheKey)
                 val cachedTs = storageManager.loadString(tsKey)?.toLongOrNull() ?: 0L
                 val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
-                if (cachedJson != null && isDropdownCacheFresh(cachedTs, now) && !superseded()) {
+                if (cachedJson != null && isDropdownCacheFresh(cachedTs, now, deps["mode"]) && !superseded()) {
                     try {
                         val cached = jsonFormat.decodeFromString<List<SduiDropdownOption>>(cachedJson)
                         _directionsByLine.value = _directionsByLine.value + (lineId to cached)
+                        directionsAt[lineId] = cachedTs
                         invalidateGraphs(lineId)
                     } catch (_: Exception) {}
                 }
 
                 val options = sduiService.getDropdownData(finalUrl)
                 storageManager.saveString(cacheKey, jsonFormat.encodeToString(options))
-                storageManager.saveString(tsKey, now.toString())
+                storageManager.saveString(tsKey, RouteTextBackfill.stamp(now).toString())
                 if (superseded()) return@launch
 
                 _directionsByLine.value = _directionsByLine.value + (lineId to options)
+                directionsAt[lineId] = RouteTextBackfill.stamp(now)
                 invalidateGraphs(lineId)
                 _uiState.value = _uiState.value.copy(
                     failedFetches = _uiState.value.failedFetches - failKey
@@ -1117,8 +1125,21 @@ class SelectionViewModel(
             directionDestinations = dirOption?.destinations?.map { it.label }
                 ?: existing?.directionDestinations.orEmpty(),
             directionTowards = dirOption?.towards ?: existing?.directionTowards.orEmpty(),
-            routeResolvedAt = if (resolution.isEmpty) 0L
-                              else kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
+            // When the words were worded: the shown direction list's own time
+            // (its cache stamp, or RouteTextBackfill.stamp when just fetched),
+            // so words from a list cached before a newer rename cutoff stay
+            // outdated under it and are renamed. Words kept from the board's
+            // last save keep that save's time (code review, 2026-12-07).
+            //
+            // The words' source decides, not the filter: an unfiltered board's
+            // words come from the same list, and stamping it 0 made every one
+            // outdated under a served cutoff, and every edit wiped a stamp the
+            // backfill had written (PR #111 review, 2026-12-08).
+            routeResolvedAt = when {
+                dirOption != null -> directionsAt[line]
+                    ?: RouteTextBackfill.stamp(kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
+                else -> existing?.routeResolvedAt ?: 0L
+            },
         )
     }
 
@@ -1147,6 +1168,7 @@ class SelectionViewModel(
         _expandedLine.value = null
         _boardFilters.value = emptyMap()
         _directionsByLine.value = emptyMap()
+        directionsAt.clear()
         _loadingDirections.value = emptySet()
         _uiState.value = _uiState.value.copy(
             // "line" too: it is the PREVIOUS station's failure, and left set it
@@ -1544,7 +1566,11 @@ class SelectionViewModel(
                 val cachedTsStr = storageManager.loadString(tsKey)
                 val cachedTs = cachedTsStr?.toLongOrNull() ?: 0L
                 val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
-                val cacheValid = cachedJson != null && isDropdownCacheFresh(cachedTs, now)
+                // Only the direction list carries direction words, so only it is
+                // checked against the rename cutoff.
+                val cacheValid = cachedJson != null && isDropdownCacheFresh(
+                    cachedTs, now, deps["mode"], wordsDirections = dropdown.id == "direction",
+                )
 
                 if (cacheValid && !superseded()) {
                     try {
@@ -1564,7 +1590,7 @@ class SelectionViewModel(
 
                 val options = sduiService.getDropdownData(finalUrl)
                 storageManager.saveString(cacheKey, jsonFormat.encodeToString(options))
-                storageManager.saveString(tsKey, now.toString())
+                storageManager.saveString(tsKey, RouteTextBackfill.stamp(now).toString())
                 rememberLineShortNames(dropdown.id, options)
                 if (superseded()) return@launch
 
@@ -1613,6 +1639,26 @@ class SelectionViewModel(
         }
     }
 
-    private fun isDropdownCacheFresh(cachedTs: Long, now: Long): Boolean =
-        now - cachedTs < BoardPolicyStore.current.dropdownCacheTtlMs
+    /**
+     * Within the 24h window, and, for a list that names directions, not saved
+     * before the backend last renamed one ([RouteTextBackfill.cacheIsCurrent]:
+     * never for bus). Stamps are written with [RouteTextBackfill.stamp], so a
+     * phone whose clock runs behind the server still trusts what it just fetched.
+     */
+    private fun isDropdownCacheFresh(
+        cachedTs: Long,
+        now: Long,
+        mode: String?,
+        wordsDirections: Boolean = true,
+    ): Boolean =
+        if (wordsDirections) {
+            // A direction list's time becomes the saved board's stamp, so it is
+            // trusted only while the backfill would trust it too (min of the
+            // TTL and half the max age). With the TTL alone, a board saved from
+            // a 23-hour-old list could be due again on the next launch
+            // (PR #111 review, 2026-12-08).
+            RouteTextBackfill.listIsYoung(cachedTs, now) && RouteTextBackfill.cacheIsCurrent(cachedTs, mode, now)
+        } else {
+            now - cachedTs < BoardPolicyStore.current.dropdownCacheTtlMs
+        }
 }

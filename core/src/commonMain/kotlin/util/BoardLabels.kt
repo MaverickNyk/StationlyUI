@@ -153,8 +153,8 @@ object BoardLabels {
      * "Inbound"/"Outbound" turned into the word on the platform, for boards
      * saved before [UserSelection.directionName] was stored.
      *
-     * ⚠️ **A MIRROR, not a source.** The authority is `getCompassDirection` in
-     * the backend's `src/controllers/lineController.ts`, which is what fills
+     * ⚠️ **A MIRROR, not a source.** The authority is the backend's
+     * `compassDirection` (`src/services/directionSignService.ts`), which fills
      * `directionName` and therefore what every board saved from now on carries.
      * This exists so the several hundred boards already on people's phones stop
      * saying "Inbound" without waiting on a re-fetch, and so the settings screen
@@ -172,20 +172,23 @@ object BoardLabels {
             "outbound" -> false
             else -> return null
         }
+        // Each row is the word most of the line's stations are signed with
+        // (2026-12-04 audit of every station: TfL's live platform names and
+        // TfL's station data). Before that, H&C, Central, Jubilee and Waterloo &
+        // City were flipped, Piccadilly said Southbound for its Westbound
+        // platforms, the Circle said "Clockwise" (no platform does) and Liberty
+        // said Northbound. Lines that change words along their length (Jubilee,
+        // Metropolitan, Circle, DLR, Mildmay, Windrush) are only right here
+        // where signed the majority way; the backend names every station.
         return when (line.trim().lowercase()) {
-            // North/south lines. Piccadilly runs under N/S platform signage.
-            "victoria", "northern", "bakerloo", "piccadilly",
-            "lioness", "weaver",
-            "windrush", "liberty" -> if (inbound) "Southbound" else "Northbound"
-            // DLR is signed the other way round from the tube lines above.
-            "dlr" -> if (inbound) "Northbound" else "Southbound"
+            "victoria", "northern", "bakerloo",
+            "lioness", "weaver" -> if (inbound) "Southbound" else "Northbound"
+            "jubilee", "metropolitan",
+            "dlr", "windrush" -> if (inbound) "Northbound" else "Southbound"
             "mildmay" -> if (inbound) "Eastbound" else "Westbound"
-            "suffragette" -> if (inbound) "Westbound" else "Eastbound"
-            // The Circle is a loop, so it has no bearing at all.
-            "circle" -> if (inbound) "Clockwise" else "Anticlockwise"
-            // TfL labels the WESTERN termini inbound on these two, which is the
-            // opposite of the east/west default below.
-            "district", "metropolitan" -> if (inbound) "Westbound" else "Eastbound"
+            "circle", "liberty",
+            "piccadilly", "central", "hammersmith-city", "district",
+            "waterloo-city", "suffragette" -> if (inbound) "Westbound" else "Eastbound"
             else -> if (inbound) "Eastbound" else "Westbound"
         }
     }

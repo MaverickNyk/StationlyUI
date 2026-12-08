@@ -7,12 +7,12 @@ A key marked `android` is read by the production client and can never be
 dropped. The Android column is a floor, not a complete list — that tree is
 ahead of the shipped binary, which only the Play Console can tell you about.
 
-- keys served: **334**
-- read by iOS: **237**
+- keys served: **348**
+- read by iOS: **272**
 - read by Android: **22**
-- served and read by at least one client: **223**
-- read but never served (client keeps its fallback): **14**
-- served but read by neither (retained under the additive rule): **111**
+- served and read by at least one client: **236**
+- read but never served (client keeps its fallback): **36**
+- served but read by neither (retained under the additive rule): **112**
 
 | Key | Served | iOS | Android |
 |---|---|---|---|
@@ -87,6 +87,21 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `board.tick.departedLabel` | yes | yes | — |
 | `board.tick.retentionMinAgeMs` | yes | yes | — |
 | `board.tick.rowReserve` | yes | yes | — |
+| `dream.burnin.period_s` | — | yes | — |
+| `dream.burnin.shift_dp` | — | yes | — |
+| `dream.designer` | — | yes | — |
+| `dream.designer.custom.sub` | — | yes | — |
+| `dream.designer.shape.add` | — | yes | — |
+| `dream.designer.shape.remove` | — | yes | — |
+| `dream.designer.shape.row` | — | yes | — |
+| `dream.designer.shape.spaces` | — | yes | — |
+| `dream.designer.small_text` | — | yes | — |
+| `dream.designer.stations.n` | — | yes | — |
+| `dream.designer.stations.one` | — | yes | — |
+| `dream.designer.with_clock` | — | yes | — |
+| `dream.distance.room_factor` | — | yes | — |
+| `dream.fit.board_min_height_dp` | — | yes | — |
+| `dream.fit.board_min_width_dp` | — | yes | — |
 | `dream.settings.clock.analog` | yes | yes | — |
 | `dream.settings.clock.digital` | yes | yes | — |
 | `dream.settings.layout.clock_and_board.desc` | yes | yes | — |
@@ -184,6 +199,8 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `explore.status.sheet.title.one` | yes | yes | — |
 | `explore.status.tflUrl` | yes | yes | — |
 | `explore.title` | yes | — | — |
+| `flag.dream.designer` | yes | — | — |
+| `flag.stationStatus.show` | yes | yes | — |
 | `greeting.afternoon` | yes | — | — |
 | `greeting.evening` | yes | — | — |
 | `greeting.morning` | yes | — | — |
@@ -197,6 +214,9 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `home.promo.dream.show` | yes | — | — |
 | `home.promo.dream.subtitle` | yes | — | — |
 | `home.promo.dream.title` | yes | — | — |
+| `home.promo.support_money.ask_every_days` | yes | yes | — |
+| `home.promo.support_money.ask_min_days` | yes | yes | — |
+| `home.promo.support_money.ask_on_open` | yes | yes | — |
 | `home.promo.support_money.cta` | yes | yes | — |
 | `home.promo.support_money.dismiss` | yes | yes | — |
 | `home.promo.support_money.min_boards` | yes | yes | — |
@@ -331,6 +351,7 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `station.mode.tram` | yes | yes | — |
 | `station.mode.tube` | yes | yes | — |
 | `station.route_text.max_age_ms` | yes | yes | — |
+| `station.route_text.valid_after_ms` | yes | yes | — |
 | `support.fetch.min_interval_ms` | yes | yes | — |
 | `support_money.card.json` | yes | yes | — |
 | `support_money.profile.body` | yes | yes | — |
@@ -341,6 +362,14 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `support_money.profile.section` | yes | yes | — |
 | `support_money.profile.title` | yes | yes | — |
 | `support_money.profile.title.supporter` | yes | yes | — |
+| `support_money.progress.cost_minor` | — | yes | — |
+| `support_money.progress.empty` | — | yes | — |
+| `support_money.progress.met` | — | yes | — |
+| `support_money.progress.month` | — | yes | — |
+| `support_money.progress.raised_minor` | — | yes | — |
+| `support_money.progress.show` | yes | yes | — |
+| `support_money.progress.show_raised_from_minor` | — | yes | — |
+| `support_money.progress.text` | — | yes | — |
 | `support_money.sheet.custom` | yes | yes | — |
 | `support_money.sheet.custom_cta` | yes | yes | — |
 | `support_money.sheet.custom_hint` | yes | yes | — |
@@ -353,6 +382,13 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `support_money.thanks.close` | yes | yes | — |
 | `topbar.live_label` | yes | — | — |
 | `weather.refresh_interval_ms` | yes | yes | — |
+| `whats_new.v2.cta` | yes | yes | — |
+| `whats_new.v2.done` | yes | yes | — |
+| `whats_new.v2.items.json` | yes | yes | — |
+| `whats_new.v2.show` | yes | yes | — |
+| `whats_new.v2.subtitle` | yes | yes | — |
+| `whats_new.v2.support` | yes | yes | — |
+| `whats_new.v2.title` | yes | yes | — |
 | `widget.count` | — | yes | — |
 | `widget.refresh` | — | yes | — |
 | `widget.state.needs_station.detail` | yes | yes | yes |

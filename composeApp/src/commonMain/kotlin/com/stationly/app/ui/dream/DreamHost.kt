@@ -1,5 +1,6 @@
 package com.stationly.app.ui.dream
 
+import com.stationly.core.platform.Platform
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -52,6 +53,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.stationly.core.model.user.PlatformNav
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.unit.IntOffset
+import com.stationly.app.ui.dream.designer.BurnIn
+import com.stationly.app.ui.dream.designer.DreamGrid
+import com.stationly.app.ui.dream.designer.DreamLayouts
+import com.stationly.app.ui.dream.designer.DreamSetup
+import com.stationly.app.ui.dream.designer.DreamSetupEdits
+import com.stationly.app.ui.dream.designer.WithDreamMark
+import com.stationly.app.ui.dream.designer.FitConfig
+import com.stationly.app.ui.dream.designer.SpaceKind
+import com.stationly.core.config.FeatureFlags
 
 /**
  * Top-level dream composable — port of Android `dream/DreamHost.kt`, hosted
@@ -70,18 +83,24 @@ import com.stationly.core.model.user.PlatformNav
 fun DreamHost(onExit: () -> Unit) {
     KeepScreenAwake()
 
-    val layout by remember { mutableStateOf(DreamSettings.getLayout()) }
     val theme by remember { mutableStateOf(DreamSettings.getTheme()) }
     val clockStyle by remember { mutableStateOf(DreamSettings.getClockStyle()) }
-    val preferredStation by remember { mutableStateOf(DreamSettings.getStationId()) }
     val platformNav by remember { mutableStateOf(DreamSettings.getPlatformNav()) }
-
-    var snapshot by remember { mutableStateOf(DreamSnapshot(null, emptyList(), null)) }
 
     // SDUI strings (board.fallback.*, mode labels, platform prefixes) —
     // cache-first like Android's HomeConfigStore read, then a best-effort
     // network refresh; hardcoded fallbacks keep every label functional offline.
     var sduiStrings by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    // Nothing is drawn until the cached config has been read: it carries the
+    // `dream.designer` flag, and drawing first would show the old layout for a
+    // moment and then swap to the user's real one.
+    var configRead by remember { mutableStateOf(false) }
+    // `dream.designer` as it was when the cached config was adopted, for the
+    // whole session: the network config a moment later can flip it, and a
+    // running screensaver must not swap old for new in front of someone
+    // (final PR #111 review; as DreamSettingsScreen's latch). Next start
+    // picks up the new value.
+    var designerLatch by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
         // ── The strings AND the rules ───────────────────────────────────────
         //
@@ -96,34 +115,81 @@ fun DreamHost(onExit: () -> Unit) {
             sduiStrings = it
             SduiConfig.refresh(it)
         }
+        if (designerLatch == null) designerLatch = FeatureFlags.DREAM_DESIGNER in FeatureFlags.on.value
+        configRead = true
         runCatching { NetworkModule.sduiApi.getHomeConfig().strings }
             .onSuccess { sduiStrings = it; HomeConfigCache.save(it); SduiConfig.refresh(it) }
     }
 
+    // ── What to show: the designer's setup, or the two classic layouts ──────
+    //
+    // With `dream.designer` off this is exactly the old screensaver: the setup
+    // is read from the old keys, which only ever describe the two classic
+    // layouts. With it on, the saved setup (or, before one is saved, the same
+    // setup migrated from the old keys). Docs: SCREENSAVER_DESIGNER_PLAN.md.
+    val flags by FeatureFlags.on.collectAsState()
+    val designerOn = designerLatch ?: (FeatureFlags.DREAM_DESIGNER in flags)
+    val saved = remember(designerOn) {
+        if (designerOn) DreamSettings.getSetup()
+        else DreamSetup.fromLegacy(DreamSettings.getLayout(), DreamSettings.getStationId())
+    }
+    // How many stations the user has: a layout with more boards than that
+    // steps down to one that has as many (DreamSetupEdits.fitToStations), so
+    // nobody sees a board space filled with a spare clock. Read off the main
+    // thread, before anything is drawn, and again with every refresh.
+    var stationCount by remember { mutableStateOf<Int?>(null) }
+    suspend fun countStations() {
+        val n = withContext(Dispatchers.Default) {
+            runCatching { dreamStationOptions(Platform.sqlStorage.getAllSelections()).size }.getOrDefault(0)
+        }
+        if (n != stationCount) stationCount = n
+    }
+    LaunchedEffect(designerOn) { if (designerOn) countStations() }
+    val setup = remember(saved, designerOn, stationCount) {
+        val n = stationCount
+        if (designerOn && n != null) DreamSetupEdits.fitToStations(saved, n) else saved
+    }
+    val classic = DreamLayouts.isClassic(setup.layoutId)
+    val fullscreen = setup.layoutId == DreamLayouts.ONE_BOARD
+    val preferredStation = setup.legacyStationId()
+    val requestedBoards = remember(setup) {
+        setup.spaces.filter { it.spaceKind == SpaceKind.BOARD }.map { it.stationId }
+    }
+
+    var snapshot by remember { mutableStateOf(DreamSnapshot(null, emptyList(), null)) }
+    var boards by remember { mutableStateOf<List<DreamSnapshot?>?>(null) }
+    // One read for whichever the layout needs: one station, or one per board space.
+    suspend fun reload() {
+        if (classic) snapshot = withContext(Dispatchers.Default) { loadDreamSnapshot(preferredStation, byHub = designerOn) }
+        else boards = withContext(Dispatchers.Default) { loadDreamSnapshots(requestedBoards) }
+    }
+
     // Initial load + reload on every fresh-data signal.
-    LaunchedEffect(preferredStation) {
+    LaunchedEffect(setup, designerOn) {
         // Before the first snapshot: it reads the station's "Show up to N per
         // platform", and an unloaded store answers with defaults for every
         // board. A dream runs in the app's process but not necessarily after
         // any screen has opened, so nothing else here has done this.
         runCatching { com.stationly.core.repository.UserSettings.ensureLoaded() }
         com.stationly.core.repository.StationNoticeStore.ensureLoaded()
-        snapshot = withContext(Dispatchers.Default) { loadDreamSnapshot(preferredStation) }
-        FreshDataNotifier.events.collect {
-            snapshot = withContext(Dispatchers.Default) { loadDreamSnapshot(preferredStation) }
-        }
+        reload()
+        FreshDataNotifier.events.collect { if (designerOn) countStations(); reload() }
     }
 
     // A closure starts, ends and expires by the clock, with no signal to wait for.
+    // The same tick moves the burn-in shift.
     val minute by com.stationly.app.ui.util.rememberMinuteTick()
     LaunchedEffect(minute) {
         if (com.stationly.core.config.FeatureFlags.isOn(com.stationly.core.config.FeatureFlags.STATION_STATUS)) {
             // As the first load does: whichever finishes last is then right.
             runCatching { com.stationly.core.repository.UserSettings.ensureLoaded() }
             com.stationly.core.repository.StationNoticeStore.ensureLoaded()
-            snapshot = withContext(Dispatchers.Default) { loadDreamSnapshot(preferredStation) }
+            reload()
         }
     }
+
+    val burnIn = remember(sduiStrings) { BurnIn.from(sduiStrings) }
+    val fitConfig = remember(sduiStrings) { FitConfig.from(sduiStrings) }
 
     // Resolve the effective dark/light. DARK/LIGHT → hard override; SYSTEM →
     // follow the APP's theme choice (and if that is also SYSTEM, the device).
@@ -131,7 +197,7 @@ fun DreamHost(onExit: () -> Unit) {
     val appTheme = LocalAppTheme.current.theme
     val systemDark = isSystemInDarkTheme()
     val isDark = when {
-        layout == DreamLayout.FULLSCREEN_BOARD -> true
+        fullscreen                             -> true
         theme == DreamTheme.DARK               -> true
         theme == DreamTheme.LIGHT              -> false
         else /* SYSTEM */                      -> when (appTheme) {
@@ -140,7 +206,10 @@ fun DreamHost(onExit: () -> Unit) {
             AppTheme.SYSTEM -> systemDark
         }
     }
-    val colors = if (isDark) DarkDreamColors else LightDreamColors
+    val colors = when {
+        isDark -> DarkDreamColors
+        else -> LightDreamColors
+    }
 
     // Exit affordance — Android dreams exit via the power button; an in-app
     // route needs its own way out. A tap on the canvas reveals a small Done
@@ -150,7 +219,10 @@ fun DreamHost(onExit: () -> Unit) {
         if (showExit) { delay(4000); showExit = false }
     }
 
-    CompositionLocalProvider(LocalDreamColors provides colors) {
+    // A board's line budget comes from the screen: more lines on a tablet.
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val boardLines = BoardLinePlan.linesFor(minOf(maxWidth, maxHeight).value)
+    CompositionLocalProvider(LocalDreamColors provides colors, LocalBoardLines provides boardLines) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -160,9 +232,33 @@ fun DreamHost(onExit: () -> Unit) {
                     indication = null
                 ) { showExit = !showExit }
         ) {
-            when (layout) {
-                DreamLayout.FULLSCREEN_BOARD -> FullscreenBoardLayout(snapshot, sduiStrings, platformNav)
-                DreamLayout.CLOCK_AND_BOARD  -> ClockAndBoardHost(snapshot, clockStyle, sduiStrings, platformNav)
+            // The burn-in shift moves everything below a few dp. Read in the
+            // layout phase from the minute tick, so it never recomposes a board.
+            val content = if (designerOn) {
+                Modifier.fillMaxSize().offset {
+                    val (x, y) = burnIn.pixelsAt(minute, density)
+                    IntOffset(x, y)
+                }
+            } else Modifier.fillMaxSize()
+            Box(content) {
+                // One quiet Stationly mark for the whole screen, under the
+                // layout; see DreamMark. The old screensaver keeps its own.
+                val layouts: @Composable () -> Unit = {
+                    when {
+                        !configRead || (designerOn && stationCount == null) -> Unit
+                        fullscreen -> FullscreenBoardLayout(snapshot, sduiStrings, platformNav, growToFit = designerOn)
+                        classic -> ClockAndBoardHost(snapshot, clockStyle, sduiStrings, platformNav, growToFit = designerOn)
+                        else -> DreamGrid(
+                            setup = setup,
+                            boards = boards,
+                            clockStyle = clockStyle,
+                            sduiStrings = sduiStrings,
+                            platformNav = platformNav,
+                            config = fitConfig,
+                        )
+                    }
+                }
+                if (designerOn && configRead && stationCount != null) WithDreamMark { layouts() } else layouts()
             }
 
             AnimatedVisibility(
@@ -184,6 +280,7 @@ fun DreamHost(onExit: () -> Unit) {
             }
         }
     }
+    }
 }
 
 /**
@@ -192,11 +289,13 @@ fun DreamHost(onExit: () -> Unit) {
  * sizing — fix sizing via [DreamDims]).
  */
 @Composable
-private fun ClockAndBoardHost(
+internal fun ClockAndBoardHost(
     snapshot: DreamSnapshot,
     clockStyle: ClockStyle,
     sduiStrings: Map<String, String>,
     platformNav: PlatformNav,
+    /** Fill spare room with more departures; see DreamBoard. Designer only. */
+    growToFit: Boolean = false,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -230,9 +329,9 @@ private fun ClockAndBoardHost(
                 .fillMaxHeight()
         ) {
             if (isLandscape) {
-                LandscapeLayout(snapshot, clockStyle, dim, sduiStrings, platformNav)
+                LandscapeLayout(snapshot, clockStyle, dim, sduiStrings, platformNav, growToFit)
             } else {
-                PortraitLayout(snapshot, clockStyle, dim, sduiStrings, platformNav)
+                PortraitLayout(snapshot, clockStyle, dim, sduiStrings, platformNav, growToFit)
             }
         }
     }
@@ -293,6 +392,7 @@ private fun LandscapeLayout(
     dim: DreamDims,
     sduiStrings: Map<String, String>,
     platformNav: PlatformNav,
+    growToFit: Boolean = false,
 ) {
     val lineColor = lineColorOf(snapshot.selection?.line)
     // Hero through the shared tick layer, sorted by ETA AFTER ticking so it
@@ -312,7 +412,7 @@ private fun LandscapeLayout(
                 .fillMaxHeight(),
             contentAlignment = Alignment.Center,
         ) {
-            ClockAmbientGlow(lineColor)
+            ClockAmbientGlow(lineColor, fitToPanel = growToFit)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 ClockPanel(clockStyle, dim)
                 Spacer(Modifier.height(18.dp))
@@ -356,6 +456,8 @@ private fun LandscapeLayout(
                         textScale = dim.boardTextScale,
                         showHeader = true,
                         sduiStrings = sduiStrings,
+                        growToFit = growToFit,
+                        fitHeightDp = boardMaxHeight.value,
                     )
                 } else {
                     EmptyStatePanel()
@@ -372,6 +474,7 @@ private fun PortraitLayout(
     dim: DreamDims,
     sduiStrings: Map<String, String>,
     platformNav: PlatformNav,
+    growToFit: Boolean = false,
 ) {
     val lineColor = lineColorOf(snapshot.selection?.line)
     val tickedNextDeparture = StationlyFormatters
@@ -388,7 +491,7 @@ private fun PortraitLayout(
                 .weight(0.35f),
             contentAlignment = Alignment.Center,
         ) {
-            ClockAmbientGlow(lineColor)
+            ClockAmbientGlow(lineColor, fitToPanel = growToFit)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 ClockPanel(clockStyle, dim)
                 Spacer(Modifier.height(16.dp))
@@ -428,6 +531,8 @@ private fun PortraitLayout(
                         textScale = dim.boardTextScale,
                         showHeader = true,
                         sduiStrings = sduiStrings,
+                        growToFit = growToFit,
+                        fitHeightDp = boardMaxHeight.value,
                     )
                 } else {
                     EmptyStatePanel()

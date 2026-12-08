@@ -85,6 +85,9 @@ kotlin {
                 implementation("com.google.android.play:app-update-ktx:2.1.0")
                 // Play Billing for the support tiers (ui/support/PlayBilling.kt).
                 implementation("com.android.billingclient:billing-ktx:9.1.0")
+                // Play In-App Review: the store's own rating card
+                // (ui/review/StoreReview.android.kt).
+                implementation("com.google.android.play:review:2.0.2")
             }
         }
 

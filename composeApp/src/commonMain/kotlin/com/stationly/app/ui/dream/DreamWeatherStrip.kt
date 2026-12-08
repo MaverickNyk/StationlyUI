@@ -76,7 +76,7 @@ internal fun DateAndWeatherStrip(dim: DreamDims) {
 }
 
 /** "EEE d MMM" in en-GB — e.g. "Mon 18 May" (SimpleDateFormat parity). */
-private fun formatDreamDate(t: LocalDateTime): String {
+internal fun formatDreamDate(t: LocalDateTime): String {
     val day = t.dayOfWeek.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)
     val month = t.month.name.lowercase().replaceFirstChar { it.uppercase() }.take(3)
     return "$day ${t.dayOfMonth} $month"
@@ -87,7 +87,7 @@ private fun formatDreamDate(t: LocalDateTime): String {
  * variants like `clearsky_day`, `partlycloudy_polartwilight` — match the
  * salient root.
  */
-private fun weatherEmoji(symbol: String?): String = when {
+internal fun weatherEmoji(symbol: String?): String = when {
     symbol == null -> "🌡️"
     symbol.contains("thunder") -> "⛈️"
     symbol.contains("snow") || symbol.contains("sleet") -> "❄️"

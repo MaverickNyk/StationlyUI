@@ -1,5 +1,6 @@
 package com.stationly.app.ui.dream
 
+import com.stationly.app.ui.util.LocalStillFrame
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -98,7 +99,7 @@ internal fun StationHeader(
             // Subtle live-pulse on the status dot — tells the user the dream
             // is actually listening, not just frozen on the last paint.
             val transition = rememberInfiniteTransition(label = "status_pulse")
-            val pulse by transition.animateFloat(
+            val pulseAnim by transition.animateFloat(
                 initialValue = 0.55f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -107,6 +108,7 @@ internal fun StationHeader(
                 ),
                 label = "pulse_alpha"
             )
+            val pulse = if (LocalStillFrame.current) 1f else pulseAnim
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isDisrupted) {
                     Icon(
@@ -183,13 +185,14 @@ internal fun NextTrainHero(
 
     // Slow live-dot pulse only, so the card breathes without flickering.
     val infiniteTransition = rememberInfiniteTransition(label = "dream_next_train")
-    val livePulse by infiniteTransition.animateFloat(
+    val livePulseAnim by infiniteTransition.animateFloat(
         initialValue = 0.55f, targetValue = 1f,
         animationSpec = infiniteRepeatable(
             tween(1400, easing = EaseInOut), RepeatMode.Reverse,
         ),
         label = "live_dot_alpha",
     )
+    val livePulse = if (LocalStillFrame.current) 1f else livePulseAnim
 
     // Depletion bar progress — full at 10+ min, empty at 0.
     val etaProgress = (countdown / 10f).coerceIn(0f, 1f)
