@@ -66,7 +66,6 @@ import kotlinx.serialization.json.Json
 object ReviewPrompter {
 
     private const val KEY = "store_review_state_v1"
-    private const val DAY_MS = 86_400_000L
     private const val MAX_ACTIVE_DAYS = 999
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -96,7 +95,11 @@ object ReviewPrompter {
     suspend fun onHomeShown(nowMs: Long) {
         mutex.withLock {
             val current = loadLocked()
-            val today = nowMs / DAY_MS
+            // A London calendar day, like every other day rule here: in BST a
+            // UTC day turns at 01:00, so one late night counted as two days.
+            // Same numbering as the UTC days stored before (days since
+            // 1970-01-01), so an existing record carries on.
+            val today = londonDate(nowMs).toEpochDays().toLong()
             if (current.lastActiveDay == today) return
             saveLocked(
                 current.copy(
@@ -282,6 +285,10 @@ internal fun reviewTriggerAt(
     // not on a day it was raised.
     if (other.supportShowing || other.whatsNewShowing) return null
     if (sameLondonDay(other.supportAskedMs, nowMs)) return null
+    // Never on the day they paid, whoever they are: a tip from Profile or
+    // What's new raises no banner, so the rule above does not see it (third
+    // PR #111 review, 2026-12-08).
+    if (sameLondonDay(state.supportedAtMs, nowMs)) return null
 
     // Spacing. A clock that went backwards counts as long enough ago.
     val last = state.lastRequestedMs

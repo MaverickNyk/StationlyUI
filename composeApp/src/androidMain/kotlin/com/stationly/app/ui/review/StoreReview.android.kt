@@ -34,8 +34,12 @@ actual object StoreReview {
     actual suspend fun request(): Boolean {
         val manager = manager ?: return false
         // Play draws its card over an Activity. None resumed = nobody to show it to.
-        val activity = AndroidAppContext.activity ?: return false
+        if (AndroidAppContext.activity == null) return false
         val info = awaitReviewInfo(manager) ?: return false
+        // Read again AFTER the async step: if the app went to the background
+        // meanwhile, Play would "complete" on a paused Activity without showing
+        // anything, and the ask would be spent (third PR #111 review).
+        val activity = AndroidAppContext.activity ?: return false
         return suspendCancellableCoroutine { cont ->
             runCatching {
                 manager.launchReviewFlow(activity, info)

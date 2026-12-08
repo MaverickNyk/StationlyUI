@@ -83,7 +83,25 @@ private class Shot(val image: ImageBitmap, val spaces: List<SpaceRect>, val atMs
  * Previews already taken, so swiping back to one shows it at once. A glance,
  * not a live board: one is taken again after [SHOT_FRESH_MS].
  */
-private val shots = LinkedHashMap<String, Shot>()
+private val shots = LinkedHashMap<ShotKey, Shot>()
+
+/**
+ * Everything that changes the picture, compared by value. It was a hash of
+ * some of them as a string: two setups could share a picture, and changed
+ * served text or fit settings still showed the old one (third PR #111 review).
+ */
+private data class ShotKey(
+    val setup: DreamSetup,
+    val screen: DesignScreen,
+    val dark: Boolean,
+    val clockStyle: ClockStyle,
+    val platformNav: PlatformNav,
+    val strings: Map<String, String>,
+    val config: FitConfig,
+)
+
+/** Drop every kept preview. Called when the designer screen leaves, so its pictures do not outlive it. */
+internal fun clearDesignerPreviews() = shots.clear()
 private const val SHOT_FRESH_MS = 60_000L
 private const val SHOTS_KEPT = 16
 
@@ -130,8 +148,8 @@ internal fun DreamScaleModel(
             // Not keyed on the box's size: the card shrinks and grows as the
             // steps change, and the picture scales with it. Taken again only
             // if the card is now much bigger than the picture.
-            val key = remember(setup, screen, dark, clockStyle) {
-                listOf(setup, screen, dark, clockStyle).hashCode().toString()
+            val key = remember(setup, screen, dark, clockStyle, platformNav, strings, config) {
+                ShotKey(setup, screen, dark, clockStyle, platformNav, strings, config)
             }
             val boxPx = with(LocalDensity.current) { maxWidth.toPx() }
             var shot by remember(key) {

@@ -44,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import com.stationly.app.ui.dream.designer.clearDesignerPreviews
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -185,6 +187,11 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
     // The turn the user picked, per device size; null means "let the designer
     // pick", which it does from the screen's size (PreviewTurn.smartDefault).
     var turnPicks by remember { mutableStateOf(mapOf<DeviceSize, PreviewTurn?>()) }
+    // The saved turn per size, read from storage once per screen, not on
+    // every recomposition (third PR #111 review).
+    val storedTurns = remember { mutableMapOf<DeviceSize, PreviewTurn?>() }
+    // The designer's preview pictures are big; none outlive the screen.
+    DisposableEffect(Unit) { onDispose { clearDesignerPreviews() } }
     var selectedSpace by rememberSaveable(designerOn) {
         mutableStateOf(setup.spaces.indexOfFirst { it.spaceKind == SpaceKind.BOARD }.coerceAtLeast(0))
     }
@@ -261,7 +268,7 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
                 val rotated = seenWide != null && seenWide != windowWide
                 val turn = (if (rotated) followed else null)
                     ?: turnPicks[size]
-                    ?: PreviewTurn.fromStored(DreamSettings.getPreviewTurn(size.key))
+                    ?: storedTurns.getOrPut(size) { PreviewTurn.fromStored(DreamSettings.getPreviewTurn(size.key)) }
                     ?: PreviewTurn.smartDefault(fullW, fullH)
                 LaunchedEffect(windowWide) {
                     if (seenWide != null && seenWide != windowWide) {

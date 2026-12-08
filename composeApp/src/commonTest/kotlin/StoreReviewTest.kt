@@ -106,6 +106,13 @@ class StoreReviewTest {
 
     // ── After paying ────────────────────────────────────────────────────────
 
+    @Test fun neverOnTheDayTheyPaidEvenARegular() {
+        // 10 days of use, paid an hour ago from Profile (no banner raised).
+        assertNull(ask(state = ReviewState(activeDays = 10, supportedAtMs = now - 3_600_000L)))
+        // Next day: asked as usual.
+        assertEquals(ReviewTrigger.HOME, ask(state = ReviewState(activeDays = 10, supportedAtMs = now - day)))
+    }
+
     @Test fun aSupporterIsAskedOnALaterDayEvenBeforeTheDaysRule() {
         assertNull(ask(state = ReviewState(activeDays = 1, supportedAtMs = now - 60_000L)))
         assertEquals(ReviewTrigger.AFTER_SUPPORT, ask(state = ReviewState(activeDays = 1, supportedAtMs = now - day)))

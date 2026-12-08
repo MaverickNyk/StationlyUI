@@ -323,9 +323,11 @@ fun DreamBoard(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val growSp = ROW_BASE_SP * textScale
-    // Growing, a board has no footer line unless it carries the clock (One
-    // board): that row goes to departures.
-    val footer = !growToFit || showClock
+    // Growing (the designer), a board has no footer at all: no clock and no
+    // "X ago" (owner, 2026-12-08: remove the bottom-centre clock and the
+    // ago timer completely). That row goes to departures. The old
+    // screensaver (flag off) keeps its footer as it shipped.
+    val footer = !growToFit
     // Lines as tall as their own text: the app's body style carries a fixed
     // 24 sp line height, which made every small line twice its text and cost
     // a board half its lines (owner, 2026-12-05: a name and no train).
@@ -423,7 +425,8 @@ fun DreamBoard(
                 BoardLinePlan.plan(planShape, boardLines).map { page ->
                     page.flatMap { slot ->
                         val p = platforms[slot.platform]
-                        p.filterIsInstance<MultiLineBoardProcessor.Row.PlatformHeader>().take(1) +
+                        // No name on a one-line board, as BoardLinePlan.plan plans it.
+                        p.filterIsInstance<MultiLineBoardProcessor.Row.PlatformHeader>().take(if (boardLines > 1) 1 else 0) +
                             p.filterIsInstance<MultiLineBoardProcessor.Row.Departure>().take(slot.trains) +
                             List(slot.blanks) { null }
                     }
@@ -781,9 +784,14 @@ fun DreamBoard(
                                 }
                             }
                             is LegacyRow.Message -> DreamActiveStrip {
+                                // One line: every slot is as tall as the tallest
+                                // row, so a message wrapping to three made every
+                                // line three tall and the board lost trains
+                                // (third PR #111 review).
                                 Text(
                                     row.text, color = BoardAmber, fontSize = rowSp,
                                     textAlign = TextAlign.Center,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
                                 )
                             }
@@ -845,19 +853,9 @@ fun DreamBoard(
                             modifier = Modifier.weight(1f).boardMarquee()
                         )
                     } else if (growToFit) Spacer(Modifier.weight(1f))
-                    if (growToFit) {
-                        // No footer: how old the times are, only once they
-                        // are old enough to mislead (owner, 2026-12-05), and
-                        // which page is showing. Both quiet, at the end.
-                        val ageMs = (nowMs - lastUpdated).coerceAtLeast(0L)
-                        if (lastUpdated > 0L && ageMs >= BoardPolicyStore.current.staleMs) {
-                            Text(
-                                "  ${ageMs / 60_000} min ago",
-                                color = Color(StaleColor.RED), fontSize = agoSp, fontStyle = FontStyle.Italic, maxLines = 1,
-                            )
-                        }
-
-                    }
+                    // Growing: no "N min ago" here either (owner, 2026-12-08).
+                    // Old times still fall back to the board's own
+                    // stale/signal-lost message, so nobody reads them as live.
                 }
             }
 

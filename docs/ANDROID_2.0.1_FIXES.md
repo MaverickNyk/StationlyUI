@@ -568,3 +568,19 @@ Tested: composeApp and core unit tests, 853 in all, 0 failures (`RouteTextCutoff
 | S8 | "One ask a day" used UTC days, so in BST a support ask at 00:30 and a rating ask at 01:30 could land on the same night. | `sameLondonDay` (Europe/London). The day-of-use counter stays UTC; it only feeds thresholds. |
 
 Tested: 854 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds.
+
+### Third review of PR #111 (after `a7e1d13`)
+
+| # | Finding | Fix |
+|---|---|---|
+| T1 | A regular (4+ days) who tipped from Profile or What's new could get the rating card minutes later: no banner was raised, so the one-ask-a-day rule did not see it. | `reviewTriggerAt`: never on the London day of a support payment, for everyone. Test `neverOnTheDayTheyPaidEvenARegular`. |
+| T2 | Screensaver: a one-line board showed "Platform 2" with no train. | `BoardLinePlan.plan` counts no name line when there is one line; `DreamBoard` drops the header to match. Test `plan_oneLineShowsTheTrainNotTheName`. |
+| T3 | Rating ask spent with no card if the app went to the background while Play prepared. | `StoreReview.android`: the Activity is read again after `requestReviewFlow`. |
+| T4 | Days of use counted on UTC days (two in one BST night). | London calendar day; same day numbering, so existing records carry on. |
+| T5 | Designer preview cache keyed by a hash string of some inputs: collisions, stale pictures after text or fit changes, 16 bitmaps kept after leaving. | `ShotKey` data class of every input; `clearDesignerPreviews()` when the settings screen leaves. |
+| T6 | A wrapping message made every line of a growing board that tall. | Message row is one line, ellipsised. |
+| T7 | Saved preview turn read from storage on every recomposition. | Read once per size per screen. |
+
+**Owner, 2026-12-08: no clock and no "ago" on screensaver boards.** With the designer on, boards have no footer at all (One board's bottom-centre clock is gone) and no red "N min ago" in the status line. Old times still fall to the board's stale/signal-lost message. The old screensaver (flag off, what prod users see today) keeps its footer as shipped.
+
+Tested: 856 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds.

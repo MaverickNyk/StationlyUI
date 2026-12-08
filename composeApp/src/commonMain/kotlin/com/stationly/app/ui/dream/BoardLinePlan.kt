@@ -100,7 +100,11 @@ object BoardLinePlan {
         val live = platforms.indices.filter { platforms[it].trains > 0 }
         if (live.isEmpty()) return emptyList()
 
-        fun name(i: Int) = if (platforms[i].named) 1 else 0
+        // A platform's name takes a line only when there are two: with one,
+        // the name would push out the only train and leave "Platform 2" over
+        // nothing (third PR #111 review). The board drops the name to match
+        // (DreamBoard: headers only when its lines > 1).
+        fun name(i: Int) = if (platforms[i].named && lines > 1) 1 else 0
 
         // 1, 2: fill pages in order, each platform at [per] trains.
         fun pack(per: Int): List<List<Int>> {

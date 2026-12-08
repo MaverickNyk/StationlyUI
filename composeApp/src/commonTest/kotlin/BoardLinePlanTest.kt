@@ -138,6 +138,15 @@ class BoardLinePlanTest {
     }
 
     @Test
+    fun plan_oneLineShowsTheTrainNotTheName() {
+        // A named platform on a one-line board: the train, no name line.
+        val pages = BoardLinePlan.plan(listOf(BoardLinePlan.Platform(named = true, trains = 3)), 1)
+        assertEquals(listOf(listOf(BoardLinePlan.Slot(0, 1, 0))), pages)
+        // Two lines: the name and one train, as before.
+        assertEquals(listOf(listOf(BoardLinePlan.Slot(0, 1, 0))), BoardLinePlan.plan(listOf(BoardLinePlan.Platform(true, 3)), 2))
+    }
+
+    @Test
     fun share_neverGivesMoreLinesThanExist() {
         // Three rows, two lines: the two that need most get one each.
         val few = BoardLinePlan.share(listOf(5, 9, 7), 2)
