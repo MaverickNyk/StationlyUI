@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.stationly.app.platform.HapticType
 import com.stationly.app.platform.performHaptic
+import com.stationly.app.ui.review.ReviewPrompter
+import com.stationly.app.ui.review.sameUtcDay
 import com.stationly.core.activity.ActivityEvents
 import com.stationly.core.activity.ActivityLog
 import com.stationly.core.config.BoardPolicyStore
@@ -169,8 +171,17 @@ object SheetSource {
  * than as a copy of it. [boardMoment] is the board count after a board was
  * just added; [homeMoment] the board count on reaching the home screen;
  * either may be null when that moment is not live.
+ *
+ * [reviewAskedMs] is when the store rating was last asked for. The owner's
+ * rule is one ask per day, support or rating, so a rating asked today holds
+ * the support ask until tomorrow (see `ReviewPrompter`).
  */
-internal fun SupportUiState.askTriggerAt(nowMs: Long, boardMoment: Int?, homeMoment: Int?): String? {
+internal fun SupportUiState.askTriggerAt(
+    nowMs: Long,
+    boardMoment: Int?,
+    homeMoment: Int?,
+    reviewAskedMs: Long = 0L,
+): String? {
     if (!config.isOfferable) return null
     if (!bannerEnabled) return null
     // Never ask an existing supporter, and never ask before we KNOW whether
@@ -182,6 +193,7 @@ internal fun SupportUiState.askTriggerAt(nowMs: Long, boardMoment: Int?, homeMom
     if (isSupporterAt(nowMs)) return null
     if (!local.mayAskAgain(nowMs)) return null
     if (bannerVisible || sheetVisible || thanksAmountMinor != null) return null
+    if (sameUtcDay(reviewAskedMs, nowMs)) return null
 
     // A board just added wins: it is the original trigger and its thresholds
     // are the lower ones.
@@ -251,6 +263,10 @@ class SupportViewModel(
 
     init {
         syncAccount()
+        // Loads when the rating was last asked for, so the one-ask-a-day rule
+        // holds across launches. Local disk, done long before the profile
+        // request that `evaluateBanner` also waits for comes back.
+        viewModelScope.launch { ReviewPrompter.warmUp() }
         // The store answers from platform code, after payTier has returned.
         viewModelScope.launch {
             StoreNotices.notice.collect { notice ->
@@ -477,7 +493,7 @@ class SupportViewModel(
         pendingBoardCount = null
         pendingHomeBoardCount = null
         val now = nowMs()
-        val trigger = state.askTriggerAt(now, boardMoment, homeMoment) ?: return
+        val trigger = state.askTriggerAt(now, boardMoment, homeMoment, ReviewPrompter.lastRequestedMs) ?: return
 
         bannerTrigger = trigger
         _uiState.value = state.copy(bannerVisible = true)
@@ -606,6 +622,8 @@ class SupportViewModel(
             // Once per payment: iOS has delivered one payment as seven deep
             // links, and only the first adds an entry.
             if (local.contributions.size > before) {
+                // They may now be asked for a rating, on a LATER day.
+                ReviewPrompter.onSupported(nowMs())
                 ActivityLog.record(
                     ActivityEvents.SUPPORT_THANKS_SHOWN,
                     if (thanks.tierId.isNotBlank()) mapOf("tier" to thanks.tierId) else emptyMap(),

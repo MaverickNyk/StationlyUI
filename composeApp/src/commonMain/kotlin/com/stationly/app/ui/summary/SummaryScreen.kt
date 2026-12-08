@@ -102,6 +102,9 @@ import com.stationly.app.ui.common.AppBusy
 import com.stationly.app.ui.common.NotificationPermissionEffect
 import com.stationly.app.ui.common.OfflineBanner
 import com.stationly.app.ui.whatsnew.WhatsNew
+import com.stationly.app.ui.review.OtherAsks
+import com.stationly.app.ui.review.ReviewPrompter
+import com.stationly.app.ui.review.boardIsHealthy
 import com.stationly.app.ui.support.SheetSource
 import com.stationly.app.ui.support.LocalSupport
 import com.stationly.app.ui.support.SupportBanner
@@ -876,6 +879,35 @@ fun SummaryScreen(
                 }
             }
 
+            // ── Store rating ─────────────────────────────────────────────
+            //
+            // Asked only once the board has shown fresh times for a few
+            // seconds, so people rate the app at its best. Never on a day the
+            // support ask was raised, and never over any support surface or
+            // What's new: one ask per day, of either kind (see ReviewPrompter).
+            val hasDepartures = predictions.values.any { it.isNotEmpty() }
+            val homeHealthy = uiState.isOnline && !uiState.isBackendOffline &&
+                uiState.lastUpdated > 0L && hasDepartures
+            LaunchedEffect(homeConfig, boardCount > 0, homeHealthy) {
+                if (boardCount <= 0 || homeConfig.isEmpty()) return@LaunchedEffect
+                ReviewPrompter.onHomeShown(kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
+                if (!homeHealthy) return@LaunchedEffect
+                kotlinx.coroutines.delay(REVIEW_SETTLE_MS)
+                val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+                val s = support?.uiState?.value
+                ReviewPrompter.considerHome(
+                    nowMs = now,
+                    strings = homeConfig,
+                    boardCount = boardCount,
+                    boardHealthy = boardIsHealthy(now, uiState.isOnline, uiState.isBackendOffline, uiState.lastUpdated, predictions.values.any { it.isNotEmpty() }),
+                    other = OtherAsks(
+                        supportAskedMs = s?.local?.lastAskedMs ?: 0L,
+                        supportShowing = s != null && (s.bannerVisible || s.sheetVisible || s.thanksAmountMinor != null),
+                        whatsNewShowing = WhatsNew.content.value != null,
+                    ),
+                )
+            }
+
             if (support != null && supportState != null) {
                 SupportBanner(
                     visible = supportState.bannerVisible,
@@ -1321,3 +1353,10 @@ private fun BoxScope.IosActivityRefreshIndicator(
         }
     }
 }
+
+/**
+ * How long the board shows fresh times before the store rating may be asked
+ * for: long enough to have read the next train, so the card never covers the
+ * board the moment it appears.
+ */
+private const val REVIEW_SETTLE_MS = 4_000L

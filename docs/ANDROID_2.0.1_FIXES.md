@@ -476,3 +476,63 @@ Not tested on a phone:
 | `composeApp/src/commonTest/.../RouteTextCutoffTest.kt` | New: cutoff, bus exemption, slow clock, cache rule |
 | `composeApp/src/commonTest/.../BoardFloorTest.kt` | New: floor at default and larger font sizes |
 | backend `src/services/sduiService.ts` | `screen_line_empty` uses `{stop}` (branch `dev_line_empty_wording`) |
+
+## 11. Store rating ask (added 2026-12-08)
+
+Neither app asked for a store rating before this; the only way in was "Rate Stationly" on Profile. 2.0.1 adds the store's own rating card (Play In-App Review on Android, StoreKit on iOS). The code is shared, so iOS 1.2 gets it from this branch.
+
+**When:** home screen, 4 seconds after a board shows fresh live times (online, backend answering, updated in the last 3 minutes, at least one real departure). Never on an error, offline or empty board ("Service starting soon" included; caught on the phone).
+
+**Who:** home reached on 4 separate days with at least 1 board. Someone who paid in support skips the days rule, from the day after paying. At most once per app run and once every 60 days; the stores add their own limits on top.
+
+**Never collides with the support ask (owner's rule): one ask per day, of either kind.**
+- The rating is not asked on a day the support banner was raised, or while the support banner, amounts sheet, thank-you or What's new is on screen.
+- The support banner is not raised on a day the rating was asked for (`askTriggerAt(..., reviewAskedMs)`).
+- The rating claims the day in memory before the store is asked, so a support decision later in the same visit sees it.
+
+**Not done, by the store rules:** no "Do you like Stationly?" question first, no reward, no button that calls it.
+
+**Control from the backend.** The app reads four optional keys from `/sdui/app/home-config`, the same map as `home.promo.support_money.*`. A missing or unreadable key uses the app default. Changes apply on the next home-config fetch, with no app release.
+
+| Key | Default | Effect |
+|---|---|---|
+| `home.promo.review.show` | `true` | `false` turns the ask off (kill switch) |
+| `home.promo.review.min_days` | `4` | Separate days of use before the first ask |
+| `home.promo.review.min_boards` | `1` | Boards needed (never below 1) |
+| `home.promo.review.every_days` | `60` | Least days between asks |
+
+Served by backend `src/services/reviewAskService.ts` (branch `dev_review_ask`), from `.env.defaults`:
+
+| Env | Value | Serves |
+|---|---|---|
+| `REVIEW_ASK_PLATFORMS` | `android` | `show=true` for listed platforms, `false` for every other client; `none` = off everywhere |
+| `REVIEW_ASK_MIN_DAYS` | `4` | `min_days` |
+| `REVIEW_ASK_MIN_BOARDS` | `1` | `min_boards` |
+| `REVIEW_ASK_EVERY_DAYS` | `60` | `every_days` |
+
+Full operator guide: backend `docs/STORE_RATING_ASK.md`. The app default is ON, so iOS stays quiet only because the backend serves `show=false` to iOS. Add `ios` to `REVIEW_ASK_PLATFORMS` when iOS 1.2 is out and checked. Until that backend change is deployed, the app runs its defaults and has no remote switch.
+
+Logged as `review.requested` with `trigger` (home | after_support) and `result` (requested | unavailable). The store never says whether the card showed, so this counts asks, not ratings.
+
+**Review (2026-12-08), what was checked and fixed:**
+- Blocking: nothing on a path the board waits for. Only waits: the 4 s settle delay inside a `LaunchedEffect` (cancelled when home leaves) and Play's async tasks. Storage is one small durable-prefs key. Every failure answers "no".
+- Fixed: an empty but fresh board ("Service starting soon") counted as healthy and the ask fired over it (seen on the phone). Now needs at least one real departure.
+- Fixed: if the app went to the background during the settle delay, or there is no Play Store, the ask still used up 60 days and held that day's support ask. The claim is now given back when the store could not be asked.
+- Removed two unused functions (`askedOnDayOf`, `clear`).
+- Fixed (second review): served numbers below 1 are raised to 1, so a mistyped `every_days=0` can never make it ask on every launch. Test added.
+- Fixed (second review): the give-back after a failed ask now restores only the ask fields, so a day of use counted meanwhile is kept.
+- Backend: `review.requested` added to the admin analytics breakdown (by `trigger`). No event allowlist exists, so nothing else was needed for the event to be stored.
+- Checked: Play Billing payments reach `onCheckoutReturned` (via `SupportReturn`), so "after support" works for Android payments, not only Stripe.
+- Known and accepted: whichever ask is judged first that day wins, so on the rare day both qualify the rating can take the day from support (rating is at most every 60 days, support every 2). Days are UTC, as for the support ask.
+
+**Tested:** `StoreReviewTest` (16 tests, including both directions of the one-ask-a-day rule); iOS compiles. On the Pixel 10 Pro Fold with the day counter set to 4: Play's ReviewService was reached and the flow finished, and the state recorded the ask. A sideloaded build never shows the card; check the real card from the internal testing track.
+
+| File | Change |
+|---|---|
+| `composeApp/.../review/StoreReview.kt` (+ `.android.kt`, `.ios.kt`) | New: asks the store |
+| `composeApp/.../review/ReviewPrompter.kt` | New: the rule, day counter, saved state |
+| `composeApp/.../summary/SummaryScreen.kt` | Trigger after fresh times with real departures |
+| `composeApp/.../support/SupportViewModel.kt` | No support ask on a rating day; paying marks the rating as allowed from the next day |
+| `core/.../activity/ActivityEvent.kt` | `review.requested` |
+| `composeApp/build.gradle.kts` | `com.google.android.play:review:2.0.2` |
+| `composeApp/src/commonTest/kotlin/StoreReviewTest.kt` | New |
