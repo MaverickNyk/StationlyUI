@@ -80,7 +80,7 @@ fun DreamGrid(
     // Clear of the camera by the same amount on both sides, so the group
     // sits in the middle of the screen rather than nudged off it.
     val ld = LocalLayoutDirection.current
-    val cut = WindowInsets.displayCutout.asPaddingValues()
+    val cut = com.stationly.app.ui.util.dreamCutout()
     val side = maxOf(cut.calculateLeftPadding(ld), cut.calculateRightPadding(ld))
     val tb = maxOf(cut.calculateTopPadding(), cut.calculateBottomPadding())
     BoxWithConstraints(modifier.fillMaxSize().padding(horizontal = side, vertical = tb)) {
@@ -122,7 +122,11 @@ fun DreamGrid(
         // as the screensaver starts or the screen turns (owner, 2026-12-05).
         // A still preview shows at once.
         val still = LocalStillFrame.current
-        val ready = still || boardIdx.isEmpty() || alloc.isNotEmpty()
+        // Boards not read yet count as not ready: with none read, boardIdx is
+        // empty and the clock showed at once, then faded out as the boards
+        // arrived and back in when they had sized (final PR #111 review).
+        val waitingForBoards = boards == null && setup.spaces.any { it.spaceKind == SpaceKind.BOARD }
+        val ready = still || (boardIdx.isEmpty() && !waitingForBoards) || alloc.isNotEmpty()
         val shown by animateFloatAsState(if (ready) 1f else 0f, if (ready && !still) tween(450) else snap(), label = "dreamGridIn")
 
         Layout(

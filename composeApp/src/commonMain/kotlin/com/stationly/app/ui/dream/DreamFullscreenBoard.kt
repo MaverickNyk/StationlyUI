@@ -41,7 +41,7 @@ fun FullscreenBoardLayout(
     growToFit: Boolean = false,
 ) {
     val ld = LocalLayoutDirection.current
-    val cutout = WindowInsets.displayCutout.asPaddingValues()
+    val cutout = com.stationly.app.ui.util.dreamCutout()
     val horizDp = maxOf(cutout.calculateLeftPadding(ld), cutout.calculateRightPadding(ld))
     val vertDp  = maxOf(cutout.calculateTopPadding(), cutout.calculateBottomPadding())
 

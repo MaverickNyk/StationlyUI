@@ -598,3 +598,16 @@ Tested: 856 composeApp and core unit tests, 0 failures; iOS compiles; staging de
 | R | "A board can be stamped newer than its words when `directionsAt` is unset." | Rejected: `_directionsByLine` is only filled where `directionsAt` is set, and both are cleared together. |
 
 Tested: 858 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds.
+
+### Last review of PR #111 (after `1252f34`), before `dream.designer` goes on in prod
+
+| # | Finding | Fix |
+|---|---|---|
+| L1 | Rating ask rarely tried on a cold launch: the board first shows saved times hours old, the check gave up after 4 s, and live times arriving later did not restart it. | `SummaryScreen`: waits up to 60 s for fresh times (`snapshotFlow` over the board state), then the 4 s settle, then asks. |
+| L2 | Design yours: removing a row or a space dropped the last spaces in reading order (removing the clock row kept the clock and lost the last station). | `DreamSetupEdits.withCustomRows` edits only the row that changed (count changed, row removed, row added at the end); reading order is the fallback for a setup that is not custom. The editor passes which row it removed (`ShapeEditor.onRows(rows, removedRow)`), since equal rows ([2, 2, 2]) cannot be told apart from the counts; found in the self-review. Test `reshaping changes only the row that changed` (7 cases). |
+| L3 | Designer preview padded by the settings phone's own camera notch (grid and One board read the inset directly, so `consumeWindowInsets` did nothing). | `LocalDreamCutout` / `dreamCutout()`; the preview provides zero; `DreamGrid` and `FullscreenBoardLayout` read it. |
+| L4 | Grid flickered on start: the clock showed, faded out as boards loaded, then the group faded back in. | `DreamGrid`: not ready while boards are unread and the layout has board spaces. |
+| L5 | A running screensaver could swap old and new layouts if the flag changed mid-session. | `DreamHost` latches `dream.designer` when the cached config is adopted, for the session. |
+| L6 | A board outdated by the cutoff whose direction TfL withdrew kept its old wrong name, stamped as current. | Backfill clears the words of an outdated board TfL has no answer for; it falls back to the line's own labels. |
+
+Tested: 859 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds. Not yet checked on the phone.

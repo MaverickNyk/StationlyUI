@@ -202,6 +202,8 @@ internal fun DreamScaleModel(
                         CompositionLocalProvider(
                             LocalDreamColors provides colors,
                             LocalStillFrame provides true,
+                            // The screensaver's notch, not this phone's: none.
+                            com.stationly.app.ui.util.LocalDreamCutout provides androidx.compose.foundation.layout.PaddingValues(0.dp),
                             // The lines of the screen being modelled, not this one's.
                             LocalBoardLines provides BoardLinePlan.linesFor(minOf(fullW, fullH)),
                         ) {

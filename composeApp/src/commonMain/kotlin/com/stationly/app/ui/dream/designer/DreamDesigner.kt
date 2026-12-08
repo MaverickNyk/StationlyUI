@@ -532,7 +532,7 @@ fun DreamDesigner(
                         sideways = sideways,
                         accent = accent,
                         strings = strings,
-                    ) { rows -> onSelectSpace(0); onSetup(DreamSetupEdits.withCustomRows(setup, rows, pool)) }
+                    ) { rows, removed -> onSelectSpace(0); onSetup(DreamSetupEdits.withCustomRows(setup, rows, pool, removed)) }
                     DesignerTab.SPACES -> SpacesTab(
                         setup, options, previewStationNames(setup, options), space, accent, strings, onSelectSpace,
                     ) { i, s -> onSetup(DreamSetupEdits.withSpace(setup, i, s)) }

@@ -275,7 +275,8 @@ internal fun ShapeEditor(
     sideways: Boolean = false,
     accent: Color,
     strings: Map<String, String>,
-    onRows: (List<Int>) -> Unit,
+    /** [removedRow] is set when the change is removing that row. */
+    onRows: (rows: List<Int>, removedRow: Int?) -> Unit,
 ) {
     val ink = MaterialTheme.colorScheme.onBackground
     // Why a choice is greyed out, for a moment, when it is tapped (owner,
@@ -322,7 +323,7 @@ internal fun ShapeEditor(
                                 onClick = {
                                     if (allowed && !on) {
                                         performHaptic(HapticType.SELECTION)
-                                        onRows(rows.toMutableList().also { it[r] = k })
+                                        onRows(rows.toMutableList().also { it[r] = k }, null)
                                     } else if (!allowed) {
                                         performHaptic(HapticType.ERROR)
                                         hint = if (k > maxPerRow) tooNarrow else whyNot; hintTick++
@@ -355,7 +356,7 @@ internal fun ShapeEditor(
                             .pressScale(
                                 onClick = {
                                     performHaptic(HapticType.SELECTION)
-                                    onRows(rows.filterIndexed { i, _ -> i != r })
+                                    onRows(rows.filterIndexed { i, _ -> i != r }, r)
                                 },
                                 haptic = null, scale = 0.9f,
                             )
@@ -385,7 +386,7 @@ internal fun ShapeEditor(
                 Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(18.dp))
                     .border(1.5.dp, ink.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                     .pressScale(
-                        onClick = { performHaptic(HapticType.SELECTION); onRows(rows + 1) },
+                        onClick = { performHaptic(HapticType.SELECTION); onRows(rows + 1, null) },
                         haptic = null, scale = 0.97f,
                     )
                     .semantics { role = Role.Button },

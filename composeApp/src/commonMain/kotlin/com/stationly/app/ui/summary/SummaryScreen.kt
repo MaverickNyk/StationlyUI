@@ -103,6 +103,7 @@ import com.stationly.app.ui.common.NotificationPermissionEffect
 import com.stationly.app.ui.common.OfflineBanner
 import com.stationly.app.ui.whatsnew.WhatsNew
 import com.stationly.app.ui.review.OtherAsks
+import kotlinx.coroutines.flow.first
 import com.stationly.app.ui.review.ReviewPrompter
 import com.stationly.app.ui.review.boardIsHealthy
 import com.stationly.app.ui.support.SheetSource
@@ -892,6 +893,21 @@ fun SummaryScreen(
                 if (boardCount <= 0 || homeConfig.isEmpty()) return@LaunchedEffect
                 ReviewPrompter.onHomeShown(kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
                 if (!homeHealthy) return@LaunchedEffect
+                // On a cold launch the board first shows times saved hours ago,
+                // so "fresh" is not true yet; waiting for it here, rather than
+                // judging once and giving up, is what lets the ask happen on
+                // an ordinary launch (final PR #111 review, 2026-12-08). The
+                // reads are State, so the flow sees each refresh.
+                val freshSoon = kotlinx.coroutines.withTimeoutOrNull(REVIEW_FRESH_WAIT_MS) {
+                    androidx.compose.runtime.snapshotFlow {
+                        boardIsHealthy(
+                            kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
+                            uiState.isOnline, uiState.isBackendOffline, uiState.lastUpdated,
+                            predictions.values.any { it.isNotEmpty() },
+                        )
+                    }.first { it }
+                }
+                if (freshSoon == null) return@LaunchedEffect
                 kotlinx.coroutines.delay(REVIEW_SETTLE_MS)
                 val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
                 val s = support?.uiState?.value
@@ -1360,3 +1376,6 @@ private fun BoxScope.IosActivityRefreshIndicator(
  * board the moment it appears.
  */
 private const val REVIEW_SETTLE_MS = 4_000L
+
+/** How long the rating ask waits for live times to replace saved ones on a cold launch. */
+private const val REVIEW_FRESH_WAIT_MS = 60_000L

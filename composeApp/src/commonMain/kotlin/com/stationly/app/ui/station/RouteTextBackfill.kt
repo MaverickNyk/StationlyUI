@@ -209,7 +209,16 @@ object RouteTextBackfill {
                     directionTowards = it.towards,
                     routeResolvedAt = stampAt(row.boardKey),
                 )
-            } ?: if (row.boardKey in answeredEmpty) row.copy(routeResolvedAt = stampAt(row.boardKey)) else null
+            } ?: if (row.boardKey in answeredEmpty) {
+                // TfL has no words for it now. Words from before the cutoff are
+                // known wrong (that is why it was outdated), so they are cleared
+                // rather than stamped as current for another max age (final PR
+                // #111 review); the board falls back to its line's own labels.
+                if (isOutdated(row, now)) {
+                    row.copy(directionName = "", directionDestinations = emptyList(), directionTowards = "",
+                        routeResolvedAt = stampAt(row.boardKey))
+                } else row.copy(routeResolvedAt = stampAt(row.boardKey))
+            } else null
         }
     }
 

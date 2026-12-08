@@ -156,19 +156,67 @@ object DreamSetupEdits {
     }
 
     /**
-     * The user's own layout reshaped to [rows]. Each space keeps what it
-     * showed, by its place in reading order; a new space is a board at the
-     * next station not already shown.
+     * The user's own layout reshaped to [rows]. Only the row that changed
+     * changes: a removed row takes its own spaces with it, a row given fewer
+     * spaces loses its own last ones, and the other rows keep theirs. A new
+     * space is a board at the next station not already shown.
+     *
+     * It used to keep the first N spaces in reading order, so removing the
+     * clock row at the top dropped the LAST station and moved the clock down
+     * (final PR #111 review, 2026-12-08). The editor's three moves are one
+     * row's count, removing a row, and adding one at the end; anything else
+     * (the setup was not a custom one) falls back to reading order.
      */
-    fun withCustomRows(setup: DreamSetup, rows: List<Int>, pool: List<String>): DreamSetup {
+    fun withCustomRows(
+        setup: DreamSetup,
+        rows: List<Int>,
+        pool: List<String>,
+        /** The row the user removed, when that is the change. Rows with equal counts cannot be told apart from [rows] alone. */
+        removedRow: Int? = null,
+    ): DreamSetup {
         val def = DreamLayouts.custom(rows)
-        val kept = setup.spaces.take(def.spaceCount)
+        val newRows = def.customRows ?: rows
+        val oldRows = setup.customRows?.let { DreamLayouts.cleanRows(it) }
+        val groups: List<List<DreamSpace>>? = oldRows
+            ?.takeIf { setup.layoutId == DreamLayouts.CUSTOM && it.sum() == setup.spaces.size }
+            ?.let { r -> var at = 0; r.map { n -> setup.spaces.subList(at, at + n).also { at += n } } }
+        val shaped: List<List<DreamSpace>?> = when {
+            groups == null -> List(newRows.size) { null }
+            newRows.size == groups.size -> groups
+            newRows.size == groups.size - 1 -> {
+                // The removed row: as the editor said, else the first place the
+                // old counts stop matching (ambiguous only between equal rows).
+                val r = removedRow?.takeIf { it in groups.indices }
+                    ?: oldRows!!.indices.firstOrNull { i -> oldRows.filterIndexed { j, _ -> j != i } == newRows }
+                    ?: groups.lastIndex
+                groups.filterIndexed { i, _ -> i != r }
+            }
+            newRows.size == groups.size + 1 -> groups + listOf(emptyList())
+            else -> List(newRows.size) { null }
+        }
+        if (shaped.any { it == null }) {
+            // Not a custom setup we can read by rows: reading order, as before.
+            val kept = setup.spaces.take(def.spaceCount)
+            return setup.copy(layoutId = DreamLayouts.CUSTOM, customRows = def.customRows, spaces = fill(kept, def.spaceCount, pool))
+        }
+        val trimmed = shaped.mapIndexed { i, g -> g!!.take(newRows[i]) }
+        val used = trimmed.flatten().mapNotNull { it.stationId }.toMutableSet()
+        val spare = pool.filter { it !in used }.iterator()
+        val spaces = trimmed.flatMapIndexed { i, g ->
+            g + List(newRows[i] - g.size) {
+                DreamSpace(SpaceKind.BOARD.storedAs, if (spare.hasNext()) spare.next().also { used += it } else null)
+            }
+        }
+        return setup.copy(layoutId = DreamLayouts.CUSTOM, customRows = def.customRows, spaces = spaces)
+    }
+
+    /** [kept], then new board spaces up to [count] at stations not already shown. */
+    private fun fill(kept: List<DreamSpace>, count: Int, pool: List<String>): List<DreamSpace> {
         val used = kept.mapNotNull { it.stationId }.toMutableSet()
         val spare = pool.filter { it !in used }.iterator()
-        val added = (kept.size until def.spaceCount).map {
+        return kept + (kept.size until count).map {
             DreamSpace(SpaceKind.BOARD.storedAs, if (spare.hasNext()) spare.next() else null)
         }
-        return setup.copy(layoutId = DreamLayouts.CUSTOM, customRows = def.customRows, spaces = kept + added)
     }
 
     /** The stations of the setup's board spaces, in order; null is "Auto". */

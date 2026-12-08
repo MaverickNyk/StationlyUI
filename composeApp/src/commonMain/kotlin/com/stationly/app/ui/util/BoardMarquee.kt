@@ -1,5 +1,7 @@
 package com.stationly.app.ui.util
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
@@ -112,3 +114,18 @@ private object FullSpeed : MotionDurationScale {
  * does not run a dozen animations nobody is looking at.
  */
 val LocalStillFrame = staticCompositionLocalOf { false }
+
+/**
+ * The camera cutout the screensaver keeps clear of. Null = this window's own
+ * (`WindowInsets.displayCutout`). The designer's preview provides zero: the
+ * settings phone's notch is not the screensaver's, and `consumeWindowInsets`
+ * did not reach the layouts that read the inset directly (final PR #111
+ * review, 2026-12-08). Read it through [dreamCutout].
+ */
+val LocalDreamCutout = staticCompositionLocalOf<androidx.compose.foundation.layout.PaddingValues?> { null }
+
+/** The cutout to keep clear of: [LocalDreamCutout], else this window's own. */
+@androidx.compose.runtime.Composable
+fun dreamCutout(): androidx.compose.foundation.layout.PaddingValues =
+    LocalDreamCutout.current
+        ?: androidx.compose.foundation.layout.WindowInsets.displayCutout.asPaddingValues()

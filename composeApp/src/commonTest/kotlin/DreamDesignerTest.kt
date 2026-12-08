@@ -376,5 +376,49 @@ class DreamBurnInTest {
         // "custom" stays reserved for the free grid, and reads as Clock and board here.
         assertEquals(DreamLayouts.CLOCK_AND_BOARD, DreamLayouts.byId("custom").id)
     }
+
+    private fun custom(rows: List<Int>, vararg spaces: DreamSpace) =
+        DreamSetup(layoutId = DreamLayouts.CUSTOM, customRows = rows, spaces = spaces.toList())
+    private val clock = DreamSpace("clock")
+    private fun b(id: String) = DreamSpace("board", id)
+
+    @Test
+    fun `reshaping changes only the row that changed`() {
+        // Removing the clock row on top: the clock goes, every station stays.
+        val noClock = DreamSetupEdits.withCustomRows(
+            custom(listOf(1, 2, 2), clock, b("A"), b("B"), b("C"), b("D")), listOf(2, 2), pool = emptyList(),
+        )
+        assertEquals(listOf(b("A"), b("B"), b("C"), b("D")), noClock.spaces)
+        // The first row down to one: that row loses its own last space (B).
+        val fewer = DreamSetupEdits.withCustomRows(
+            custom(listOf(2, 2), b("A"), b("B"), b("C"), b("D")), listOf(1, 2), pool = emptyList(),
+        )
+        assertEquals(listOf(b("A"), b("C"), b("D")), fewer.spaces)
+        // A middle row removed: its own spaces go.
+        val middle = DreamSetupEdits.withCustomRows(
+            custom(listOf(1, 2, 1), clock, b("A"), b("B"), b("C")), listOf(1, 1), pool = emptyList(),
+        )
+        assertEquals(listOf(clock, b("C")), middle.spaces)
+        // A row added at the end takes the next spare station.
+        val added = DreamSetupEdits.withCustomRows(
+            custom(listOf(2), b("A"), b("B")), listOf(2, 1), pool = listOf("A", "B", "C"),
+        )
+        assertEquals(listOf(b("A"), b("B"), b("C")), added.spaces)
+        // A row grown in the middle: the new space lands in that row.
+        val grown = DreamSetupEdits.withCustomRows(
+            custom(listOf(1, 1), b("A"), b("B")), listOf(2, 1), pool = listOf("A", "B", "C"),
+        )
+        assertEquals(listOf(b("A"), b("C"), b("B")), grown.spaces)
+        // Equal rows: the row the editor names is the one removed.
+        val equal = custom(listOf(2, 2, 2), b("A"), b("B"), b("C"), b("D"), b("E"), b("F"))
+        assertEquals(
+            listOf(b("A"), b("B"), b("C"), b("D")),
+            DreamSetupEdits.withCustomRows(equal, listOf(2, 2), pool = emptyList(), removedRow = 2).spaces,
+        )
+        assertEquals(
+            listOf(b("C"), b("D"), b("E"), b("F")),
+            DreamSetupEdits.withCustomRows(equal, listOf(2, 2), pool = emptyList(), removedRow = 0).spaces,
+        )
+    }
 }
 

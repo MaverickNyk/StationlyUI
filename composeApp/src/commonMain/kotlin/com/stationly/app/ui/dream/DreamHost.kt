@@ -95,6 +95,12 @@ fun DreamHost(onExit: () -> Unit) {
     // `dream.designer` flag, and drawing first would show the old layout for a
     // moment and then swap to the user's real one.
     var configRead by remember { mutableStateOf(false) }
+    // `dream.designer` as it was when the cached config was adopted, for the
+    // whole session: the network config a moment later can flip it, and a
+    // running screensaver must not swap old for new in front of someone
+    // (final PR #111 review; as DreamSettingsScreen's latch). Next start
+    // picks up the new value.
+    var designerLatch by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
         // ── The strings AND the rules ───────────────────────────────────────
         //
@@ -109,6 +115,7 @@ fun DreamHost(onExit: () -> Unit) {
             sduiStrings = it
             SduiConfig.refresh(it)
         }
+        if (designerLatch == null) designerLatch = FeatureFlags.DREAM_DESIGNER in FeatureFlags.on.value
         configRead = true
         runCatching { NetworkModule.sduiApi.getHomeConfig().strings }
             .onSuccess { sduiStrings = it; HomeConfigCache.save(it); SduiConfig.refresh(it) }
@@ -121,7 +128,7 @@ fun DreamHost(onExit: () -> Unit) {
     // layouts. With it on, the saved setup (or, before one is saved, the same
     // setup migrated from the old keys). Docs: SCREENSAVER_DESIGNER_PLAN.md.
     val flags by FeatureFlags.on.collectAsState()
-    val designerOn = FeatureFlags.DREAM_DESIGNER in flags
+    val designerOn = designerLatch ?: (FeatureFlags.DREAM_DESIGNER in flags)
     val saved = remember(designerOn) {
         if (designerOn) DreamSettings.getSetup()
         else DreamSetup.fromLegacy(DreamSettings.getLayout(), DreamSettings.getStationId())
