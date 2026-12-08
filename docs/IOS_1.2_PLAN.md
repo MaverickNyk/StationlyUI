@@ -28,7 +28,7 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 | ID | Item | Kind | Where | Status |
 |---|---|---|---|---|
 | I12-01 | Q5: existing iPhone databases fail to open after the update | **Blocker** | Kotlin iosMain | **Device-verified 2026-11-30** (1.1 → 1.2 in place, iPhone 11) |
-| I12-02 | Apple payment check on the server accepts anyone | **Blocker** (security) | Backend | Built + tested (local, `dev_iap_verify_auth`); **on staging 2026-11-30**, production to do |
+| I12-02 | Apple payment check on the server accepts anyone | **Blocker** (security) | Backend | **In production 2026-12-08** (backend PR #198). Owner's real £4 purchase check still to do |
 | I12-03 | App finishes the Apple purchase before the server records it (+ multi-tap Pay bug) | **Blocker** (money) | Swift + shared Kotlin | **Device-verified 2026-11-30** (sandbox: credit once, offline kept then resent, no double credit) |
 | I12-04 | Boards dropped by a background sync (AV2-11.33) | Free with build | Shared Kotlin | Fixed, verify on iPhone |
 | I12-05 | 2.0 QA fixes and shared improvements | Free with build | Shared Kotlin | Fixed, verify on iPhone |
@@ -43,7 +43,7 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 | I12-13 | Station closures on iOS (widget in Swift, flag for `ios`, live updates without FCM) | Parity (2.0) | Swift widget + shared Kotlin + backend | **Device-verified 2026-11-30** (board + widget at Penton Street, a real closure; live over the socket at Bow Church DLR via the `closure` UI suite, no REST call in between) |
 | I12-14 | Support prices in the buyer's currency (StoreKit `displayPrice`) | Parity (2.0 list) | Swift + shared | **Device-verified 2026-11-30** by the UI test suite (`SupportTests`: every tier shows an App Store price) |
 | I12-10 | Turn on the support ask on open for iOS | Parity | Backend default | Done (default `android,ios`, staging live) |
-| I12-11 | Release: version bump, guard removal, TestFlight, submit | Release | Config + owner | To do |
+| I12-11 | Release: version bump, guard removal, TestFlight, submit | Release | Config + owner | Version **1.2 (build 4)** set 2026-12-08; production guard already gone (replaced by archive checks in `ios-testflight.sh`). TestFlight + submit: owner |
 
 Owner actions are in §5. Items for 1.3 are in §6.
 
