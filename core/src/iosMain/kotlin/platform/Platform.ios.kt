@@ -512,8 +512,12 @@ class IosWidgetManager : WidgetManager {
         // a process no screen started would see the flag off, drop the closure
         // from the widget and put a closed station's trains back on it. Neither
         // fails the write; `ensureLoaded` is a no-op once a config is adopted.
+        // A cancelled write stops here rather than going on to build and write
+        // the boards (PR #115 review); any other failure is left as before.
         runCatching { com.stationly.core.config.SduiConfig.ensureLoaded() }
+            .onFailure { if (it is kotlin.coroutines.cancellation.CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException) throw it }
         runCatching { StationNoticeStore.ensureLoaded() }
+            .onFailure { if (it is kotlin.coroutines.cancellation.CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException) throw it }
         val boards = byStation.map { (id, selections) ->
             buildBoard(id, selections, prefs[id] ?: BoardConfig(), nowMs)
         }
@@ -785,7 +789,7 @@ class IosWidgetManager : WidgetManager {
             lastUpdated = tsMs / 1000,
             // Everything the extension's own refresh needs to rebuild this
             // exact board from one REST call: which naptan, and which
-            // (line, direction) pairs to keep out of the payload.
+            // (station, line, direction) feeds to keep out of the payload.
             feeds = boards.map {
                 WidgetFeed(
                     it.station, it.line, it.direction, LineShortNames.shortName(it.line),

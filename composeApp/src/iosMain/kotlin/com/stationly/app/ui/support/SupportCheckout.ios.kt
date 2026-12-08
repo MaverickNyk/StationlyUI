@@ -128,14 +128,14 @@ object StoreKitBridge {
         ActivityLog.record(ActivityEvents.SUPPORT_PURCHASE, props)
     }
 
+    /** StoreKit's `displayPrice` per product id, once products load (I12-14). */
+    fun setPrices(prices: Map<String, String>) = StorePrices.set(prices)
+
     /**
      * Show a [StoreNotice] under the Pay button, by its name (UNAVAILABLE,
      * FAILED, PENDING, FINISHING_PREVIOUS). The copy is served. An unknown name
      * is ignored rather than crashing the purchase path.
      */
-    /** StoreKit's `displayPrice` per product id, once products load (I12-14). */
-    fun setPrices(prices: Map<String, String>) = StorePrices.set(prices)
-
     fun postNotice(name: String) {
         StoreNotice.entries.firstOrNull { it.name == name }?.let(StoreNotices::post)
     }

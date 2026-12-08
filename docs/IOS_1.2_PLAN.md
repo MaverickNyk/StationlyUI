@@ -47,6 +47,14 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 
 Owner actions are in §5. Items for 1.3 are in §6.
 
+**Deferred to when closures are switched on (PR #115 review, 2026-12-09):**
+the widget does not switch by itself when a closure starts or ends. Past a
+notice's `validUntil` it drops the notice until the app writes again, so a
+"Closes 23:35" board can show trains after 23:35 if the app has not run. A
+hand-over chain was built and taken out again (three reviews, each finding new
+problems: refresh loops, chain truncation, closed trains drawn until a refresh).
+Design it with a real closure to test against.
+
 ### Progress log (newest first)
 
 **2026-12-08, rebased on master and tested on the iPhone (staging).**

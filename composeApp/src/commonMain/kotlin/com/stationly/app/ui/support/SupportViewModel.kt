@@ -330,22 +330,34 @@ class SupportViewModel(
      * @param force skip the debounce, for moments where something is KNOWN to
      *   have changed rather than merely suspected, such as a checkout return.
      */
-    fun syncAccount(force: Boolean = false) = syncAccount(force, attempt = 0)
+    fun syncAccount(force: Boolean = false) = syncAccountNow(force)
 
     /**
-     * Try a failed fetch again, on a backoff: [RETRY_DELAYS_MS], then stop
-     * until the next screen entry. Only for the account it failed for.
+     * Failed fetches in a row for [boundUid], counted across screen entries and
+     * retries alike, so the backoff keeps climbing under a lasting failure (a
+     * 429) instead of restarting at 5 s on every Home or Profile entry (PR #115
+     * review). Reset by a success and by an account change.
      */
-    private fun scheduleRetry(uid: String, attempt: Int) {
-        val delayMs = RETRY_DELAYS_MS.getOrNull(attempt) ?: return
+    private var failures = 0
+
+    /**
+     * Try a failed fetch again, on a backoff: [RETRY_DELAYS_MS] by [failures].
+     * Past the last step a retry's own failure stops the chain, but a failed
+     * screen entry still gets one retry at the longest step (review). Only for
+     * the account it failed for.
+     */
+    private fun scheduleRetry(uid: String, fromRetry: Boolean) {
+        val delayMs = RETRY_DELAYS_MS.getOrNull(failures)
+            ?: if (fromRetry) return else RETRY_DELAYS_MS.last()
+        failures++
         retryJob?.cancel()
         retryJob = viewModelScope.launch {
             delay(delayMs)
-            if (boundUid == uid) syncAccount(force = true, attempt = attempt + 1)
+            if (boundUid == uid) syncAccountNow(force = true, fromRetry = true)
         }
     }
 
-    private fun syncAccount(force: Boolean, attempt: Int) {
+    private fun syncAccountNow(force: Boolean, fromRetry: Boolean = false) {
         viewModelScope.launch {
             // Serialised, and this is not belt-and-braces. Home and Profile each
             // call `onHomeConfig` from their own `LaunchedEffect`, so two of
@@ -363,6 +375,7 @@ class SupportViewModel(
                     // A retry belongs to the account it was scheduled for.
                     retryJob?.cancel()
                     retryJob = null
+                    failures = 0
                     boundUid = uid
                     // ONE emission for the whole rebind. It used to be two, and
                     // every collector recomposed twice per account change for a
@@ -404,11 +417,12 @@ class SupportViewModel(
                     // Not left until the next screen entry a minute or more
                     // away: the badge of a supporter rides on this answer (the
                     // remembered one covers the gap, see isSupporterAt).
-                    scheduleRetry(uid, attempt)
+                    scheduleRetry(uid, fromRetry)
                     return@withLock
                 }
                 retryJob?.cancel()
                 retryJob = null
+                failures = 0
                 val view = profile.supportMoney ?: SupportMoneyView()
                 // Remember it for the next failed request. A "no" is
                 // remembered too (as 0), so a lapsed badge cannot come back.

@@ -56,6 +56,18 @@ public final class StoreKitManager: NSObject, ObservableObject {
     /// Transactions being sent to the server right now, so `.updates`,
     /// `.unfinished` and a live purchase never send the same one twice at once.
     private var inFlight = Set<UInt64>()
+    /// When a transaction the server did not take may be sent again, and how
+    /// many times it has been (PR #115 review): without it, a refusal that is
+    /// not final, or a 5xx, was resent on every Home entry. In memory only, so
+    /// a new launch tries again at once. A purchase the user is making now is
+    /// never held back.
+    private var retryAt: [UInt64: (at: Date, attempt: Int)] = [:]
+    /// Clears [retryAt] on every sign-in, sign-out or account change: a fresh
+    /// sign-in is often what fixes the failure (a stale token), so the pauses
+    /// start over then. Registered on the first resume, when Firebase is
+    /// certainly configured.
+    private var authHandle: AuthStateDidChangeListenerHandle?
+    private static let retrySteps: [TimeInterval] = [60, 5 * 60, 30 * 60, 60 * 60]
 
     /// A walk of `Transaction.unfinished` is running.
     private var resuming = false
@@ -170,6 +182,11 @@ public final class StoreKitManager: NSObject, ObservableObject {
     /// Send every unfinished transaction to the server. Idempotent; a second
     /// call while one walk is running does nothing.
     public func resumeUnfinished() {
+        if authHandle == nil {
+            authHandle = Auth.auth().addStateDidChangeListener { [weak self] _, _ in
+                Task { @MainActor in self?.retryAt.removeAll() }
+            }
+        }
         guard !resuming, Auth.auth().currentUser != nil else { return }
         resuming = true
         Task { @MainActor in
@@ -204,6 +221,10 @@ public final class StoreKitManager: NSObject, ObservableObject {
             return
         }
 
+        if !interactive, let wait = retryAt[transaction.id], Date() < wait.at {
+            iapLog.info("StoreKit: transaction \(transaction.id) kept, next try after \(wait.at)")
+            return
+        }
         guard inFlight.insert(transaction.id).inserted else { return }
         defer { inFlight.remove(transaction.id) }
 
@@ -215,9 +236,13 @@ public final class StoreKitManager: NSObject, ObservableObject {
         ))?.boolValue ?? false
 
         if mayFinish {
+            retryAt[transaction.id] = nil
             await transaction.finish()
             iapLog.info("StoreKit: transaction \(transaction.id) recorded and finished")
         } else {
+            let attempt = (retryAt[transaction.id]?.attempt ?? 0) + 1
+            let step = Self.retrySteps[min(attempt, Self.retrySteps.count) - 1]
+            retryAt[transaction.id] = (Date().addingTimeInterval(step), attempt)
             iapLog.info("StoreKit: transaction \(transaction.id) kept, will be sent again")
         }
     }

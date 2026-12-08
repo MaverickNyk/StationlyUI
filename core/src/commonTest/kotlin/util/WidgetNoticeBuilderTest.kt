@@ -42,7 +42,7 @@ class WidgetNoticeBuilderTest {
         val w = build(boards, notice("closed"))!!
         assertTrue(w.closed)
         assertEquals("Station closed", w.title)
-        assertEquals(listOf("district|eastbound", "circle|westbound"), w.hidden)
+        assertEquals(listOf("940GZZLUEMB|district|eastbound", "940GZZLUEMB|circle|westbound"), w.hidden)
         assertTrue(w.rowsWide.isNotEmpty() && w.rowsWide.size <= WidgetNoticeBuilder.WIDE_ROWS)
         assertTrue(w.rowsNarrow.isNotEmpty() && w.rowsNarrow.size <= WidgetNoticeBuilder.NARROW_ROWS)
         assertEquals((now + 5 * hour) / 1000, w.validUntil, "valid until the closure ends")
@@ -53,7 +53,7 @@ class WidgetNoticeBuilderTest {
         val boards = listOf(board("district", "eastbound"), board("northern", "southbound"))
         val w = build(boards, notice("part_closed", lines = listOf("district")), status = "Northern Minor Delays" to "Signal failure")!!
         assertFalse(w.closed, "the Northern board is still open: its trains show")
-        assertEquals(listOf("district|eastbound"), w.hidden)
+        assertEquals(listOf("940GZZLUEMB|district|eastbound"), w.hidden)
         assertTrue(w.rowsWide.isEmpty(), "no message when departures still show")
         assertTrue(w.stripText.contains("Signal failure"), "the open line's status travels with the notice: ${w.stripText}")
     }
@@ -73,6 +73,22 @@ class WidgetNoticeBuilderTest {
         assertFalse(w.closed)
         assertTrue(w.hidden.isEmpty())
         assertEquals(starts / 1000, w.validUntil, "the extension drops it at `from`, when the app must decide again")
+    }
+
+    @Test
+    fun `a hidden feed names its stop, so another stop of the card with the same line stays open`() {
+        val a = board("25", "outbound", station = "490000001A")
+        val b = board("25", "outbound", station = "490000001B")
+        val n = notice("closed")
+        val w = WidgetNoticeBuilder.build(
+            boards = listOf(a, b),
+            noticed = mapOf(a to n.forBoard(a, now)!!),
+            raw = mapOf(a.station to n),
+            openStatus = null,
+            nowMs = now,
+        )!!
+        assertEquals(listOf("490000001A|25|outbound"), w.hidden)
+        assertFalse(w.closed, "stop B is still open")
     }
 
     @Test

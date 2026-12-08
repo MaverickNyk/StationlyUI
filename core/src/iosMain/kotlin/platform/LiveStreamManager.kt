@@ -546,7 +546,10 @@ object LiveStreamManager {
                         // Swallowed because a failed reconcile must not tear
                         // down a socket that is also carrying departures.
                         runCatching { handler(reason, uid, rev) }
-                            .onFailure { PushTrace.log("stream:user_sync failed ${it.message?.take(120)}") }
+                            .onFailure {
+                                if (it is kotlin.coroutines.cancellation.CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException) throw it // a timeout is still logged
+                                PushTrace.log("stream:user_sync failed ${it.message?.take(120)}")
+                            }
                     }
                 }
             }
@@ -572,7 +575,11 @@ object LiveStreamManager {
                                     WidgetState(stationName = "", lineName = "", predictions = emptyList(), status = null, lastUpdated = 0L)
                                 )
                             }
-                        }.onFailure { PushTrace.log("stream:station_status failed ${it.message?.take(120)}") }
+                        }.onFailure {
+                            // A cancelled scope stops here, as everywhere else (PR #115 review).
+                            if (it is kotlin.coroutines.cancellation.CancellationException && it !is kotlinx.coroutines.TimeoutCancellationException) throw it // a timeout is still logged
+                            PushTrace.log("stream:station_status failed ${it.message?.take(120)}")
+                        }
                     }
                 }
             }

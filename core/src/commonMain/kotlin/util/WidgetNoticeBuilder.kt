@@ -34,7 +34,7 @@ data class WidgetNotice(
     /** The same for medium and large (about 34 characters a cell). */
     val rowsWide: List<String> = emptyList(),
     /**
-     * The feeds the notice hides, as "line|direction". The extension's own
+     * The feeds the notice hides, as "station|line|direction". The extension's own
      * refresh must skip them, or it would fetch a closed board's trains straight
      * back onto the widget.
      */
@@ -64,8 +64,13 @@ object WidgetNoticeBuilder {
     const val NARROW_ROWS = 2
     const val WIDE_ROWS = 2
 
-    /** The feed key in [WidgetNotice.hidden]; Swift builds the same from `BoardFeed`. */
-    fun feedKey(line: String, direction: String) = "$line|$direction"
+    /**
+     * The feed key in [WidgetNotice.hidden]; Swift builds the same from
+     * `BoardFeed.noticeKey`. The stop id is part of it: one card can hold
+     * several stops of a hub that share a line and direction, and closing one
+     * must not hide the others (PR #115 review).
+     */
+    fun feedKey(station: String, line: String, direction: String) = "$station|$line|$direction"
 
     /**
      * The station's notice for the widget, or null when none applies.
@@ -100,7 +105,7 @@ object WidgetNoticeBuilder {
             closed = closed,
             rowsNarrow = if (closed) notice.rows(NARROW_ROWS) { it.length <= NARROW_CHARS } else emptyList(),
             rowsWide = if (closed) notice.rows(WIDE_ROWS) { it.length <= WIDE_CHARS } else emptyList(),
-            hidden = hidden.map { feedKey(it.line, it.direction) },
+            hidden = hidden.map { feedKey(it.station, it.line, it.direction) },
             validUntil = (until ?: nowMs) / 1000,
         )
     }

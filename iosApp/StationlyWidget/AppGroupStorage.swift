@@ -384,8 +384,9 @@ struct BoardGroup: Codable, Identifiable {
 }
 
 extension BoardFeed {
-    /// This feed's key in `WidgetNotice.hidden`: `WidgetNoticeBuilder.feedKey` in Kotlin.
-    var noticeKey: String { "\(line)|\(direction)" }
+    /// This feed's key in `WidgetNotice.hidden`: `WidgetNoticeBuilder.feedKey` in
+    /// Kotlin. Includes the stop: poles of one card can share a line and direction.
+    var noticeKey: String { "\(station)|\(line)|\(direction)" }
 }
 
 // MARK: - WidgetNotice
@@ -405,7 +406,7 @@ struct WidgetNotice: Codable, Equatable {
     /// The lines under the title, for the small widget and for medium/large.
     let rowsNarrow: [String]
     let rowsWide: [String]
-    /// Feeds the notice hides, as "line|direction" (see `BoardFeed.noticeKey`).
+    /// Feeds the notice hides, as "station|line|direction" (see `BoardFeed.noticeKey`).
     let hidden: [String]
     /// Epoch seconds. Past it, ignore the notice until the app writes again.
     let validUntil: Int
