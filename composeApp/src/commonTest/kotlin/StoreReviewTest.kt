@@ -4,7 +4,7 @@ import com.stationly.app.ui.review.ReviewState
 import com.stationly.app.ui.review.ReviewTrigger
 import com.stationly.app.ui.review.boardIsHealthy
 import com.stationly.app.ui.review.reviewTriggerAt
-import com.stationly.app.ui.review.sameUtcDay
+import com.stationly.app.ui.review.sameLondonDay
 import com.stationly.app.ui.support.AskTrigger
 import com.stationly.app.ui.support.SupportMoneyConfig
 import com.stationly.app.ui.support.SupportState
@@ -114,8 +114,22 @@ class StoreReviewTest {
     // ── Helpers ─────────────────────────────────────────────────────────────
 
     @Test fun neverIsNotToday() {
-        assertFalse(sameUtcDay(0L, now))
-        assertTrue(sameUtcDay(now - 3_600_000L, now))
+        assertFalse(sameLondonDay(0L, now))
+        assertTrue(sameLondonDay(now - 3_600_000L, now))
+    }
+
+    @Test fun oneAskADayIsALondonDayInSummerTime() {
+        // 2026-07-15 00:30 BST is 2026-07-14 23:30 UTC; 01:30 BST is 00:30 UTC.
+        val halfPastMidnightBst = 1_784_071_800_000L
+        val halfPastOneBst = halfPastMidnightBst + 3_600_000L
+        // Different UTC days, the same London night: still one ask.
+        assertTrue(sameLondonDay(halfPastMidnightBst, halfPastOneBst))
+        assertNull(
+            reviewTriggerAt(
+                halfPastOneBst, ReviewConfig(), ReviewState(activeDays = 9), 1, true,
+                OtherAsks(supportAskedMs = halfPastMidnightBst),
+            ),
+        )
     }
 
     @Test fun healthyMeansOnlineAndFresh() {

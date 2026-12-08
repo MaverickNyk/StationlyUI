@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.stationly.app.platform.HapticType
 import com.stationly.app.platform.performHaptic
 import com.stationly.app.ui.review.ReviewPrompter
-import com.stationly.app.ui.review.sameUtcDay
+import com.stationly.app.ui.review.sameLondonDay
 import com.stationly.core.activity.ActivityEvents
 import com.stationly.core.activity.ActivityLog
 import com.stationly.core.config.BoardPolicyStore
@@ -193,7 +193,7 @@ internal fun SupportUiState.askTriggerAt(
     if (isSupporterAt(nowMs)) return null
     if (!local.mayAskAgain(nowMs)) return null
     if (bannerVisible || sheetVisible || thanksAmountMinor != null) return null
-    if (sameUtcDay(reviewAskedMs, nowMs)) return null
+    if (sameLondonDay(reviewAskedMs, nowMs)) return null
 
     // A board just added wins: it is the original trigger and its thresholds
     // are the lower ones.

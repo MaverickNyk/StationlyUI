@@ -126,11 +126,20 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
     // `dream.designer` flag, and drawing first would show the old screen for
     // a moment and then swap (as DreamHost waits too).
     var configRead by remember { mutableStateOf(false) }
+    // `dream.designer` as it was when the cached config was adopted, latched
+    // for as long as this screen is open. The network config adopted a moment
+    // later can flip the flag, and the draft below is keyed on it: without the
+    // latch an admin toggle mid-edit would swap screens and drop the unsaved
+    // draft (PR #111 review). Set in the same step that sets [configRead], so
+    // no frame ever reads the flag unlatched (second review, 2026-12-08). The
+    // next visit picks up the new value.
+    var designerLatch by rememberSaveable { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
         // Adopted, not only read: the served map carries the feature flags
         // (`dream.designer`), and on Android this screen is opened from system
         // Settings, often in a fresh process where nothing else has adopted it.
         HomeConfigCache.load().takeIf { it.isNotEmpty() }?.let { strings = it; SduiConfig.refresh(it) }
+        if (designerLatch == null) designerLatch = FeatureFlags.DREAM_DESIGNER in FeatureFlags.on.value
         configRead = true
         runCatching { NetworkModule.sduiApi.getHomeConfig().strings }
             .onSuccess { strings = it; HomeConfigCache.save(it); SduiConfig.refresh(it) }
@@ -155,17 +164,7 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
     // preview fixed at the top, tabs under it, choices as cards that swipe.
     // With it off, this screen is exactly what it was.
     val flags by FeatureFlags.on.collectAsState()
-    // Latched once the cached config is adopted, for as long as this screen
-    // is open. The network config adopted a moment later can flip the flag,
-    // and the draft below is keyed on it: without the latch, an admin toggle
-    // mid-edit would swap screens and throw the unsaved draft away (PR #111
-    // review, 2026-12-08). The next visit picks up the new value.
-    var designerLatch by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(configRead) {
-        if (configRead && designerLatch == null) {
-            designerLatch = FeatureFlags.DREAM_DESIGNER in FeatureFlags.on.value
-        }
-    }
+    // Latched above; the live flag only until the latch is set.
     val designerOn = designerLatch ?: (FeatureFlags.DREAM_DESIGNER in flags)
     // The designer works on a draft: nothing is saved until the last step's
     // Done (owner, 2026-12-05: "only save once the user completes all the

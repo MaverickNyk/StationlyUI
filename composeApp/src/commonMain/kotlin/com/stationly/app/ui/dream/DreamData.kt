@@ -198,7 +198,15 @@ private fun loadDreamSnapshot(preferredStationId: String?, selections: List<User
     val rowCap = UserSettings.configOf(selection.groupingId).rowCap
     // "X ago" should reflect when the data was last synced from the backend
     // (FCM landed / REST returned), NOT when this snapshot was loaded from SQL.
-    val lastUpdatedMs = Platform.sqlStorage.getLastUpdatedTimestamp(selection.station, selection.line, selection.direction)
+    // The NEWEST across every board this snapshot covers. With the designer a
+    // board is the whole hub (both poles of a bus stop, every line); reading
+    // only the first selection's showed a stale "X ago", and could raise
+    // signal-lost over a station that was half live (PR #111 review,
+    // 2026-12-08). The home board does the same for a grouped card.
+    val lastUpdatedMs = boards
+        .mapNotNull { Platform.sqlStorage.getLastUpdatedTimestamp(it.station, it.line, it.direction) }
+        .maxOrNull()
+        ?: Platform.sqlStorage.getLastUpdatedTimestamp(selection.station, selection.line, selection.direction)
         ?: Clock.System.now().toEpochMilliseconds()
     return DreamSnapshot(
         selection, predictions, lineStatus, feeds, rowCap, lastUpdatedMs,

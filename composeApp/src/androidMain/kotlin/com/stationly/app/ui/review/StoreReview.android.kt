@@ -54,11 +54,13 @@ actual object StoreReview {
     private suspend fun awaitReviewInfo(manager: ReviewManager): ReviewInfo? =
         suspendCancellableCoroutine { cont ->
             runCatching {
+                // Complete, not success + failure: a CANCELLED task fires
+                // neither of those, and the caller would wait forever.
                 manager.requestReviewFlow()
-                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
-                    .addOnFailureListener {
-                        Log.d(TAG, "review flow unavailable: ${it.message}")
-                        if (cont.isActive) cont.resume(null)
+                    .addOnCompleteListener { task ->
+                        val info = if (task.isSuccessful) task.result else null
+                        if (info == null) Log.d(TAG, "review flow unavailable: ${task.exception?.message ?: "cancelled"}")
+                        if (cont.isActive) cont.resume(info)
                     }
             }.onFailure { if (cont.isActive) cont.resume(null) }
         }

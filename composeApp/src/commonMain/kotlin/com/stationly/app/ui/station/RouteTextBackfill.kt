@@ -56,17 +56,24 @@ object RouteTextBackfill {
     }
 
     /**
-     * The served cutoff, but never more than [STAMP_SKEW_MS] ahead of [now].
+     * The served cutoff, or 0 (no cutoff) while it is more than [STAMP_SKEW_MS]
+     * ahead of [now]. Used by [isOutdated], [cacheIsCurrent] AND [stamp], so
+     * all three agree.
      *
-     * The same cap [stamp] applies, and it has to be applied on BOTH sides.
-     * Stamps are capped at now + 1 day; a cutoff served further ahead than
-     * that (a typo, a rename set early, or a phone clock more than a day
-     * behind) would otherwise sit above every stamp ever written, so every
-     * non-bus board would be renamed on every launch and no direction cache
-     * would ever count as current (PR #111 review, 2026-12-08).
+     * Ignored rather than capped. A cap of `now + 1 day` moves with the clock
+     * while a written stamp does not, so a minute later every stamp was below
+     * the cap again and every non-bus board was renamed on every launch
+     * (second PR #111 review, 2026-12-08, catching the first fix). Ignoring it
+     * keeps everything stable until the clock comes within a day of the
+     * cutoff; from then the cutoff applies normally, boards stamped before it
+     * are renamed ONCE and stamped at least the cutoff, and stay current.
+     * A phone clock more than a day behind the server sees the rename late,
+     * not on every launch.
      */
-    private fun effectiveCutoff(now: Long): Long =
-        BoardPolicyStore.current.routeTextValidAfterMs.coerceAtMost(now + STAMP_SKEW_MS)
+    private fun effectiveCutoff(now: Long): Long {
+        val served = BoardPolicyStore.current.routeTextValidAfterMs
+        return if (served > now + STAMP_SKEW_MS) 0L else served
+    }
 
     private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
@@ -103,11 +110,10 @@ object RouteTextBackfill {
      * at least that.
      */
     fun stamp(now: Long): Long =
-        // A cutoff served in the future (a typo, or a rename set ahead) is not
-        // a reason to stamp lists and boards days ahead, where caches would
-        // look fresh too long and max ages never run: a phone's clock is
-        // trusted to within a day (code review, 2026-12-07).
-        maxOf(now, BoardPolicyStore.current.routeTextValidAfterMs.coerceAtMost(now + STAMP_SKEW_MS))
+        // A cutoff served more than a day ahead (a typo, or a rename set
+        // early) is ignored, as everywhere else (see [effectiveCutoff]); one
+        // within a day is the slow-clock case and is stamped as the cutoff.
+        maxOf(now, effectiveCutoff(now))
 
     /** How far behind the server a phone's clock is allowed to be when stamping. */
     private const val STAMP_SKEW_MS = 24L * 60 * 60 * 1000

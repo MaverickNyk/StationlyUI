@@ -3,12 +3,14 @@ package com.stationly.app.ui.review
 import com.stationly.core.activity.ActivityEvents
 import com.stationly.core.activity.ActivityLog
 import com.stationly.core.platform.Platform
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.json.Json
 
 /**
@@ -26,7 +28,7 @@ import kotlinx.serialization.json.Json
  *
  * ## One ask per day, support or rating
  * The owner's rule: the support ask and the rating ask must never collide. So
- * neither may be raised on a day the other was, and the rating never appears
+ * neither may be raised on a day (a London calendar day) the other was, and the rating never appears
  * while any support surface or What's new is on screen. Both sides check:
  * - here, against the support banner's `lastAskedMs` and visible surfaces
  *   ([OtherAsks]);
@@ -144,16 +146,17 @@ object ReviewPrompter {
             saveLocked(current.copy(lastRequestedMs = nowMs, requestCount = current.requestCount + 1))
             trigger
         }
-        val made = try {
-            StoreReview.request()
-        } catch (e: CancellationException) {
-            // The home screen's effect was cancelled while the store was being
-            // asked (the board went stale, home config reloaded). Nothing can
-            // be assumed shown, so the claim is given back, uncancellably, and
-            // the cancellation carries on (PR #111 review, 2026-12-08).
-            withContext(NonCancellable) { giveBack(before) }
-            throw e
-        }
+        // Uncancellable from here. Once the store is asked its card may be on
+        // screen, and the home screen's effect can be cancelled under it (the
+        // board goes stale, config reloads). Giving the claim back then would
+        // ask again next launch after a card the user saw; so the request runs
+        // to its end and its own answer decides (second PR #111 review,
+        // 2026-12-08). A backgrounded app answers "no" inside request().
+        return withContext(NonCancellable) { finish(before, trigger) }
+    }
+
+    private suspend fun finish(before: ReviewState, trigger: String): Boolean {
+        val made = StoreReview.request()
         if (!made) {
             // Nothing could have been shown: the app went to the background
             // during the settle delay, or there is no store. Give the claim
@@ -278,7 +281,7 @@ internal fun reviewTriggerAt(
     // Never collide with the support ask: not while anything is on screen, and
     // not on a day it was raised.
     if (other.supportShowing || other.whatsNewShowing) return null
-    if (sameUtcDay(other.supportAskedMs, nowMs)) return null
+    if (sameLondonDay(other.supportAskedMs, nowMs)) return null
 
     // Spacing. A clock that went backwards counts as long enough ago.
     val last = state.lastRequestedMs
@@ -288,13 +291,24 @@ internal fun reviewTriggerAt(
 
     // Paid in support, on an EARLIER day: their mind is made up about the app.
     val paid = state.supportedAtMs
-    if (paid > 0L && paid <= nowMs && !sameUtcDay(paid, nowMs)) return ReviewTrigger.AFTER_SUPPORT
+    if (paid > 0L && paid <= nowMs && !sameLondonDay(paid, nowMs)) return ReviewTrigger.AFTER_SUPPORT
     return null
 }
 
-/** Same whole UTC day. 0 is "never" and is never the same day as anything. */
-internal fun sameUtcDay(aMs: Long, bMs: Long): Boolean =
-    aMs > 0L && bMs > 0L && aMs / 86_400_000L == bMs / 86_400_000L
+/**
+ * Same calendar day in London. 0 is "never" and is never the same day as anything.
+ *
+ * London, not UTC: the one-ask-a-day rule is about the person's evening, and
+ * in British Summer Time a UTC day turns at 01:00, so a support ask at 00:30
+ * and a rating ask at 01:30 were "different days" on the same night (PR #111
+ * review, 2026-12-08). Falls back to UTC if the zone cannot be loaded.
+ */
+internal fun sameLondonDay(aMs: Long, bMs: Long): Boolean =
+    aMs > 0L && bMs > 0L && londonDate(aMs) == londonDate(bMs)
+
+private val londonZone: TimeZone by lazy { runCatching { TimeZone.of("Europe/London") }.getOrElse { TimeZone.UTC } }
+
+private fun londonDate(ms: Long) = Instant.fromEpochMilliseconds(ms).toLocalDateTime(londonZone).date
 
 /**
  * Is the board showing fresh live times right now?

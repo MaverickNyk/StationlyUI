@@ -266,6 +266,20 @@ object DreamSettings {
     fun setPreviewTurn(sizeKey: String, turn: String) = write(key("$KEY_PREVIEW_TURN:$sizeKey"), turn)
 
     /**
+     * Forget the preview's way round, for both sizes. Logout and account
+     * deletion: it is the signed-in person's preference like everything else
+     * here. Signed in it is set empty, not removed, so [read] does not fall
+     * back to a device-wide value (as [clearSetup]).
+     */
+    fun clearPreviewTurns() {
+        for (size in PREVIEW_TURN_SIZES) {
+            write(key("$KEY_PREVIEW_TURN:$size"), if (accountScope != null) "" else null)
+        }
+    }
+
+    private val PREVIEW_TURN_SIZES = listOf("phone", "large")
+
+    /**
      * The screensaver's setup: layout, what each space shows, distance.
      * Plan: docs/SCREENSAVER_DESIGNER_PLAN.md §12.
      *

@@ -553,3 +553,18 @@ A full review of the PR (62 files) found nothing that breaks prod for current us
 Also: `versionName` is now `"2.0.1"`, and the `versionCode` floor is 10 (build 9 was the last 2.0 upload in the release record; the upload still passes its own with `--version-code`).
 
 Tested: composeApp and core unit tests, 853 in all, 0 failures (`RouteTextCutoffTest` 11, `BoardLinePlanTest` 16, `StoreReviewTest` 16). iOS shared code compiles; staging debug app builds.
+
+### Second review of PR #111 (after `881c1d0`)
+
+| # | Finding | Fix |
+|---|---|---|
+| S1 | P1's fix was wrong: it capped the cutoff at `now + 1 day`, which moves with the clock, while written stamps do not, so a minute later every board was outdated again. | A cutoff more than a day ahead is now ignored everywhere (`effectiveCutoff` returns 0), and `stamp` uses the same rule. Once the clock is within a day, boards are renamed once and stay current. Test checks later clocks too. |
+| S2 | P2's fix gave the rating claim back on cancellation even after Play's card could be on screen, so the app could ask again next launch. | The request now runs to its end under `NonCancellable`; only the store's own "could not ask" gives the claim back. |
+| S3 | A cancelled Play `requestReviewFlow` task resumed nothing, so the ask could hang. | One complete listener, `isSuccessful` checked. |
+| S4 | P4's latch was set a frame late, so a fast network config could still flip the designer flag first. | Latched in the same step that marks the cached config read. |
+| S5 | Screensaver hub board: "X ago" and signal-lost used only the first pole's update time. | Newest update time across every board in the hub. |
+| S6 | Pre-existing: unfiltered boards were saved with `routeResolvedAt = 0`, so under a cutoff every one was renamed again, and every edit wiped the backfill's stamp. | The stamp follows where the words came from (the direction list), filtered or not. |
+| S7 | Designer preview-turn keys survived logout and account deletion. | `DreamSettings.clearPreviewTurns()`, called from `clearDreamSettings`. |
+| S8 | "One ask a day" used UTC days, so in BST a support ask at 00:30 and a rating ask at 01:30 could land on the same night. | `sameLondonDay` (Europe/London). The day-of-use counter stays UTC; it only feeds thresholds. |
+
+Tested: 854 composeApp and core unit tests, 0 failures; iOS compiles; staging debug builds.

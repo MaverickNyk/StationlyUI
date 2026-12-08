@@ -224,6 +224,7 @@ object UserStateSync {
             DreamSettings.setClockStyle(ClockStyle.DIGITAL)
             DreamSettings.setStationId(null)
             DreamSettings.setSetup(null)
+            DreamSettings.clearPreviewTurns()
         }
     }
 

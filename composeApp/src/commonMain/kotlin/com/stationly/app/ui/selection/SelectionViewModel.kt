@@ -1130,8 +1130,12 @@ class SelectionViewModel(
             // so words from a list cached before a newer rename cutoff stay
             // outdated under it and are renamed. Words kept from the board's
             // last save keep that save's time (code review, 2026-12-07).
+            //
+            // The words' source decides, not the filter: an unfiltered board's
+            // words come from the same list, and stamping it 0 made every one
+            // outdated under a served cutoff, and every edit wiped a stamp the
+            // backfill had written (PR #111 review, 2026-12-08).
             routeResolvedAt = when {
-                resolution.isEmpty -> 0L
                 dirOption != null -> directionsAt[line]
                     ?: RouteTextBackfill.stamp(kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
                 else -> existing?.routeResolvedAt ?: 0L

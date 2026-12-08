@@ -112,11 +112,10 @@ class RouteTextCutoffTest {
     }
 
     @Test
-    fun `a cutoff served far ahead stamps no more than a day ahead`() {
+    fun `a cutoff served far ahead is ignored when stamping`() {
         val now = cutoff - 7 * day
         // The cutoff is a week in the future (a typo, or set ahead).
-        val stamped = RouteTextBackfill.stamp(now)
-        assertEquals(now + day, stamped)
+        assertEquals(now, RouteTextBackfill.stamp(now))
         // A phone a few minutes behind still stamps the cutoff itself.
         assertEquals(cutoff, RouteTextBackfill.stamp(cutoff - 600_000L))
     }
@@ -129,7 +128,17 @@ class RouteTextCutoffTest {
         assertFalse(RouteTextBackfill.isOutdated(board("tube", stamped), now))
         assertTrue(RouteTextBackfill.cacheIsCurrent(stamped, "tube", now))
         assertFalse(RouteTextBackfill.isDue(board("tube", stamped, "Westbound"), now))
-        // Something resolved before that is still outdated.
-        assertTrue(RouteTextBackfill.isOutdated(board("tube", now - day), now))
+        // Still true later, with the clock moved on (the first fix failed here).
+        for (later in listOf(now + 60_000L, now + day, now + 5 * day)) {
+            assertFalse(RouteTextBackfill.isOutdated(board("tube", stamped), later))
+            assertTrue(RouteTextBackfill.cacheIsCurrent(stamped, "tube", later))
+        }
+        // Once the clock is within a day, the cutoff applies: renamed once...
+        val near = cutoff - 12 * 3_600_000L
+        assertTrue(RouteTextBackfill.isOutdated(board("tube", stamped), near))
+        // ...and what is resolved then is stamped the cutoff and stays current.
+        val restamped = RouteTextBackfill.stamp(near)
+        assertEquals(cutoff, restamped)
+        assertFalse(RouteTextBackfill.isOutdated(board("tube", restamped), cutoff + 30 * day))
     }
 }
