@@ -13,8 +13,8 @@
 # list, and xctrace has reported a connected phone as offline. The UDID (not
 # devicectl's own identifier) is what `xcodebuild -destination id=` wants.
 stationly_find_iphone() {
-    local json
-    json="$(mktemp -t stationly-devices).json"
+    local base json
+    base="$(mktemp -t stationly-devices)"; json="$base.json"
     xcrun devicectl list devices --json-output "$json" >/dev/null 2>&1 || true
     python3 -I - "$json" <<'PY'
 import json, sys
@@ -32,7 +32,7 @@ for d in devices:
     print(hw.get("udid", ""))
     break
 PY
-    rm -f "$json"
+    rm -f "$json" "$base"
 }
 
 # Regenerate the Xcode project, resolve Swift packages, and apply the two
@@ -55,8 +55,8 @@ stationly_prepare_project() {
 # determined", which reads like a crash and is not one.
 #   $1 = UDID
 stationly_phone_unlocked() {
-    local json
-    json="$(mktemp -t stationly-lock).json"
+    local base json
+    base="$(mktemp -t stationly-lock)"; json="$base.json"
     xcrun devicectl device info lockState --device "$1" --json-output "$json" >/dev/null 2>&1 || true
     python3 -I - "$json" <<'PY2'
 import json, sys
@@ -67,6 +67,6 @@ except Exception:
 sys.exit(1 if r.get("passcodeRequired") else 0)
 PY2
     local rc=$?
-    rm -f "$json"
+    rm -f "$json" "$base"
     return $rc
 }

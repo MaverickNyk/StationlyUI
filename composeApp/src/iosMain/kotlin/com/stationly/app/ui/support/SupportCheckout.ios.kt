@@ -93,9 +93,10 @@ object StoreKitBridge {
      * this the overlay and confetti played twice for one payment (review,
      * 2026-12-08). Remembered durably, so a relaunch in between still counts.
      *
-     * The amount is shown only when the buyer paid in pounds: the sheet shows
-     * the App Store's own price (I12-14), and our served figure is in GBP, so
-     * a buyer charged "4,99 €" must not be thanked for "£4".
+     * The amount is shown only when it is what the buyer saw: the sheet shows
+     * the App Store's own price (I12-14) and our served figure is in GBP, so a
+     * buyer charged "4,99 €", or "£3.99" at Apple's nearest price point, must
+     * not be thanked for "£4". Otherwise the thank-you has no figure.
      */
     suspend fun thankOnce(transactionId: String, productId: String, amountMinor: Int, tierId: String?) {
         val first = thankLock.withLock {
@@ -108,9 +109,9 @@ object StoreKitBridge {
         }
         if (!first) return
         val storeLabel = StorePrices.prices.value[productId]
-        val paidInPounds = storeLabel == null || storeLabel.trim().startsWith("£")
+        val sameAsSeen = storeLabel == null || poundsMinor(storeLabel) == amountMinor
         SupportReturn.deliver(
-            amount = if (paidInPounds && amountMinor > 0) amountMinor.toString() else null,
+            amount = if (sameAsSeen && amountMinor > 0) amountMinor.toString() else null,
             tier = tierId,
             sessionId = "apple_$transactionId",
         )
@@ -155,4 +156,21 @@ actual fun nativeProductId(tier: SupportTier): String = tier.appleProductId
  */
 actual fun resumeNativePurchases() {
     StoreKitBridge.resumeHandler?.invoke()
+}
+
+/**
+ * A pounds price label in pence ("£4.00", "£3.99", "4,00 £" -> 400, 399, 400),
+ * or null for any other currency or a label that does not parse. A comma
+ * followed by exactly two final digits is a decimal comma; any other comma
+ * groups thousands.
+ */
+internal fun poundsMinor(label: String): Int? {
+    val t = label.filterNot { it.isWhitespace() || it == '\u00A0' || it == '\u202F' }
+    if (t.count { it == '£' } != 1 || !(t.startsWith("£") || t.endsWith("£"))) return null
+    var digits = t.replace("£", "")
+    digits = if (Regex(",\\d{2}$").containsMatchIn(digits)) {
+        digits.replace(".", "").replace(",", ".")
+    } else digits.replace(",", "")
+    val number = digits.toDoubleOrNull() ?: return null
+    return kotlin.math.round(number * 100).toInt()
 }

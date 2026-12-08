@@ -38,7 +38,7 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 | I12-09 | "Rate Stationly" prompt at a good moment | New | Shared + backend | Now the shared `ReviewPrompter` (Android 2.0.1); on for iOS in backend defaults. **Device-verified 2026-12-08** (`prompts` suite) |
 | I12-15 | Screensaver designer on iPhone | Parity (2.0.1) | Shared + backend flag | `dream.designer` targets `ios`, on for iOS on staging. **Owner checked on the iPhone 2026-12-08**; one panel heading may be cut off (to check) |
 | I12-16 | Blank screen after a fast Back (both platforms) | Bug | Shared Kotlin | **Fixed and device-verified 2026-12-08** (`navigation` suite) |
-| I12-17 | Text missing when the app opens (iOS only, sometimes) | Bug | iOS | **Open**: not reproduced; investigating (below) |
+| I12-17 | Text missing when the app opens after a night in the background (iOS only) | Bug | Swift + iosMain | Upstream CMP-5978 (open, no fix). **Workaround built 2026-12-08**: rebuild the Compose host with fresh Skia caches (below). Rebuild path device-checked; the bug itself never reproduced on demand |
 | I12-12 | Verified email accounts saved as "Unverified" (all platforms) | Bug | Backend + shared Kotlin | Built (local); backfill script ready for the owner |
 | I12-13 | Station closures on iOS (widget in Swift, flag for `ios`, live updates without FCM) | Parity (2.0) | Swift widget + shared Kotlin + backend | **Device-verified 2026-11-30** (board + widget at Penton Street, a real closure; live over the socket at Bow Church DLR via the `closure` UI suite, no REST call in between) |
 | I12-14 | Support prices in the buyer's currency (StoreKit `displayPrice`) | Parity (2.0 list) | Swift + shared | **Device-verified 2026-11-30** by the UI test suite (`SupportTests`: every tier shows an App Store price) |
@@ -69,13 +69,27 @@ Backend `dev_ios_1_2` deployed to staging with its normal script.
   "no entry" for "Nothing departing right now", amber for disruption or
   paused updates, red warning for a closure (with TfL's advice). Home reserves
   a row for it, so nothing below jumps. Shared, so Android too.
-- **I12-17 text missing on open (owner, iOS only, sometimes):** every glyph
-  missing, shapes and icons drawn. Leading theory, NOT confirmed: the Compose
-  host is built during a background launch (prewarm, silent push, background
-  refresh), when GPU work is refused, and the broken glyph cache is reused
-  when the app comes to the front. A `devicectl --no-activate` launch was
-  activated within 0.5 s, so it did not test that. Owner: investigate more
-  before changing anything.
+- **I12-17 text missing on open (owner, iOS only):** after a night in the
+  background every glyph is missing while icons and shapes draw, until a
+  force quit. It is Compose Multiplatform's open CMP-5978 (iOS, 1.7 to at
+  least 1.13, cause unknown upstream; JetBrains suspect Skia internals or
+  the Metal shader cache). NOT CMP-9488 (fixed in 1.10.1): that bug drew
+  while in the background, and 1.8.0's MetalRedrawer pauses its display
+  link whenever the app is not active. Upgrading Compose would not fix it.
+  Not reproducible on demand: plain backgrounding x3, 25 s held awake in
+  the background x3 (no "Insufficient Permission" GPU error in the device
+  log), and a Metal shader cache overwritten with random bytes (iOS
+  recompiled it) all came back with text.
+  **Workaround** (`RenderRecovery` in ContentView.swift, and
+  `resetGraphicsCaches()` in MainViewController.kt): on return to the front,
+  purge Skia's caches and rebuild the Compose host (the force quit's effect)
+  when the host was built in the background (never seen, free), or when
+  signed in and away 30 minutes or more (lands on home). Never for a
+  signed-out user: a sign-up waiting on an email link keeps its screen.
+  Each step is logged to the App Group key `render_trace` (60 entries) for
+  the next sighting. Device-checked with the DEBUG-only
+  `-StationlyRebuildAfter 10`: 4 s away no rebuild, 15 s away rebuilt to a
+  live home with text.
 - **Code review (2026-12-08), fixed:** an App Store purchase could play the
   thank-you twice (once at purchase, again when a failed first verify was
   resent): `StoreKitBridge.thankOnce` now remembers thanked transaction ids
@@ -85,6 +99,30 @@ Backend `dev_ios_1_2` deployed to staging with its normal script.
   matches a station closed on every line. The widget build reads each
   board's predictions once and the notices from one snapshot. Built for the
   iPhone; not device-tested (owner: no more tests for now).
+- **Second code review (2026-12-08), fixed:** the I12-17 rebuild could loop
+  (a host rebuilt while the state still read background counted as a
+  background build); a re-saved board kept the newer row and could drop its
+  hub id (`parentStationId`), splitting a bus stop's poles (test in
+  `ColdProcessSaveTest`); the collapsed card now shows the most serious
+  line's state, not the first; the App Store thank-you shows an amount only
+  when it equals the store price (£3.99 is not thanked as £4); quiet test
+  mode skips What's new before it is logged; two temp files per UI test run.
+  **Third review (of those fixes), fixed:** a host counts as background-built
+  only after 60 s (a cold launch never rebuilds; device logs show state 1 at
+  cold launch anyway); a rebuild decided but not yet built is cleared on the
+  way back out; the collapsed card ranks offline/connecting above "nothing
+  departing" (never claims nothing departs while data is missing); board
+  identity back to exact match (case-insensitive created a new mismatch);
+  the hub test reads the raw table (fails without the fix, checked);
+  `poundsMinor` reads "4,00 £". Kept: `saveSelection` cannot clear a hub
+  (same rule as the read side).
+  **Left for later (owner to decide):** a widget closure notice sent ahead
+  of time expires at its `from` instead of carrying the after-`from`
+  decision (`WidgetNoticeBuilder`); `IosV1Restamp` writes the What's new
+  marker inside the migration transaction, before commit. **Release
+  dependency:** the supporter-badge fallback needs `activeUntilMs` from
+  backend `dev_ios_1_2` (not on `main` yet), so the 1.2 backend must be in
+  prod before iOS 1.2.
 - New in the test framework: `NavigationTests`, the spare-station path
   (`homeWithRoom`), and `scripts/uitest/post_test_closure.sh` for `closure`.
 

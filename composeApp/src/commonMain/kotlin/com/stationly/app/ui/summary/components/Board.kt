@@ -733,8 +733,15 @@ fun StationBoard(
         val collapsedMessage = remember(collapsedLegs, rendered, homeConfig) {
             val open = rendered.filter { it.notice?.hides != true }
             if (collapsedLegs.isNotEmpty() || open.isEmpty()) null
-            else (open.firstNotNullOfOrNull { it.fallbackState } ?: BoardFallbackState(BoardFallbackKind.NO_UPCOMING))
-                .let { state -> CollapsedNote(state.kind, resolveBoardFallbackCopy(state, homeConfig)) }
+            else {
+                // The most serious one across the station's lines, so a calm
+                // "service ended" on one never hides a disruption on another
+                // (review, 2026-12-08). Ties keep board order.
+                val states = open.mapNotNull { it.fallbackState }
+                    .ifEmpty { listOf(BoardFallbackState(BoardFallbackKind.NO_UPCOMING)) }
+                states.map { state -> CollapsedNote(state.kind, resolveBoardFallbackCopy(state, homeConfig)) }
+                    .maxBy { it.priority }
+            }
         }
 
         StationHeader(
@@ -1331,6 +1338,21 @@ internal data class CollapsedNote(val kind: BoardFallbackKind, val copy: BoardFa
         BoardFallbackKind.SIGNAL_LOST -> CollapsedAlertLevel.WARN
         BoardFallbackKind.NO_UPCOMING -> CollapsedAlertLevel.NONE
         else -> CollapsedAlertLevel.CALM
+    }
+    /**
+     * Which line's state the collapsed card shows when they differ: a closure,
+     * then disruption, then anything that means we do not KNOW (paused,
+     * offline, connecting), then "nothing departing", then the calm hours.
+     * Never claim "nothing departing" while another line's data is missing
+     * (review, 2026-12-08).
+     */
+    val priority: Int get() = when (kind) {
+        BoardFallbackKind.DISRUPTED -> if (level == CollapsedAlertLevel.CLOSED) 7 else 6
+        BoardFallbackKind.SIGNAL_LOST -> 5
+        BoardFallbackKind.OFFLINE -> 4
+        BoardFallbackKind.CONNECTING -> 3
+        BoardFallbackKind.NO_UPCOMING -> 2
+        BoardFallbackKind.LATE_NIGHT, BoardFallbackKind.EARLY_MORNING -> 1
     }
     val icon: ImageVector get() = when (kind) {
         BoardFallbackKind.DISRUPTED -> if (level == CollapsedAlertLevel.CLOSED) Icons.Rounded.Warning else Icons.Rounded.WarningAmber

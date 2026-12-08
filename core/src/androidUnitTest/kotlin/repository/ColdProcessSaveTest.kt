@@ -51,6 +51,28 @@ class ColdProcessSaveTest {
     }
 
     @Test
+    fun `saving a board again keeps one row and never loses its hub`() = runBlocking {
+        // Review, 2026-12-08: a restore payload with a blank parentStationId
+        // must not erase the hub the device row carries.
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        StationlyDatabase.Schema.create(driver)
+        val db = StationlyDatabase(driver)
+        val disk = SqlStorage(db).apply { saveSelection(row("V1").copy(parentStationId = "HUB")) }
+        coldProcess()
+        val repo = repository(disk)
+        repo.saveSelection(row("V1"), null)
+        // The RAW table, not `getAllSelections`, which folds duplicates and
+        // prefers the hub on read, so would pass without the fix.
+        val raw = db.stationlyDatabaseQueries.selectAllSelections().executeAsList().filter { it.station == "V1" }
+        assertEquals(1, raw.size)
+        assertEquals("HUB", raw.single().parentStationId)
+        assertEquals("HUB", repo.selections.value.single { it.station == "V1" }.parentStationId)
+        // A newer, non-blank hub still wins.
+        repo.saveSelection(row("V1").copy(parentStationId = "HUB2"), null)
+        assertEquals("HUB2", disk.getAllSelections().single { it.station == "V1" }.parentStationId)
+    }
+
+    @Test
     fun `the first board of an empty account is saved`() = runBlocking {
         val disk = storage()
         coldProcess()
