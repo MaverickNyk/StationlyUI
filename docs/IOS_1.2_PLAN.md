@@ -32,7 +32,7 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 | I12-03 | App finishes the Apple purchase before the server records it (+ multi-tap Pay bug) | **Blocker** (money) | Swift + shared Kotlin | **Device-verified 2026-11-30** (sandbox: credit once, offline kept then resent, no double credit) |
 | I12-04 | Boards dropped by a background sync (AV2-11.33) | Free with build | Shared Kotlin | Fixed, verify on iPhone |
 | I12-05 | 2.0 QA fixes and shared improvements | Free with build | Shared Kotlin | Fixed, verify on iPhone |
-| I12-06 | Support funnel logging and What's new screen | Parity | Shared Kotlin + iOS marker + iPhone copy | **Device-verified 2026-11-30** (copy is a draft for the owner) |
+| I12-06 | Support funnel logging and What's new screen | Parity | Shared Kotlin + iOS marker + iPhone copy | **Device-verified 2026-11-30**. Screen **off for 1.2** (owner, 2026-12-08: too small an update): backend `WHATS_NEW_IOS_ENABLED=false`, shown only when `true`. The marker stays pending, so switching it on later shows it to 1.2 users once. Funnel logging unaffected |
 | I12-07 | Board order never syncs from an iPhone (AV2-11.51a) | Gap | Kotlin iosMain | Built (local), device test to do |
 | I12-08 | Widget pager remembers a position, not a platform | Gap | Swift (widget) | Built (local), device test to do |
 | I12-09 | "Rate Stationly" prompt at a good moment | New | Shared + backend | Now the shared `ReviewPrompter` (Android 2.0.1); on for iOS in backend defaults. **Device-verified 2026-12-08** (`prompts` suite) |
@@ -205,9 +205,11 @@ fetch waits a minute for its retry.
   an email/password account is checked with `auth.getUser` (tested). App:
   `LoginViewModel` forces a fresh token after a reload shows verified, before
   the sync (shared, both platforms). Backfill:
-  `stationly-backend/src/scripts/backfill_email_verified.cjs --key=<sa>
-  --dry-run` first (marks welcomeSent so nobody gets a late welcome; or
-  `--send-welcome`). **Owner runs it on prod** after the backend deploy.
+  `stationly-backend/src/scripts/backfill_email_verified.cjs --key=<sa>`
+  predicts, `--write` applies (marks welcomeSent so nobody gets a late
+  welcome; or `--send-welcome`). **Owner runs it on prod BEFORE the backend
+  deploy** (PR #198 review: after it, an affected user's next sync gets a
+  welcome email weeks late).
 - **I12-14** `StorePrices` (shared): the sheet, tier chips and banner show the
   store's own price label when known; iOS fills it from StoreKit
   `displayPrice` at preload. Android unchanged (empty map, served figure).
