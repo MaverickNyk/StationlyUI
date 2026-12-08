@@ -5,13 +5,13 @@ import XCTest
 /// NOT part of `regression`: whether a prompt is due depends on the phone's
 /// history and on staging's settings. Run it as `prompts` when quiet mode or
 /// the rating prompt changes, after making the rating prompt due (staging
-/// `REVIEW_ASK_MIN_DAYS=1`, and nothing stamped on the phone; see
+/// `REVIEW_ASK_PLATFORMS=android,ios` and `REVIEW_ASK_MIN_DAYS=1`, and nothing stamped on the phone; see
 /// docs/IOS_UI_TESTS.md §5). The quiet test runs first (alphabetical) and
 /// must leave the prompt due, which is itself part of what it proves: quiet
 /// mode holds back without stamping.
 ///
 /// Changes the phone: the second test lets the rating prompt fire, which
-/// stamps "asked" (120 days before this phone's staging app asks again).
+/// stamps "asked" (60 days before this phone's staging app asks again).
 final class PromptTests: StationlyTestCase {
 
     /// Apple's rating prompt is a remote view: it surfaces as an alert in the
@@ -25,7 +25,7 @@ final class PromptTests: StationlyTestCase {
         return enjoying.exists ? enjoying : nil
     }
 
-    /// The rating prompt waits 4 s after live times; give it three times that.
+    /// The rating prompt waits for fresh times, then a few seconds more.
     private let promptWindow: TimeInterval = 12
 
     func testA_QuietLaunchRaisesNoPrompt() throws {
@@ -55,7 +55,7 @@ final class PromptTests: StationlyTestCase {
             return nil
         }
         guard let prompt else {
-            return XCTFail("No rating prompt without quiet mode. Is it due? (staging review.ask.min_days, the phone's stamp)")
+            return XCTFail("No rating prompt without quiet mode. Is it due? (staging REVIEW_ASK_PLATFORMS and MIN_DAYS, the phone's stamp)")
         }
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "rating-prompt"

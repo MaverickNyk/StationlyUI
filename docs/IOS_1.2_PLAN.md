@@ -117,13 +117,10 @@ fetch waits a minute for its retry.
   (`WidgetBoardPage.resolve` = core `PlatformPages.resolve`), and the arrows
   step from the page SHOWN (intent carries `shown` and the section's keys;
   old archived intents fall back to the stored index).
-- **I12-09** `ReviewPrompt` (composeApp commonMain; pure `ReviewRule`, 8
-  tests): asks once the board shows live times, after `review.ask.min_days`
-  distinct days (3), `every_days` apart (120), never the day the support
-  banner asked or while it is up, never beside What's new. iOS:
-  `AppStore.requestReview(in:)` via `StoreReviewBridge`; Android no-op. Backend
-  `ReviewAskService` serves it on for iOS only (`REVIEW_ASK_IOS_ENABLED`).
-  Logs `review.asked`.
+- **I12-09** Replaced on 2026-12-08 by the shared `ReviewPrompter` from Android
+  2.0.1 (`home.promo.review.*`); the iOS-only `ReviewPrompt` was removed. Off
+  for iPhone until `REVIEW_ASK_PLATFORMS=android,ios` (backend
+  `docs/STORE_RATING_ASK.md`). Check it on a device before turning it on.
 - **I12-12** Backend `UserController.verifiedNow`: a "not verified" token for
   an email/password account is checked with `auth.getUser` (tested). App:
   `LoginViewModel` forces a fresh token after a reload shows verified, before
@@ -547,7 +544,7 @@ drives installs.
 - **Ask after the app has been useful.** For example, on the third day the
   app has been opened with a board, after a board has loaded with live
   times. Never on the same day as a support ask, and never on first launch.
-- **Served thresholds.** Thresholds come from served config (`review.ask.*`),
+- **Served thresholds.** Thresholds come from served config (`home.promo.review.*`),
   so they can be tuned without a release.
 - **Log it.** Log `review.asked` for the funnel.
 - **Keep the existing row.** The Profile "Rate Stationly" row stays as it is

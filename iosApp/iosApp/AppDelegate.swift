@@ -127,16 +127,6 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
                 )
             }
         }
-        // The rating prompt (I12-09). Shared code decides WHEN (ReviewPrompt,
-        // served thresholds); Apple decides whether it actually appears.
-        StoreReviewBridge.shared.handler = {
-            Task { @MainActor in
-                guard let scene = UIApplication.shared.connectedScenes
-                    .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene
-                else { return }
-                AppStore.requestReview(in: scene)
-            }
-        }
         // Unfinished transactions (I12-03): shared code asks on every Home
         // entry via `resumeNativePurchases()`, which is also the first moment
         // after a sign-in.

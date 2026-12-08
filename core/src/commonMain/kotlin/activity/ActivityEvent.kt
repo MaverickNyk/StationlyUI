@@ -246,12 +246,6 @@ object ActivityEvents {
     /** The thank-you played. Props: `tier` when known. */
     const val SUPPORT_THANKS_SHOWN = "support.thanks_shown"
 
-    /**
-     * The app asked the store for its rating prompt (I12-09). Props: `requested`
-     * (false when the platform has no prompt wired). Whether the store then
-     * SHOWED it is not knowable: Apple does not say.
-     */
-    const val REVIEW_ASKED = "review.asked"
 
     // ── What's new (Android v1 → 2.0, once) ─────────────────────────────────
     const val WHATS_NEW_SHOWN = "whats_new.shown"

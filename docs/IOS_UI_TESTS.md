@@ -191,7 +191,7 @@ Tests launch the app with `-StationlyUITestQuiet`, which holds all three back:
 |---|---|
 | `iosApp/AppDelegate.swift` | Reads the argument and sets `UiTestMode.quietPrompts`. **`#if DEBUG` only**: a TestFlight or App Store binary ignores it completely. |
 | `composeApp/.../testing/UiTestMode.kt` | The flag. Never set on Android. |
-| `ReviewPrompt.consider` | Returns early: no prompt, no "last asked" stamp. |
+| `ReviewPrompter.considerHome` | Returns early: no prompt, no "last asked" stamp. |
 | `askTriggerAt` (SupportViewModel) | No support ask. |
 | `App.kt` What's new | Not shown and **not dismissed**: the owner still gets it on their own next launch. |
 
@@ -210,7 +210,7 @@ robots also clear the prompts if they appear anyway (`Interruptions`).
 | `support` | `SupportTests` | Sheet opens from profile, every tier shows an App Store price (`£3.99`, not `£4`: I12-14), Pay names an amount, the sheet closes. Never pays. | No |
 | `account` | `AccountTests` | Sign out, then sign in with the email test account, and stay signed in across a relaunch. | **Signs the owner out.** Needs `--allow-sign-out`. |
 | `probe` | `ProbeTests` | Not a test: prints the accessibility tree and the run's configuration. | No |
-| `prompts` | `PromptTests` | Quiet mode, proven against a prompt that is due: a quiet launch shows no rating prompt, What's new or support ask (and stamps nothing); a normal launch shows Apple's rating prompt. Needs the prompt due first (below). | Stamps "rating asked" on the phone (120 days) |
+| `prompts` | `PromptTests` | Quiet mode, proven against a prompt that is due: a quiet launch shows no rating prompt, What's new or support ask (and stamps nothing); a normal launch shows Apple's rating prompt. Needs the prompt due first (below). | Stamps "rating asked" on the phone (60 days) |
 | `badge` | `BadgeResilienceTests` | A supporter's badge survives a refused profile request: about 18 launches push the account over staging's `/user` limit, then the badge must still show. Confirm the 429 in the staging log. | Staging refuses the account's profile requests for up to 15 minutes |
 | `closure` | `LiveClosureTests` | A closure posted on staging appears on the open board with no reload (so over the WebSocket, I12-13), then clears by itself. Needs someone to post the closure during its wait (below). | Staging feed, for about a minute |
 | `regression` | | `smoke stations profile support`: the release run. | Test station only |
@@ -220,9 +220,9 @@ robots also clear the prompts if they appear anyway (`Interruptions`).
 something outside the app being set up first.
 
 - **`prompts`:** make the rating prompt due. On staging set
-  `REVIEW_ASK_MIN_DAYS=1` in `.env` (back it up first) and
+  `REVIEW_ASK_PLATFORMS=android,ios` and `REVIEW_ASK_MIN_DAYS=1` in `.env` (back it up first) and
   `pm2 reload stationly-backend --update-env`; the phone must not have asked
-  in the last 120 days (`review_prompt_last_asked_ms` in the App Group). Run,
+  in the last 60 days (`store_review_state_v1` in the App Group). Run,
   then put `.env` back. Done 2026-11-30: passed, `.env` restored identical.
 - **`closure`:** run it; when the run log prints `CLOSURE TEST READY`, post a
   test closure for that station on the staging host (a copy of

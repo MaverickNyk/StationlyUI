@@ -110,7 +110,6 @@ import com.stationly.app.ui.review.ReviewPrompter
 import com.stationly.app.ui.review.boardIsHealthy
 import com.stationly.app.ui.support.SheetSource
 import com.stationly.app.ui.support.LocalSupport
-import com.stationly.app.ui.review.ReviewPrompt
 import com.stationly.app.ui.support.SupportBanner
 import com.stationly.app.ui.support.SupportMoment
 import com.stationly.app.ui.support.SupporterAvatarBadge
@@ -874,25 +873,6 @@ fun SummaryScreen(
                 }
             }
 
-            // The rating prompt (I12-09): only once the board has shown live
-            // times, never beside What's new or the support banner, and a beat
-            // after the board settles so it does not land on top of the first
-            // look. ReviewPrompt holds every other rule (served thresholds).
-            val hasLiveTimes = predictions.values.any { it.isNotEmpty() }
-            LaunchedEffect(homeConfig, hasLiveTimes, supportState?.bannerVisible) {
-                if (!hasLiveTimes || homeConfig.isEmpty()) return@LaunchedEffect
-                kotlinx.coroutines.delay(REVIEW_ASK_DELAY_MS)
-                if (WhatsNew.content.value != null) return@LaunchedEffect
-                ReviewPrompt.consider(
-                    homeConfig = homeConfig,
-                    hasLiveTimes = true,
-                    activeDays = supportState?.local?.activeDays ?: 0,
-                    supportAskedMs = supportState?.local?.lastAskedMs ?: 0L,
-                    supportBannerUp = supportState?.bannerVisible == true,
-                    nowMs = kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
-                )
-            }
-
             val boardAdded by SupportMoment.boardAdded.collectAsStateWithLifecycle()
             LaunchedEffect(boardAdded?.nonce) {
                 if (boardAdded != null) {
@@ -1402,6 +1382,3 @@ private const val REVIEW_SETTLE_MS = 4_000L
 
 /** How long the rating ask waits for live times to replace saved ones on a cold launch. */
 private const val REVIEW_FRESH_WAIT_MS = 60_000L
-
-/** How long the board shows live times before the rating prompt may be asked for. */
-private const val REVIEW_ASK_DELAY_MS = 4_000L
