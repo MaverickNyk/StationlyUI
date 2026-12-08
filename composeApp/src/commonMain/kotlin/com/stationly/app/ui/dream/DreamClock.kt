@@ -1,5 +1,7 @@
 package com.stationly.app.ui.dream
 
+import androidx.compose.ui.draw.drawBehind
+import com.stationly.app.ui.util.LocalStillFrame
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -56,8 +58,9 @@ import kotlin.math.sin
 internal fun rememberClockNow(): State<LocalDateTime> {
     val tz = TimeZone.currentSystemDefault()
     val now = remember { mutableStateOf(Clock.System.now().toLocalDateTime(tz)) }
-    LaunchedEffect(Unit) {
-        while (true) {
+    val still = LocalStillFrame.current
+    LaunchedEffect(still) {
+        while (!still) {
             val instant = Clock.System.now()
             now.value = instant.toLocalDateTime(tz)
             // Sleep just past the next second boundary
@@ -228,9 +231,10 @@ fun AnalogClock(
  * line you're watching.
  */
 @Composable
-internal fun ClockAmbientGlow(lineColor: Color) {
+internal fun ClockAmbientGlow(lineColor: Color, fitToPanel: Boolean = true) {
+    val still = LocalStillFrame.current
     val infiniteTransition = rememberInfiniteTransition(label = "clock_glow")
-    val alpha by infiniteTransition.animateFloat(
+    val glow by infiniteTransition.animateFloat(
         initialValue = 0.04f,
         targetValue = 0.12f,
         animationSpec = infiniteRepeatable(
@@ -239,16 +243,23 @@ internal fun ClockAmbientGlow(lineColor: Color) {
         ),
         label = "glow_alpha"
     )
+    val alpha = if (still) 0.08f else glow
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer { this.alpha = alpha }
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(lineColor, Color.Transparent),
-                    radius = 480f,
+            // Fades to nothing inside the panel's own edges: a fixed radius
+            // larger than the panel left its edges as a hard, tinted box.
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(lineColor, Color.Transparent),
+                        center = center,
+                        // The old screensaver (designer off) keeps its fixed radius.
+                        radius = if (fitToPanel) (minOf(size.width, size.height) / 2f).coerceAtLeast(1f) else 480f,
+                    )
                 )
-            )
+            }
     )
 }
 

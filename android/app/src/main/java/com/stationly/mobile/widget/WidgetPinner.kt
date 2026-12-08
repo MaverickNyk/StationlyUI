@@ -170,12 +170,15 @@ object WidgetPinner {
      * Starting HOME is a normal launcher resume, which places the widget once
      * (verified: widget 33, one copy, and a swipe-up afterwards added nothing).
      * It lands on the launcher's default page, which may not be the page the
-     * widget went to. The Widgets screen
-     * never hit this because it finishes as it asks ([WidgetConfigureActivity]
-     * `pinAndFinish`), so the launcher is already in front.
+     * widget went to. BOTH routes (station settings and the Widgets screen)
+     * rely on this: neither may go home before the user accepts, because a
+     * HOME started while the launcher's dialog is opening covers it and no
+     * widget is added (Pixel 11 Pro, Android 17, 2026-12-04; see
+     * [WidgetConfigureActivity] `pinAndFinish`).
      *
-     * Only when the app is still VISIBLE (behind the launcher's dialog). On the
-     * Widgets-screen route the app has already gone and the launcher is in
+     * Only when the app is still VISIBLE (behind the launcher's dialog). When
+     * the request came from the launcher's own widget gallery the app is not
+     * on screen and the launcher is already in
      * front; sending it HOME again would scroll it to the default page, away
      * from the page the new widget landed on.
      */

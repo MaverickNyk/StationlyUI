@@ -15,6 +15,9 @@ object FeatureFlags {
 
     const val STATION_STATUS = "stationStatus.show"
 
+    /** The screensaver designer: many layouts, several stations, your own layout. docs/SCREENSAVER_DESIGNER_PLAN.md */
+    const val DREAM_DESIGNER = "dream.designer"
+
     private val _on = MutableStateFlow<Set<String>>(emptySet())
 
     /** The keys that are on, for a surface that must redraw when one changes. */

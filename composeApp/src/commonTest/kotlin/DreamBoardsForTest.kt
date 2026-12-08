@@ -32,10 +32,12 @@ class DreamBoardsForTest {
         direction: String,
         name: String = "King's Cross St. Pancras",
         mode: String = "tube",
+        hub: String = "",
     ) = UserSelection(
         mode = mode,
         line = line,
         station = station,
+        parentStationId = hub,
         stationName = name,
         direction = direction,
         destinations = emptyList(),
@@ -97,12 +99,23 @@ class DreamBoardsForTest {
      * side of the road on a board the user chose one side of.
      */
     @Test
-    fun `a bus pole is its own station, not its hub`() {
+    fun `designer off - a bus pole is its own station, not its hub`() {
         val poles = listOf(
-            board("490008805N", "39", "inbound", "Smithwood Close", "bus"),
-            board("490012211N", "39", "outbound", "Smithwood Close", "bus"),
+            board("490008805N", "39", "inbound", "Smithwood Close", "bus", hub = "HUB1"),
+            board("490012211N", "39", "outbound", "Smithwood Close", "bus", hub = "HUB1"),
         )
-        assertEquals(1, dreamBoardsFor(poles, "490012211N").size)
-        assertEquals("outbound", dreamBoardsFor(poles, "490012211N").single().direction)
+        assertEquals(1, dreamBoardsFor(poles, "490012211N", byHub = false).size)
+        assertEquals("outbound", dreamBoardsFor(poles, "490012211N", byHub = false).single().direction)
+    }
+
+    @Test
+    fun `designer on (default) - a bus stop is its whole hub, both poles`() {
+        val poles = listOf(
+            board("490008805N", "39", "inbound", "Smithwood Close", "bus", hub = "HUB1"),
+            board("490012211N", "39", "outbound", "Smithwood Close", "bus", hub = "HUB1"),
+        )
+        assertEquals(2, dreamBoardsFor(poles, "490012211N").size)
+        // A stop code saved by an older setup still finds its hub.
+        assertEquals(2, dreamBoardsFor(poles, "HUB1").size)
     }
 }
