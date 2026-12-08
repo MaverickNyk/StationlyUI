@@ -74,8 +74,12 @@ android {
         // passes -Pstationly.versionCode=N), the way the iOS script passes the
         // build number: Play rejects any code it has seen before, including
         // ones it refused, so the number belongs to the upload, not the commit.
-        versionCode = (project.findProperty("stationly.versionCode") as String?)?.toInt() ?: 4
-        versionName = "2.0"
+        //
+        // 2.0.1 (2026-12-08): the floor moves to 10. Build 9 was the last 2.0
+        // upload in the release record; Play needs a higher code, and the
+        // upload still names its own with --version-code.
+        versionCode = (project.findProperty("stationly.versionCode") as String?)?.toInt() ?: 10
+        versionName = "2.0.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

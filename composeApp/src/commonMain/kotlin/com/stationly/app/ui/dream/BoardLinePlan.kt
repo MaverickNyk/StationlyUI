@@ -167,7 +167,14 @@ object BoardLinePlan {
      */
     fun share(needs: List<Int>, total: Int, least: Int = 1 + PER_PLATFORM, most: Int = MOST_LINES): List<Int> {
         if (needs.isEmpty()) return emptyList()
-        val floor = minOf(least, (total / needs.size).coerceAtLeast(1))
+        // Fewer lines than rows: one each to the rows that need the most, in
+        // order, and none to the rest. Never more lines than [total] (PR #111
+        // review, 2026-12-08: [5, 5, 5] in 2 used to get [1, 1, 1]).
+        if (total < needs.size) {
+            val given = needs.indices.sortedByDescending { needs[it] }.take(total.coerceAtLeast(0)).toSet()
+            return needs.indices.map { if (it in given) 1 else 0 }
+        }
+        val floor = minOf(least, total / needs.size)
         val caps = needs.map { maxOf(floor, minOf(most, (it * 5 + 2) / 3)) }
         val got = MutableList(needs.size) { floor }
         var left = total - floor * needs.size

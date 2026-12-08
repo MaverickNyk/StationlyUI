@@ -49,11 +49,26 @@ object RouteTextBackfill {
      * from its route, so re-asking for every bus board on each change would be
      * calls for nothing.
      */
-    fun isOutdated(board: UserSelection): Boolean {
-        val validAfter = BoardPolicyStore.current.routeTextValidAfterMs
+    fun isOutdated(board: UserSelection, now: Long = nowMs()): Boolean {
+        val validAfter = effectiveCutoff(now)
         return validAfter > 0L && !MultiLineBoardProcessor.isBus(board.mode) &&
             board.routeResolvedAt < validAfter
     }
+
+    /**
+     * The served cutoff, but never more than [STAMP_SKEW_MS] ahead of [now].
+     *
+     * The same cap [stamp] applies, and it has to be applied on BOTH sides.
+     * Stamps are capped at now + 1 day; a cutoff served further ahead than
+     * that (a typo, a rename set early, or a phone clock more than a day
+     * behind) would otherwise sit above every stamp ever written, so every
+     * non-bus board would be renamed on every launch and no direction cache
+     * would ever count as current (PR #111 review, 2026-12-08).
+     */
+    private fun effectiveCutoff(now: Long): Long =
+        BoardPolicyStore.current.routeTextValidAfterMs.coerceAtMost(now + STAMP_SKEW_MS)
+
+    private fun nowMs(): Long = Clock.System.now().toEpochMilliseconds()
 
     /**
      * Whether [board] should be asked about at [now]: it has no words and was
@@ -63,7 +78,7 @@ object RouteTextBackfill {
      * every launch (code review, 2026-12-07).
      */
     fun isDue(board: UserSelection, now: Long): Boolean =
-        (lacksText(board) && board.routeResolvedAt == 0L) || isOutdated(board) ||
+        (lacksText(board) && board.routeResolvedAt == 0L) || isOutdated(board, now) ||
             now - board.routeResolvedAt > BoardPolicyStore.current.routeTextMaxAgeMs
 
     /**
@@ -102,9 +117,9 @@ object RouteTextBackfill {
      * worded as the backend words it now. Bus lists are never invalidated by the
      * cutoff (see [isOutdated]); everything else is, if saved before it.
      */
-    fun cacheIsCurrent(cachedAt: Long, mode: String?): Boolean =
+    fun cacheIsCurrent(cachedAt: Long, mode: String?, now: Long = nowMs()): Boolean =
         MultiLineBoardProcessor.isBus(mode.orEmpty()) ||
-            cachedAt >= BoardPolicyStore.current.routeTextValidAfterMs
+            cachedAt >= effectiveCutoff(now)
 
     /**
      * Boards [run] has already tried in this process with `oncePerProcess`. One
@@ -210,7 +225,7 @@ object RouteTextBackfill {
         val tsKey = "${cacheKey}_ts"
         val now = Clock.System.now().toEpochMilliseconds()
         val cachedAt = Platform.storageManager.loadString(tsKey)?.toLongOrNull() ?: 0L
-        if (listIsYoung(cachedAt, now) && cacheIsCurrent(cachedAt, mode)) {
+        if (listIsYoung(cachedAt, now) && cacheIsCurrent(cachedAt, mode, now)) {
             Platform.storageManager.loadString(cacheKey)
                 ?.let { raw -> runCatching { json.decodeFromString(options, raw) }.getOrNull() }
                 // One that will not decode is not an answer: fetched again and overwritten.

@@ -3,9 +3,12 @@ package com.stationly.app.ui.review
 import com.stationly.core.activity.ActivityEvents
 import com.stationly.core.activity.ActivityLog
 import com.stationly.core.platform.Platform
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /**
@@ -141,23 +144,37 @@ object ReviewPrompter {
             saveLocked(current.copy(lastRequestedMs = nowMs, requestCount = current.requestCount + 1))
             trigger
         }
-        val made = StoreReview.request()
+        val made = try {
+            StoreReview.request()
+        } catch (e: CancellationException) {
+            // The home screen's effect was cancelled while the store was being
+            // asked (the board went stale, home config reloaded). Nothing can
+            // be assumed shown, so the claim is given back, uncancellably, and
+            // the cancellation carries on (PR #111 review, 2026-12-08).
+            withContext(NonCancellable) { giveBack(before) }
+            throw e
+        }
         if (!made) {
             // Nothing could have been shown: the app went to the background
             // during the settle delay, or there is no store. Give the claim
             // back, so this does not cost 60 days and does not hold today's
             // support ask. [triedThisRun] stays set: next launch, not now.
-            mutex.withLock {
-                lastRequestedMs = before.lastRequestedMs
-                val now = loadLocked()
-                saveLocked(now.copy(lastRequestedMs = before.lastRequestedMs, requestCount = before.requestCount))
-            }
+            giveBack(before)
         }
         ActivityLog.record(
             ActivityEvents.REVIEW_REQUESTED,
             mapOf("trigger" to trigger, "result" to if (made) "requested" else "unavailable"),
         )
         return made
+    }
+
+    /** Undo a claim: only the ask fields, so a day of use counted meanwhile is kept. */
+    private suspend fun giveBack(before: ReviewState) {
+        mutex.withLock {
+            lastRequestedMs = before.lastRequestedMs
+            val now = loadLocked()
+            saveLocked(now.copy(lastRequestedMs = before.lastRequestedMs, requestCount = before.requestCount))
+        }
     }
 
     private suspend fun loadLocked(): ReviewState {

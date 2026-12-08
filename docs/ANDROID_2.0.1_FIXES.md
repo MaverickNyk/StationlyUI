@@ -448,7 +448,7 @@ Not tested on a phone:
 
 1. Owner's go-ahead to commit the app branch `dev_android_2_0_fixes`.
 2. Owner's go-ahead to commit and PR the backend branch `dev_line_empty_wording`.
-3. Build 2.0.1 with the next version code and upload to internal testing.
+3. Build 2.0.1 with the next version code (at least 10; `versionName` is already 2.0.1) and upload to internal testing.
 4. Smoke check on the Pixel 11 Pro from Play: widget pin, King's Cross H&C
    name, a bus stop with nothing to board.
 
@@ -536,3 +536,20 @@ Logged as `review.requested` with `trigger` (home | after_support) and `result` 
 | `core/.../activity/ActivityEvent.kt` | `review.requested` |
 | `composeApp/build.gradle.kts` | `com.google.android.play:review:2.0.2` |
 | `composeApp/src/commonTest/kotlin/StoreReviewTest.kt` | New |
+
+## 12. PR #111 review (2026-12-08)
+
+A full review of the PR (62 files) found nothing that breaks prod for current users. Every finding was checked against the code; one was rejected.
+
+| # | Finding | Verdict | Fix |
+|---|---|---|---|
+| P1 | A route-text cutoff served more than a day ahead (or a phone clock a day behind) made every non-bus board due on every launch and no direction cache ever current. `stamp()` capped stamps at now + 1 day, but `isOutdated` and `cacheIsCurrent` compared against the uncapped cutoff. | Confirmed; only on a wrong served value | `RouteTextBackfill.effectiveCutoff(now)`: the same cap on both sides. Test: `a cutoff served far ahead does not make boards and caches stale forever`. |
+| P2 | The rating ask stayed recorded as made if the home screen's effect was cancelled while Play was being asked (board went stale, config reloaded): 60 days lost and that day's support ask held, nothing logged. | Confirmed; rare | `ReviewPrompter`: the claim is given back on `CancellationException` too, under `NonCancellable`, then the cancellation is rethrown. One `giveBack` for both paths. |
+| P3 | The picker trusted a cached direction list for the full dropdown TTL and stamped the board with the list's age; the backfill only trusts lists younger than min(TTL, max age / 2), so a board could be due again on the next launch. | Confirmed; one extra fetch | `SelectionViewModel.isDropdownCacheFresh`: direction lists use `RouteTextBackfill.listIsYoung`. |
+| P4 | Designer: the draft is keyed on the `dream.designer` flag, and the network config adopted after the cached one could flip it mid-edit, throwing the draft away. | Confirmed; flag is off in prod | `DreamSettingsScreen`: the flag is latched once the cached config is adopted, for the life of the screen. |
+| P5 | `BoardLinePlan.share` gave 1 line to every row even when there were fewer lines than rows. | Confirmed in the function; both real callers already pass at least 1 per row, so no layout changes | Fewer lines than rows: one each to the rows that need most, never more than `total`. Test: `share_neverGivesMoreLinesThanExist`. |
+| R1 | "The health check after the 4 s delay reads values captured at the start." | Rejected | `uiState` and `predictions` are `by` State delegates, so every read inside the effect is the current value. |
+
+Also: `versionName` is now `"2.0.1"`, and the `versionCode` floor is 10 (build 9 was the last 2.0 upload in the release record; the upload still passes its own with `--version-code`).
+
+Tested: composeApp and core unit tests, 853 in all, 0 failures (`RouteTextCutoffTest` 11, `BoardLinePlanTest` 16, `StoreReviewTest` 16). iOS shared code compiles; staging debug app builds.

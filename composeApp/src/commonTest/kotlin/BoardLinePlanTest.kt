@@ -136,4 +136,15 @@ class BoardLinePlanTest {
         assertEquals(10, tight.sum())
         assertTrue(tight[0] > tight[1])
     }
+
+    @Test
+    fun share_neverGivesMoreLinesThanExist() {
+        // Three rows, two lines: the two that need most get one each.
+        val few = BoardLinePlan.share(listOf(5, 9, 7), 2)
+        assertEquals(2, few.sum())
+        assertEquals(listOf(0, 1, 1), few)
+        assertEquals(listOf(0, 0), BoardLinePlan.share(listOf(5, 5), 0))
+        // Exactly one line per row is still one each.
+        assertEquals(listOf(1, 1, 1), BoardLinePlan.share(listOf(5, 5, 5), 3))
+    }
 }

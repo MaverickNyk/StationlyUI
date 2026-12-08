@@ -1647,6 +1647,14 @@ class SelectionViewModel(
         mode: String?,
         wordsDirections: Boolean = true,
     ): Boolean =
-        now - cachedTs < BoardPolicyStore.current.dropdownCacheTtlMs &&
-            (!wordsDirections || RouteTextBackfill.cacheIsCurrent(cachedTs, mode))
+        if (wordsDirections) {
+            // A direction list's time becomes the saved board's stamp, so it is
+            // trusted only while the backfill would trust it too (min of the
+            // TTL and half the max age). With the TTL alone, a board saved from
+            // a 23-hour-old list could be due again on the next launch
+            // (PR #111 review, 2026-12-08).
+            RouteTextBackfill.listIsYoung(cachedTs, now) && RouteTextBackfill.cacheIsCurrent(cachedTs, mode, now)
+        } else {
+            now - cachedTs < BoardPolicyStore.current.dropdownCacheTtlMs
+        }
 }
