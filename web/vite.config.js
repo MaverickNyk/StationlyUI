@@ -1,10 +1,15 @@
 import { defineConfig } from 'vite';
+import { readdirSync } from 'node:fs';
+
+const linePages = Object.fromEntries(readdirSync('src/static/lines', { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => [d.name, `src/static/lines/${d.name}/index.html`]));
 
 const trailingSlashRedirect = {
     name: 'trailing-slash-redirect',
     configureServer(server) {
         server.middlewares.use((req, res, next) => {
-            if (req.url === '/privacy' || req.url === '/terms' || req.url === '/support' || req.url === '/mobile/app/android' || req.url === '/mobile/app/ios') {
+            if (req.url === '/privacy' || req.url === '/terms' || req.url === '/support' || req.url === '/help' || req.url === '/developers' || req.url === '/lines' || req.url === '/mobile/app/android' || req.url === '/mobile/app/ios') {
                 res.writeHead(301, { Location: req.url + '/' });
                 res.end();
                 return;
@@ -29,6 +34,11 @@ export default defineConfig({
                 support: 'src/static/support/index.html',
                 androidRedirect: 'src/static/mobile/app/android/index.html',
                 iosRedirect: 'src/static/mobile/app/ios/index.html',
+                help: 'src/static/help/index.html',
+                developers: 'src/static/developers/index.html',
+                lines: 'src/static/lines/index.html',
+                notFound: 'src/static/404.html',
+                ...linePages,
             },
             output: {
                 // Content-hashed JS so a new deploy never serves stale cached code.
