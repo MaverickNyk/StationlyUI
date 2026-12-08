@@ -201,6 +201,8 @@ object AppGroupKeys {
     // reintroduced a prefix scan, and by then it deletes real boards.
     const val WIDGET_PAGE_PREFIX     = "widget_page_"
     const val WIDGET_PAGE_DIR_PREFIX = "widget_page_dir_"
+    /** The platform key each page shows (`AppGroupKeys.pageGroupKey` in Swift, I12-08). Same sections. */
+    const val WIDGET_PAGE_KEY_PREFIX = "widget_page_key_"
     const val WIDGET_PAGE_AT_PREFIX  = "widget_page_at_"
 
     /**
@@ -656,10 +658,18 @@ class IosWidgetManager : WidgetManager {
         // out of the departures, and the notice itself travels for the extension
         // to draw. Off, and nothing here changes, unless `flag.stationStatus.show`
         // (checked inside `StationNoticeStore.forBoard`).
+        // Read each board's predictions once: the notice needs their platforms
+        // and the feeds below need them all (review, 2026-12-08).
+        val predictionsByBoard = boards.associateWith { selection ->
+            sql.getPredictions(selection.station, selection.line, selection.direction)
+        }
+        // One snapshot of the notices for both the pick and its time window: a
+        // socket frame adopted in between could otherwise write the notice
+        // already expired (review, 2026-12-08).
+        val noticeSnapshot = StationNoticeStore.all.value
         val noticed = boards.mapNotNull { selection ->
-            val platforms = sql.getPredictions(selection.station, selection.line, selection.direction)
-                .map { it.platform }
-            StationNoticeStore.forBoard(selection, nowMs, platforms)?.let { selection to it }
+            val platforms = predictionsByBoard[selection].orEmpty().map { it.platform }
+            StationNoticeStore.forBoard(noticeSnapshot, selection, nowMs, platforms)?.let { selection to it }
         }.toMap()
         val openBoards = boards.filterNot { noticed[it]?.hides == true }
 
@@ -670,9 +680,7 @@ class IosWidgetManager : WidgetManager {
                 direction = selection.direction,
                 terminus = selection.singleTerminus,
                 nextStop = selection.directionTowards,
-                predictions = sql.getPredictions(
-                    selection.station, selection.line, selection.direction
-                ),
+                predictions = predictionsByBoard[selection].orEmpty(),
             )
         }
         val groups = MultiLineBoardProcessor.buildGroups(
@@ -737,7 +745,7 @@ class IosWidgetManager : WidgetManager {
         val notice = WidgetNoticeBuilder.build(
             boards = boards,
             noticed = noticed,
-            raw = StationNoticeStore.all.value,
+            raw = noticeSnapshot,
             openStatus = worst?.let { LineStatusRanker.label(it) to it.reason }
                 ?.takeIf { openBoards.isNotEmpty() },
             nowMs = nowMs,
@@ -925,6 +933,7 @@ class IosWidgetManager : WidgetManager {
             d.removeObjectForKey(AppGroupKeys.WIDGET_BOARD_PREFIX + id)
             AppGroupKeys.WIDGET_PAGE_SECTIONS.forEach { section ->
                 d.removeObjectForKey(AppGroupKeys.WIDGET_PAGE_PREFIX + id + section)
+                d.removeObjectForKey(AppGroupKeys.WIDGET_PAGE_KEY_PREFIX + id + section)
             }
             d.removeObjectForKey(AppGroupKeys.WIDGET_PAGE_DIR_PREFIX + id)
             d.removeObjectForKey(AppGroupKeys.WIDGET_PAGE_AT_PREFIX + id)

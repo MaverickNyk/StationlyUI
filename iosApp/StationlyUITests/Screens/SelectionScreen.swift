@@ -81,6 +81,15 @@ struct SelectionScreen: Screen {
         return self
     }
 
+    /// Tick every direction card under the expanded line.
+    @discardableResult
+    func chooseEveryDirection(file: StaticString = #filePath, line: UInt = #line) -> SelectionScreen {
+        let cards = app.elements(id: A11yID.Selection.direction)
+        cards.firstMatch.waitToExist(Timeout.network, "direction cards", file: file, line: line)
+        for i in 0..<cards.count { cards.element(boundBy: i).tapWhenReady(file: file, line: line) }
+        return self
+    }
+
     var directionLabels: [String] {
         app.elements(id: A11yID.Selection.direction).allElementsBoundByIndex.map(\.label)
     }

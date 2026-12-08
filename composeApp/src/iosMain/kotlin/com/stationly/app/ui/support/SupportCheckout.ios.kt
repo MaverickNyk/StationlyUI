@@ -1,5 +1,6 @@
 package com.stationly.app.ui.support
 
+import kotlinx.coroutines.sync.withLock
 import com.stationly.core.activity.ActivityEvents
 import com.stationly.core.activity.ActivityLog
 import com.stationly.core.platform.PushTrace
@@ -72,10 +73,48 @@ object StoreKitBridge {
                 mapOf("outcome" to outcome.label, "product" to productId, "store" to "apple"),
             )
             if (!interactive && outcome is AppleVerifyOutcome.Credited && outcome.newlyRecorded) {
-                SupportReturn.deliver(amount = null, tier = null, sessionId = "apple_$transactionId")
+                thankOnce(transactionId, productId, amountMinor = 0, tierId = null)
             }
             outcome.mayFinish
         }
+
+    /** Transaction ids already thanked on this device, newest last. */
+    private const val THANKED_KEY = "apple_thanked_transactions"
+    private const val THANKED_KEEP = 50
+    private val thankLock = kotlinx.coroutines.sync.Mutex()
+
+    /**
+     * Play the thank-you for one App Store transaction, at most once per device.
+     *
+     * Two paths can thank the same transaction: the purchase itself (straight
+     * away) and a later resend of it (`Transaction.unfinished` or `.updates`)
+     * once the server first credits it, after the first verify failed (401,
+     * 429, 5xx, offline) or the resend took the transaction first. Without
+     * this the overlay and confetti played twice for one payment (review,
+     * 2026-12-08). Remembered durably, so a relaunch in between still counts.
+     *
+     * The amount is shown only when the buyer paid in pounds: the sheet shows
+     * the App Store's own price (I12-14), and our served figure is in GBP, so
+     * a buyer charged "4,99 €" must not be thanked for "£4".
+     */
+    suspend fun thankOnce(transactionId: String, productId: String, amountMinor: Int, tierId: String?) {
+        val first = thankLock.withLock {
+            val storage = com.stationly.core.platform.Platform.storageManager
+            val seen = runCatching { storage.loadDurable(THANKED_KEY) }.getOrNull()
+                ?.split(',')?.filter { it.isNotBlank() }.orEmpty()
+            if (transactionId in seen) return@withLock false
+            runCatching { storage.saveDurable(THANKED_KEY, (seen + transactionId).takeLast(THANKED_KEEP).joinToString(",")) }
+            true
+        }
+        if (!first) return
+        val storeLabel = StorePrices.prices.value[productId]
+        val paidInPounds = storeLabel == null || storeLabel.trim().startsWith("£")
+        SupportReturn.deliver(
+            amount = if (paidInPounds && amountMinor > 0) amountMinor.toString() else null,
+            tier = tierId,
+            sessionId = "apple_$transactionId",
+        )
+    }
 
     /** One `support.purchase` row: what StoreKit answered. See [ActivityEvents.SUPPORT_PURCHASE]. */
     fun logPurchase(result: String, productId: String?, code: String?) {

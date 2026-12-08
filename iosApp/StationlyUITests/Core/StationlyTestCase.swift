@@ -81,7 +81,32 @@ class StationlyTestCase: XCTestCase {
         return args
     }
 
+    /// A station [homeWithRoom] removed, put back in teardown.
+    private var freedStation: StationSpec?
+
+    /// Signed-in home with room for one more station: on a full account the
+    /// spare station is deleted first and added back when the test ends.
+    func homeWithRoom() throws -> HomeScreen {
+        let (home, freed) = try StationSetupFlow.makeRoom(on: try signedInHome())
+        freedStation = freed
+        return home
+    }
+
+    /// Put back the station [homeWithRoom] removed. Suites with their own
+    /// cleanup call this after it, so the test station is gone first.
+    func restoreFreedStation() {
+        guard let spec = freedStation else { return }
+        freedStation = nil
+        let app = launchApp()
+        let home = HomeScreen(app: app)
+        guard home.root.appears(within: Timeout.launch) else {
+            return XCTFail("Could not reach home to put back \(spec); add it by hand")
+        }
+        if !home.hasStationAnywhere(named: spec.nameContains) { StationSetupFlow.restore(spec, from: home) }
+    }
+
     override func tearDownWithError() throws {
+        restoreFreedStation()
         app = nil
         try super.tearDownWithError()
     }

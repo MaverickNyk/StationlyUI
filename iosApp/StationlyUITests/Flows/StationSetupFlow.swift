@@ -13,7 +13,7 @@ enum StationSetupFlow {
     /// Returns home with the new card on it (waited for).
     @discardableResult
     static func add(_ spec: StationSpec, from home: HomeScreen,
-                    line: String? = nil, directionIndex: Int = 0,
+                    line: String? = nil, directionIndex: Int = 0, allDirections: Bool = false,
                     file: StaticString = #filePath, lineNumber: UInt = #line) -> HomeScreen {
         XCTContext.runActivity(named: "Add station \(spec)") { _ in
             let selection = home.tapAddStation()
@@ -21,7 +21,8 @@ enum StationSetupFlow {
                 .search(spec.query)
                 .chooseStation(containing: spec.nameContains, file: file, line: lineNumber)
                 .chooseLine(line, file: file, line: lineNumber)
-                .chooseDirection(index: directionIndex, file: file, line: lineNumber)
+            if allDirections { selection.chooseEveryDirection() }
+            else { selection.chooseDirection(index: directionIndex, file: file, line: lineNumber) }
             let back = selection.save(file: file, line: lineNumber)
             XCTAssertTrue(back.waitForStation(named: spec.nameContains),
                           "\(spec.nameContains) never appeared on home after saving", file: file, line: lineNumber)
@@ -40,6 +41,30 @@ enum StationSetupFlow {
             XCTAssertTrue(back.waitForStationGone(named: name),
                           "\(name) was still on home after deleting it", file: file, line: line)
             return back
+        }
+    }
+
+    /// On a full account, delete the configured spare station so "add a
+    /// station" opens the picker. Returns home and the station it removed (nil
+    /// when there was room already). Skips the test when the account is full and
+    /// the spare is not on it: no other station is ever removed.
+    static func makeRoom(on home: HomeScreen) throws -> (HomeScreen, StationSpec?) {
+        let names = home.allStationNames
+        guard names.count >= TestConfig.stationLimit else { return (home, nil) }
+        let spare = TestConfig.spareStation
+        guard names.contains(where: { $0.localizedCaseInsensitiveContains(spare.nameContains) }) else {
+            throw XCTSkip("The account is full (\(names.count) stations) and the spare station '\(spare.nameContains)' is not on it. Set UITEST_SPARE_* to one of: \(names)")
+        }
+        return XCTContext.runActivity(named: "Make room: delete the spare station \(spare)") { _ in
+            (remove(named: spare.nameContains, from: home), spare)
+        }
+    }
+
+    /// Add back a station [makeRoom] removed: first line, every direction.
+    @discardableResult
+    static func restore(_ spec: StationSpec, from home: HomeScreen) -> HomeScreen {
+        XCTContext.runActivity(named: "Put back \(spec)") { _ in
+            add(spec, from: home, allDirections: true)
         }
     }
 

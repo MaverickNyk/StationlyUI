@@ -13,6 +13,7 @@ enum A11yID {
         static let emptyAdd = "home.empty.add"
         static let stationSettings = "home.station.settings"
         static let stationName = "home.station.name"
+        static let collapsedMessage = "home.station.collapsed_message"
     }
     enum Selection {
         static let screen = "selection.screen"

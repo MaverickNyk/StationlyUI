@@ -6,7 +6,8 @@ import XCTest
 /// syncs to the account and to the owner's other devices) and then deleted.
 /// It refuses to run with a station the phone already has, so it can never
 /// delete one of the owner's own. Which station: `UITEST_STATION_*`
-/// (default Tube / Oxford Circus).
+/// (default Tube / Oxford Circus). On a full account the spare station
+/// (`UITEST_SPARE_*`) is deleted first and put back after.
 final class StationSetupTests: StationlyTestCase {
 
     private var spec: StationSpec { TestConfig.station }
@@ -15,7 +16,7 @@ final class StationSetupTests: StationlyTestCase {
     private var addedHere = false
 
     func testAddStationThenDeleteIt() throws {
-        var home = try signedInHome()
+        var home = try homeWithRoom()
         try XCTSkipIf(step("Check \(spec.nameContains) is not already on home") {
             home.hasStationAnywhere(named: spec.nameContains)
         },
@@ -49,7 +50,7 @@ final class StationSetupTests: StationlyTestCase {
     }
 
     func testBackingOutOfSetupChangesNothing() throws {
-        var home = try signedInHome()
+        var home = try homeWithRoom()
         let before = home.stationNames
         step("Go as far as the line list, then back out") {
             let selection = home.tapAddStation()
@@ -66,7 +67,7 @@ final class StationSetupTests: StationlyTestCase {
     }
 
     func testSearchFindsTheStation() throws {
-        let home = try signedInHome()
+        let home = try homeWithRoom()
         let selection = home.tapAddStation().chooseMode(spec.mode).search(spec.query)
         step("A result names \(spec.nameContains)") {
             let row = app.element(id: A11yID.Selection.stationRow, labelContains: spec.nameContains)

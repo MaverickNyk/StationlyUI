@@ -22,7 +22,7 @@ final class SmokeTests: StationlyTestCase {
     }
 
     func testTopBarReachesEveryScreenAndBack() throws {
-        var home = try signedInHome()
+        var home = try homeWithRoom()
         step("Profile and back") { home = home.openProfile().back() }
         step("Home settings and back") { home = home.openSettings().back() }
         step("Add station and back, without saving") {

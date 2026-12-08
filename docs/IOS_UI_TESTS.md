@@ -177,6 +177,17 @@ whole accessibility tree of the launch screen, identifiers included.
 
 ---
 
+## 4b. A full account
+
+The app allows a set number of stations (4). At the limit, "add a station"
+shows a notice instead of the picker, so every test that opens the picker
+calls `homeWithRoom()`: on a full account it deletes the spare station
+(`UITEST_SPARE_*`, default DLR / East India) and puts it back when the test
+ends, with its first line and every direction. It comes back at the TOP of
+home, not where it was (owner, 2026-12-08: fine on staging). No other station
+is ever removed; without the spare on the account the test skips and says why.
+`smoke`'s add-station check uses it too.
+
 ## 5. Quiet mode
 
 The app raises three things by itself: the **rating prompt**, the one-time
@@ -205,7 +216,8 @@ robots also clear the prompts if they appear anyway (`Interruptions`).
 | Suite | Class | What it checks | Changes data? |
 |---|---|---|---|
 | `smoke` | `SmokeTests` | Launch reaches home or login; profile, settings and add-station open and come back; cards have names. | No |
-| `stations` | `StationSetupTests` | Add a station end to end (mode, search, station, line, direction, save); it survives a relaunch; delete it; it stays deleted after a relaunch. Backing out changes nothing. Search finds the station. | Adds then deletes the test station. Refuses if the station is already on home. Cleans up after a failure. |
+| `stations` | `StationSetupTests` | Add a station end to end (mode, search, station, line, direction, save); it survives a relaunch; delete it; it stays deleted after a relaunch. Backing out changes nothing. Search finds the station. | Adds then deletes the test station. Refuses if the station is already on home. Cleans up after a failure. On a full account, deletes the spare station first and adds it back after (§4b; it returns at the top of home). |
+| `navigation` | `NavigationTests` | Fast back and forth never leaves a blank screen: Profile then Back within ~0.1 s (system double tap), 15 quick rounds, quick taps on the top-left corner (Profile and Back share it), Profile tapped twice. Caught the 2026-12-08 blank-screen bug before its fix. | No |
 | `profile` | `ProfileTests` | Name shown, sign out offered, home's supporter badge agrees with profile's card (and with `UITEST_EXPECT_SUPPORTER` when set). | No |
 | `support` | `SupportTests` | Sheet opens from profile, every tier shows an App Store price (`£3.99`, not `£4`: I12-14), Pay names an amount, the sheet closes. Never pays. | No |
 | `account` | `AccountTests` | Sign out, then sign in with the email test account, and stay signed in across a relaunch. | **Signs the owner out.** Needs `--allow-sign-out`. |
@@ -224,10 +236,11 @@ something outside the app being set up first.
   `pm2 reload stationly-backend --update-env`; the phone must not have asked
   in the last 60 days (`store_review_state_v1` in the App Group). Run,
   then put `.env` back. Done 2026-11-30: passed, `.env` restored identical.
-- **`closure`:** run it; when the run log prints `CLOSURE TEST READY`, post a
-  test closure for that station on the staging host (a copy of
-  `fake_closure_staging.py` taking the stop id and name; it adds one notice to
-  the latest rail answer and posts it to the loopback ingest). The next real
+- **`closure`:** run it; when the run log (`iosApp/build/uitest/<run>/run.log`)
+  prints `CLOSURE TEST READY`, run
+  `scripts/uitest/post_test_closure.sh 940GZZDLBOW "Bow Church DLR Station"`
+  (staging only; it adds one notice to the latest rail answer and posts it to
+  the loopback ingest; the secret is read on the host, never printed). The next real
   feed post clears it. Done 2026-11-30 at Bow Church DLR: shown 3 s after the
   post, no `/stations/status` call in between, cleared 39 s later.
 

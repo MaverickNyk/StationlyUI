@@ -136,11 +136,13 @@ public final class StoreKitManager: NSObject, ObservableObject {
                 }
                 StoreKitBridge.shared.logPurchase(result: "purchased", productId: productId, code: nil)
                 // Celebrate now: waiting a server round trip to say thank you
-                // reads as nothing having happened. The record follows.
-                SupportReturn.shared.deliver(
-                    amount: String(amountMinor),
-                    tier: tierId,
-                    sessionId: "apple_\(transaction.id)"
+                // reads as nothing having happened. The record follows. Once per
+                // transaction: a later resend of it never thanks again.
+                try? await StoreKitBridge.shared.thankOnce(
+                    transactionId: String(transaction.id),
+                    productId: productId,
+                    amountMinor: Int32(amountMinor),
+                    tierId: tierId
                 )
                 await handle(verification, interactive: true)
 

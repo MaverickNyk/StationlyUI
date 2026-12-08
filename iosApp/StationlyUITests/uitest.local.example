@@ -17,3 +17,12 @@ UITEST_EXPECT_SUPPORTER=
 UITEST_STATION_MODE=Tube
 UITEST_STATION_QUERY=Oxford Circus
 UITEST_STATION_NAME=Oxford Circus
+
+# On a full account (UITEST_STATION_LIMIT stations, default 4) the tests that
+# add a station first delete this spare station, then add it back with its
+# first line and every direction. Only this station is ever removed; if it is
+# not on the account the tests skip. Pick one with default settings.
+UITEST_STATION_LIMIT=4
+UITEST_SPARE_MODE=DLR
+UITEST_SPARE_QUERY=East India
+UITEST_SPARE_NAME=East India

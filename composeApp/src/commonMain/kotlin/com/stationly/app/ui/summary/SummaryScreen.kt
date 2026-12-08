@@ -551,12 +551,19 @@ fun SummaryScreen(
                               stationIds.filterNot { it in expandedIds }.sumOf { id ->
                                   val group = selectionsByStation[id].orEmpty()
                                   // A row for each thing closed here, or about to be.
-                                  val closed = group.mapNotNull { s ->
-                                      com.stationly.core.repository.StationNoticeStore
-                                          .forBoard(stationNotices, s, kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
-                                          ?.title?.takeIf { it.isNotBlank() }?.let { s.station to it }
+                                  val nowMs = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+                                  val notices = group.map { s ->
+                                      com.stationly.core.repository.StationNoticeStore.forBoard(stationNotices, s, nowMs)
+                                  }
+                                  val closed = group.zip(notices).mapNotNull { (s, n) ->
+                                      n?.title?.takeIf { it.isNotBlank() }?.let { s.station to it }
                                   }.distinct().size
-                                  if (group.isEmpty()) 0 else closed + MultiLineBoardProcessor.blockCount(
+                                  // With every board hidden by a closure the card draws
+                                  // only its closure rows (Board.kt collapsedMessage).
+                                  val anyOpen = notices.any { it?.hides != true }
+                                  // Otherwise at least one row: with nothing departing
+                                  // the card says why in one (StationHeader's message).
+                                  if (group.isEmpty()) 0 else if (!anyOpen) closed else closed + maxOf(1, MultiLineBoardProcessor.blockCount(
                                       feeds = group.map { selection ->
                                           MultiLineBoardProcessor.Feed(
                                               stationId = selection.station,
@@ -568,7 +575,7 @@ fun SummaryScreen(
                                           )
                                       },
                                       isBus = MultiLineBoardProcessor.isBus(group.first().mode),
-                                  )
+                                  ))
                               }
                           }
                       }

@@ -64,6 +64,24 @@ enum TestConfig {
             nameContains: value("UITEST_STATION_NAME") ?? value("UITEST_STATION_QUERY") ?? "Oxford Circus"
         )
     }
+
+    // MARK: - Making room on a full account
+
+    /// The most stations an account may have (the app's quota). At this many,
+    /// "add a station" shows the limit notice instead of the picker.
+    static var stationLimit: Int { value("UITEST_STATION_LIMIT").flatMap(Int.init) ?? 4 }
+
+    /// The owner's station a test may delete to make room, and add back after
+    /// (owner, 2026-12-08: "you are free to delete a station and add it back").
+    /// Re-added with its first line and every direction, so pick one with
+    /// default settings. Only ever this station, never another.
+    static var spareStation: StationSpec {
+        StationSpec(
+            mode: value("UITEST_SPARE_MODE") ?? "DLR",
+            query: value("UITEST_SPARE_QUERY") ?? "East India",
+            nameContains: value("UITEST_SPARE_NAME") ?? value("UITEST_SPARE_QUERY") ?? "East India"
+        )
+    }
 }
 
 /// A station to add, described the way a person would find it.

@@ -35,7 +35,10 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 | I12-06 | Support funnel logging and What's new screen | Parity | Shared Kotlin + iOS marker + iPhone copy | **Device-verified 2026-11-30** (copy is a draft for the owner) |
 | I12-07 | Board order never syncs from an iPhone (AV2-11.51a) | Gap | Kotlin iosMain | Built (local), device test to do |
 | I12-08 | Widget pager remembers a position, not a platform | Gap | Swift (widget) | Built (local), device test to do |
-| I12-09 | "Rate Stationly" prompt at a good moment | New | Swift + shared + backend | **Device-verified 2026-11-30** (`prompts` UI suite: Apple's prompt shown when due; held back in quiet mode) |
+| I12-09 | "Rate Stationly" prompt at a good moment | New | Shared + backend | Now the shared `ReviewPrompter` (Android 2.0.1); on for iOS in backend defaults. **Device-verified 2026-12-08** (`prompts` suite) |
+| I12-15 | Screensaver designer on iPhone | Parity (2.0.1) | Shared + backend flag | `dream.designer` targets `ios`, on for iOS on staging. **Owner checked on the iPhone 2026-12-08**; one panel heading may be cut off (to check) |
+| I12-16 | Blank screen after a fast Back (both platforms) | Bug | Shared Kotlin | **Fixed and device-verified 2026-12-08** (`navigation` suite) |
+| I12-17 | Text missing when the app opens (iOS only, sometimes) | Bug | iOS | **Open**: not reproduced; investigating (below) |
 | I12-12 | Verified email accounts saved as "Unverified" (all platforms) | Bug | Backend + shared Kotlin | Built (local); backfill script ready for the owner |
 | I12-13 | Station closures on iOS (widget in Swift, flag for `ios`, live updates without FCM) | Parity (2.0) | Swift widget + shared Kotlin + backend | **Device-verified 2026-11-30** (board + widget at Penton Street, a real closure; live over the socket at Bow Church DLR via the `closure` UI suite, no REST call in between) |
 | I12-14 | Support prices in the buyer's currency (StoreKit `displayPrice`) | Parity (2.0 list) | Swift + shared | **Device-verified 2026-11-30** by the UI test suite (`SupportTests`: every tier shows an App Store price) |
@@ -45,6 +48,45 @@ Read with: [`ANDROID_2.0_RELEASE_RECORD.md`](ANDROID_2.0_RELEASE_RECORD.md) §12
 Owner actions are in §5. Items for 1.3 are in §6.
 
 ### Progress log (newest first)
+
+**2026-12-08, rebased on master and tested on the iPhone (staging).**
+Both `dev_ios_1_2` branches rebased (app on `master`, backend on `main`). The
+iOS-only rating ask was removed for the shared one (I12-09). Owner: the
+screensaver designer ships in 1.2 (I12-15), and the rating ask is on for iOS.
+Backend `dev_ios_1_2` deployed to staging with its normal script.
+- **Device suites, all green:** `regression` 10/10 (with `navigation`, 16),
+  `closure` 1/1, `prompts` 2/2, `badge` 1/1, and `stations`+`smoke` again on a
+  full account (spare station path, §4b of the UI test guide).
+- **I12-16 blank screen (owner found it, Android too):** Back on Profile, then a
+  second tap within ~0.2 s, popped home itself (the start destination) while
+  Profile slid away, leaving the NavHost empty. `AppNavigation.popFrom(route)`
+  now pops only while that route is on top; every Back uses it, and every push
+  from a screen goes through `navigateFrom`. The `navigation` suite reproduced
+  it before the fix and passes after. Not yet checked on an Android phone.
+- **Collapsed station with no departures** (owner): the card showed only its
+  name. It now says why under the name, in the board's own served words, as
+  an alert row: grey for calm states (night, early morning, offline), red
+  "no entry" for "Nothing departing right now", amber for disruption or
+  paused updates, red warning for a closure (with TfL's advice). Home reserves
+  a row for it, so nothing below jumps. Shared, so Android too.
+- **I12-17 text missing on open (owner, iOS only, sometimes):** every glyph
+  missing, shapes and icons drawn. Leading theory, NOT confirmed: the Compose
+  host is built during a background launch (prewarm, silent push, background
+  refresh), when GPU work is refused, and the broken glyph cache is reused
+  when the app comes to the front. A `devicectl --no-activate` launch was
+  activated within 0.5 s, so it did not test that. Owner: investigate more
+  before changing anything.
+- **Code review (2026-12-08), fixed:** an App Store purchase could play the
+  thank-you twice (once at purchase, again when a failed first verify was
+  resent): `StoreKitBridge.thankOnce` now remembers thanked transaction ids
+  durably, and shows the amount only for a buyer charged in pounds (the
+  sheet shows Apple's price, I12-14). The widget's per-page platform key
+  (I12-08) is now removed with its station. Home's collapsed-height budget
+  matches a station closed on every line. The widget build reads each
+  board's predictions once and the notices from one snapshot. Built for the
+  iPhone; not device-tested (owner: no more tests for now).
+- New in the test framework: `NavigationTests`, the spare-station path
+  (`homeWithRoom`), and `scripts/uitest/post_test_closure.sh` for `closure`.
 
 **2026-11-30, supporter badge survives a failed profile request (owner: "I
 want it fixed").** Found by the UI tests: a 429 (or any failed fetch) left
@@ -118,9 +160,9 @@ fetch waits a minute for its retry.
   step from the page SHOWN (intent carries `shown` and the section's keys;
   old archived intents fall back to the stored index).
 - **I12-09** Replaced on 2026-12-08 by the shared `ReviewPrompter` from Android
-  2.0.1 (`home.promo.review.*`); the iOS-only `ReviewPrompt` was removed. Off
-  for iPhone until `REVIEW_ASK_PLATFORMS=android,ios` (backend
-  `docs/STORE_RATING_ASK.md`). Check it on a device before turning it on.
+  2.0.1 (`home.promo.review.*`); the iOS-only `ReviewPrompt` was removed. The
+  backend default is now `REVIEW_ASK_PLATFORMS=android,ios` (owner,
+  2026-12-08); iOS 1.1 ignores the keys.
 - **I12-12** Backend `UserController.verifiedNow`: a "not verified" token for
   an email/password account is checked with `auth.getUser` (tested). App:
   `LoginViewModel` forces a fresh token after a reload shows verified, before

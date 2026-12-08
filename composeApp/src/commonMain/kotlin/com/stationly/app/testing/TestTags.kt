@@ -40,6 +40,8 @@ object TestTags {
         const val STATION_SETTINGS = "home.station.settings"
         /** One per station card; the label is the station name. */
         const val STATION_NAME = "home.station.name"
+        /** A collapsed station's "why nothing is departing" row. */
+        const val COLLAPSED_MESSAGE = "home.station.collapsed_message"
     }
 
     object Selection {
