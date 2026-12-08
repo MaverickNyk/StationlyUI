@@ -29,10 +29,12 @@ class DreamStationOptionsTest {
         line: String,
         direction: String,
         mode: String = "tube",
+        hub: String = "",
     ) = UserSelection(
         mode = mode,
         line = line,
         station = station,
+        parentStationId = hub,
         stationName = name,
         direction = direction,
         destinations = emptyList(),
@@ -83,14 +85,26 @@ class DreamStationOptionsTest {
      * value `loadDreamSnapshot` could then resolve to either pole.
      */
     @Test
-    fun `two poles of one bus stop are two choices, because the setting is a naptan`() {
+    fun `designer off - two poles of one bus stop are two choices, because the setting is a naptan`() {
         val options = dreamStationOptions(
             listOf(
-                board("490008805N", "Smithwood Close", "39", "inbound", mode = "bus"),
-                board("490012211N", "Smithwood Close", "39", "outbound", mode = "bus"),
+                board("490008805N", "Smithwood Close", "39", "inbound", mode = "bus", hub = "HUB1"),
+                board("490012211N", "Smithwood Close", "39", "outbound", mode = "bus", hub = "HUB1"),
             ),
+            byHub = false,
         )
         assertEquals(2, options.size)
+    }
+
+    @Test
+    fun `designer on (default) - two poles of one bus stop are one station, its hub`() {
+        val options = dreamStationOptions(
+            listOf(
+                board("490008805N", "Smithwood Close", "39", "inbound", mode = "bus", hub = "HUB1"),
+                board("490012211N", "Smithwood Close", "39", "outbound", mode = "bus", hub = "HUB1"),
+            ),
+        )
+        assertEquals(1, options.size)
     }
 
     @Test

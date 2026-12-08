@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Developer API: live TfL departure data as JSON | Stationly</title>
+    <meta name="description" content="The Stationly API serves real-time TfL departure data as clean JSON. Read the interactive reference and ask us for higher limits or integration help.">
+    <link rel="canonical" href="https://stationly.co.uk/developers/">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#080D1A">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Stationly">
+    <meta property="og:locale" content="en_GB">
+    <meta property="og:url" content="https://stationly.co.uk/developers/">
+    <meta property="og:title" content="Developer API: live TfL departure data as JSON | Stationly">
+    <meta property="og:description" content="The Stationly API serves real-time TfL departure data as clean JSON. Read the interactive reference and ask us for higher limits or integration help.">
+    <meta property="og:image" content="https://stationly.co.uk/og-image.png">
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
+    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Developers", "item": "https://stationly.co.uk/developers/"}]}]}</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/layout.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="icon" type="image/png" href="/assets/stationly_logo_web.png">
+    <link rel="apple-touch-icon" href="/assets/stationly_logo_web.png">
+</head>
+
+<body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="header">
+        <div class="container nav-container">
+            <a href="/" class="logo">
+                <img src="/assets/stationly_logo_web.png" alt="Stationly">
+                <span>Stationly</span>
+            </a>
+            <nav class="nav-links">
+                <a href="/" class="nav-btn">Home</a>
+                <a href="/developers/" class="nav-btn active">Developers</a>
+                <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+                <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+            </nav>
+            <button class="hamburger" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu" onclick="var h=this.closest('.header');this.setAttribute('aria-expanded', h.classList.toggle('nav-open'));">
+                <span></span><span></span><span></span>
+            </button>
+        </div>
+        <div class="mobile-menu" id="mobile-menu">
+            <a href="/" class="nav-btn">Home</a>
+            <a href="/developers/" class="nav-btn active">Developers</a>
+            <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+            <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+        </div>
+    </header>
+
+    <main id="main-content">
+        <div style="padding-top: 80px;">
+
+            <!-- Dev Hero -->
+            <div style="background: rgba(255,255,255,0.02); border-bottom: 1px solid rgba(255,255,255,0.06); padding: 3rem 0 2.5rem;">
+                <div class="container">
+                    <div class="dev-hero">
+                        <div>
+                            <div class="launch-badge" style="margin-bottom:1rem;">
+                                <span class="launch-dot"></span>
+                                API v1 · Live
+                            </div>
+                            <h1 style="font-size: 2.5rem; margin-bottom: 0.5rem;">Stationly Developer API</h1>
+                            <p style="max-width: 520px; margin-bottom: 0;">Real-time TfL departure data. Clean JSON, no wrappers, no nonsense. Base URL: <code class="dev-code-inline">api.stationly.co.uk</code></p>
+                        </div>
+                        <div class="dev-stats">
+                            <div class="dev-stat">
+                                <span class="dev-stat-val">REST</span>
+                                <span class="dev-stat-lbl">JSON API</span>
+                            </div>
+                            <div class="dev-stat">
+                                <span class="dev-stat-val">Live</span>
+                                <span class="dev-stat-lbl">TfL Feed</span>
+                            </div>
+                            <div class="dev-stat">
+                                <span class="dev-stat-val">Free</span>
+                                <span class="dev-stat-lbl">To explore</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Quick start -->
+                    <div class="dev-quickstart">
+                        <div class="dev-qs-label">Quick start</div>
+                        <div class="dev-codeblock">
+                            <div class="dev-codeblock-bar">
+                                <span class="dev-lang">curl</span>
+                                <span class="dev-endpoint">GET /departures/{station_id}</span>
+                            </div>
+                            <pre class="dev-pre"><code>curl https://api.stationly.co.uk/departures/940GZZLUPAC \
+  -H "Accept: application/json"</code></pre>
+                        </div>
+                    </div>
+
+                    <!-- API access note -->
+                    <div style="margin-top: 1.5rem; padding: 1.1rem 1.4rem; background: rgba(221,44,51,0.07); border: 1px solid rgba(221,44,51,0.2); border-radius: 10px; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;">
+                        <span style="font-size: 1.2rem;">🔑</span>
+                        <p style="margin: 0; font-size: 0.9rem; color: var(--text-muted); line-height: 1.6;">
+                            <strong style="color: var(--text-main);">Want to use our API?</strong> The public endpoints are open to explore. For dedicated access, higher rate limits, or integration support, just reach out at <a href="mailto:support@stationly.co.uk" style="color: var(--primary); text-decoration: none;">support@stationly.co.uk</a> and we'll get you sorted.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Live docs iframe -->
+            <div class="container-fluid" style="padding: 1.5rem 2rem;">
+                <div class="glass" style="padding: 0.75rem; overflow: hidden;">
+                    <div style="padding: 0.75rem 1rem; border-bottom: 1px solid rgba(255,255,255,0.06); display:flex; align-items:center; gap:0.75rem;">
+                        <span style="font-size:0.8rem; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.08em;">Interactive API Reference</span>
+                        <a id="api-docs-link" href="https://api.stationly.co.uk/docs" target="_blank" style="font-size:0.8rem; color:var(--primary); text-decoration:none; margin-left:auto;">Open in new tab ↗</a>
+                    </div>
+                    <div class="api-container">
+                        <iframe id="api-docs-iframe" src="https://api.stationly.co.uk/docs" style="width: 100%; height: 100%; border: none;"></iframe>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
+            <div class="footer-content">
+                <div class="footer-brand">
+                    <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
+                    <div style="opacity: 0.45; margin-top: 0.4rem; font-size: 0.82rem; line-height: 1.6;">Powered by TfL Open Data.<br>Contains OS data &copy; Crown copyright 2026.</div>
+                </div>
+                <div class="footer-links">
+                    <a href="/help/">Contact Us</a>
+                    <a href="/support/">Support Stationly</a>
+                    <a href="/privacy/">Privacy Policy</a>
+                    <a href="/terms/">Terms of Service</a>
+                    <a href="/developers/">Developers</a>
+                    <a href="/lines/">Lines we cover</a>
+                    <a href="#" onclick="manageCookies(event)">Cookie Settings</a>
+                </div>
+            </div>
+            <p class="footer-kept">Made in London. Kept free by the people who <span class="keep-together">use it. <a href="/support/">Thank you</a></span></p>
+            <div style="margin-top: 0.75rem; text-align: center; opacity: 0.3; font-size: 0.82rem;">
+                &copy; 2026 STATIONLY LTD. All rights reserved.
+            </div>
+        </div>
+    </footer>
+
+
+    <script src="/js/staging-banner.js" defer></script>
+    <script>
+        var docsUrl = (window.location.hostname === 'staging.stationly.co.uk' ? 'https://staging-api.stationly.co.uk' : 'https://api.stationly.co.uk') + '/docs';
+        document.getElementById('api-docs-iframe').src = docsUrl;
+        document.getElementById('api-docs-link').href = docsUrl;
+    </script>
+    <script src="/js/cookie-consent.js?v=2"></script>
+</body>
+
+</html>

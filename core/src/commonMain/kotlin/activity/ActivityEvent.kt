@@ -251,4 +251,13 @@ object ActivityEvents {
     /** Props: `via` (button | back). */
     const val WHATS_NEW_DISMISSED = "whats_new.dismissed"
     const val WHATS_NEW_SUPPORT_TAPPED = "whats_new.support_tapped"
+
+    // ── Store rating ────────────────────────────────────────────────────────
+    /**
+     * The store was asked for its rating card. Props: `trigger` (home |
+     * after_support), `result` (requested | unavailable). The store never says
+     * whether the card showed or what the person did, so this counts asks, not
+     * ratings.
+     */
+    const val REVIEW_REQUESTED = "review.requested"
 }

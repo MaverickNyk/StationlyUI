@@ -79,10 +79,12 @@ class BoardLabelsTest {
     fun `the stored picker name wins over everything`() {
         // The server decided this string and the user chose from it. Nothing
         // local may second-guess it, including the fallback table.
+        // The Circle is signed both ways by turns: the station's own word
+        // (stored) must beat the line table's.
         assertEquals(
-            "Clockwise",
+            "Eastbound",
             BoardLabels.forBoard(
-                board(line = "circle", direction = "inbound", directionName = "Clockwise")
+                board(line = "circle", direction = "inbound", directionName = "Eastbound")
             ).title,
         )
     }
@@ -103,15 +105,35 @@ class BoardLabelsTest {
     }
 
     @Test
-    fun `the fallback table follows the backend's own exceptions`() {
-        // District and Metropolitan are labelled the opposite way round from the
-        // east-west default; DLR the opposite of the north-south lines; the
-        // Circle has no bearing at all. Mirrors `getCompassDirection`.
-        assertEquals("Westbound", BoardLabels.compassFallback("district", "inbound", "tube"))
-        assertEquals("Eastbound", BoardLabels.compassFallback("metropolitan", "outbound", "tube"))
-        assertEquals("Northbound", BoardLabels.compassFallback("dlr", "inbound", "dlr"))
-        assertEquals("Clockwise", BoardLabels.compassFallback("circle", "inbound", "tube"))
-        assertEquals("Eastbound", BoardLabels.compassFallback("jubilee", "inbound", "tube"))
+    fun `the fallback table matches TfL's own platform signs`() {
+        // Mirrors the backend's `fallbackCompass` (directionSignService.ts), whose
+        // test pins the same rows to TfL's platform names (survey 2026-12-04).
+        val want = listOf(
+            Triple("hammersmith-city", "Westbound", "Eastbound"), // was flipped (King's Cross)
+            Triple("central", "Westbound", "Eastbound"),          // was flipped
+            Triple("waterloo-city", "Westbound", "Eastbound"),    // was flipped
+            Triple("piccadilly", "Westbound", "Eastbound"),       // was Southbound/Northbound
+            Triple("jubilee", "Northbound", "Southbound"),
+            Triple("metropolitan", "Northbound", "Southbound"),
+            Triple("district", "Westbound", "Eastbound"),
+            Triple("victoria", "Southbound", "Northbound"),
+            Triple("northern", "Southbound", "Northbound"),
+            Triple("bakerloo", "Southbound", "Northbound"),
+            Triple("elizabeth", "Eastbound", "Westbound"),
+            Triple("dlr", "Northbound", "Southbound"),
+            Triple("circle", "Westbound", "Eastbound"),           // was Clockwise: no platform says that
+            Triple("liberty", "Westbound", "Eastbound"),          // was Northbound/Southbound
+            Triple("mildmay", "Eastbound", "Westbound"),
+            Triple("windrush", "Northbound", "Southbound"),
+            Triple("suffragette", "Westbound", "Eastbound"),
+            Triple("lioness", "Southbound", "Northbound"),
+            Triple("weaver", "Southbound", "Northbound"),
+            Triple("tram", "Eastbound", "Westbound"),
+        )
+        for ((line, inbound, outbound) in want) {
+            assertEquals(inbound, BoardLabels.compassFallback(line, "inbound", "tube"), "$line inbound")
+            assertEquals(outbound, BoardLabels.compassFallback(line, "outbound", "tube"), "$line outbound")
+        }
     }
 
     @Test

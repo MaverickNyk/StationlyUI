@@ -27,7 +27,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
@@ -39,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -71,6 +71,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.stationly.app.ui.util.boardMarquee
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -1776,8 +1777,9 @@ internal fun BoardWarning(size: Dp, modifier: Modifier = Modifier) {
  * Scrolls the disruption reason when it does not fit. BACK ON (2026-08-03).
  *
  * It was briefly off, and the history matters because it is easy to reintroduce:
- * this strip used to live INSIDE the departure rows' scroller, and
- * `basicMarquee` animates continuously, which kept that whole subtree dirty
+ * this strip used to live INSIDE the departure rows' scroller, and a marquee
+ * (then `basicMarquee`, now [boardMarquee], 2026-12-04, see BoardMarquee.kt for
+ * the Android 9 crash) animates continuously, which kept that whole subtree dirty
  * every frame. The rows above it repainted at 60/120fps whether or not anything
  * had changed — and each row was then re-issuing ~800 `drawCircle` calls for its
  * dot grid. Together that is what made the in-card scroll feel clanky.
@@ -1891,7 +1893,7 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
                     // signal that there is more text.
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                        .then(if (STATUS_MARQUEE) Modifier.basicMarquee() else Modifier)
+                        .then(if (STATUS_MARQUEE) Modifier.boardMarquee() else Modifier)
                 )
             }
         }
@@ -1899,130 +1901,70 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
 }
 
 /**
- * The panel's scroll indicator, matching the Android board's.
+ * The panel's scroll indicator: the widget's thumb, always on.
  *
- * Only drawn when the rows actually overflow — `maxValue` is 0 when everything
- * fits, and a track with a full-length thumb is just a decoration that says
- * nothing. It exists to answer "is there more below?", which on a signage panel
- * with no other affordance is not obvious.
+ * Owner, 2026-12-04: the 2.0 bar (a lit amber thumb on an always-visible rail)
+ * was not liked; the widget's thumb (`drawable/scrollbar_thumb.xml`: a soft
+ * `#FFD54F` gradient, no rail) is. It was first made to fade like the widget's,
+ * but a fading bar only shows once somebody has already scrolled, so a user who
+ * never scrolls never learns there is more. Owner: "don't let the scrollbar
+ * disappear ever, it's anyway gradient". So:
+ * - 3dp wide, no rail;
+ * - the widget's gradient thumb, brighter (see [SCROLLBAR_PEAK_ALPHA]);
+ * - visible whenever the board has more rows than fit, and never otherwise.
  *
- * Amber rather than a system scrollbar: this sits ON the dot-matrix panel, where
- * a platform grey bar would look like a rendering artefact. It is drawn as a lit
- * rail in the same amber as the departures, so it belongs to the board rather
- * than floating over it.
+ * Only when the rows overflow by at least half a row: a board that visually
+ * fits routinely overflows by a pixel or two (2dp row spacing, whole-dp panel
+ * on a fractional-density viewport), and a bar that is always there answers
+ * nothing. `Int.MAX_VALUE` is [ScrollState]'s "not measured yet", not an
+ * enormous board; without that check the bar flickered on every card's first
+ * frame.
  *
- * **Visible whenever the board is scrollable, not only while it is moving.** It
- * was previously drawn at 45% of an already-translucent amber at rest, which on
- * a black panel is close enough to nothing that the answer to "is there more
- * below" arrived only after the user had already guessed and dragged. A hint
- * that appears in response to the action it exists to prompt is not a hint. It
- * still brightens under the finger, because knowing which of the two states you
- * are in is worth something.
- *
- * The thumb reads [ScrollState] inside a `drawBehind` lambda, so scrolling
- * invalidates the DRAW phase only. Reading `scroll.value` during composition
- * would recompose every row on every frame of a drag, which is the exact cost
- * the panel was rebuilt to avoid.
+ * The thumb is placed inside `drawBehind`, so scrolling invalidates the DRAW
+ * phase only, never the rows.
  */
 @Composable
 private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
-    // A single pixel of overflow is not "there is more below".
-    //
-    // `maxValue > 0` was the test, and it was true on boards that had nothing to
-    // scroll: the rows column carries 2dp inter-row spacing and the panel is
-    // sized in whole dp against a fractional-density viewport, so a board that
-    // visually fits routinely overflows by a pixel or two. The bar was therefore
-    // up almost always, which is exactly the state that makes a scroll hint
-    // meaningless — a permanent decoration cannot answer a question.
-    //
-    // Half a departure row is the threshold: less than that and there is no row
-    // hidden down there to go and find.
-    // `Int.MAX_VALUE` is `ScrollState`'s value for "not measured yet", not an
-    // enormous board. Without this the bar is composed on the first frame of
-    // every card and then withdrawn on the next, which is a flicker on boards
-    // that never scroll at all.
     val minOverflowPx = with(LocalDensity.current) { 13.dp.toPx() }
     if (scroll.maxValue == Int.MAX_VALUE || scroll.maxValue < minOverflowPx) return
 
-    // Brighter under the finger, and legible the rest of the time. The gap
-    // between the two states is deliberately small: this is a readout, and a
-    // readout that halves in brightness when you stop touching it is telling you
-    // about your finger rather than about the board.
-    val active = scroll.isScrollInProgress
-    val emphasis by animateFloatAsState(
-        targetValue = if (active) 1f else 0f,
-        animationSpec = tween(if (active) 120 else 520, easing = EaseInOut),
-        label = "scrollbar_emphasis",
-    )
     Box(
         modifier = modifier
-            // Pushed out over the panel's 8dp padding so it rides the black
-            // edge instead of sitting on top of the departure text. A scroll
-            // hint must not cost a row its last characters.
+            // Out over the panel's 8dp padding, on the black edge, so it never
+            // sits on a departure's last characters.
             .offset(x = 7.dp)
-            .width(4.dp)
+            .width(3.dp)
             .fillMaxHeight()
             .padding(vertical = 2.dp)
             .drawBehind {
                 val viewport = size.height
                 val overflow = scroll.maxValue
-                // Both are read at DRAW time, and either can have changed since
-                // the composition that decided to draw the bar at all: layout
-                // updates `maxValue` in the same frame, and the recomposition
-                // that would withdraw the bar happens in the NEXT one. So a
-                // board that has just stopped overflowing gets exactly one draw
-                // with `maxValue == 0` — and every ratio below is then 0/0.
-                //
-                // NaN is not survivable here, and `coerceIn` does not launder it
-                // (every comparison against NaN is false, so it passes straight
-                // through). Skia answers a gradient with a NaN endpoint by
-                // returning a null shader, and Kotlin/Native answers the null
-                // shader by aborting the process: "Can't wrap nullptr", on the
-                // first frame, every launch. It only became fatal when the thumb
-                // gained a gradient — the solid fill it replaced took the same
-                // NaN and quietly drew nothing.
+                // Both read at DRAW time: layout can set `maxValue` to 0 one frame
+                // before the recomposition that removes the bar. Every ratio
+                // below is then 0/0 = NaN, which `coerceIn` passes straight
+                // through; a gradient with a NaN end makes Skia return a null
+                // shader, and iOS aborts on it ("Can't wrap nullptr", first
+                // frame, every launch). Past crash: keep this guard.
                 if (viewport <= 0f || overflow <= 0) return@drawBehind
-                // Floor the thumb so a very long board still leaves something
-                // grabbable-looking rather than a single pixel.
+                // Floor, so a very long board still shows a thumb, not a pixel.
                 val minThumb = 26.dp.toPx()
-                // A viewport shorter than its own minimum thumb, which is not a
-                // hypothetical: `card.AnimatedVisibility` expands the body from
-                // ZERO, so every open sweeps the rows area up through the small
-                // heights, and the scrollbar draws on those frames because
-                // `maxValue` already says the content overflows.
-                //
-                // This crashed the app — `coerceIn(min, max)` throws when the
-                // range is empty, and here `max` is the viewport. It went
-                // unnoticed for as long as it did because the bar only draws on
-                // a board that OVERFLOWS, so a station had to be tall enough to
-                // scroll before its expand animation could reach the bug; the
-                // retained "Gone" blocks pushed King's Cross over that line.
-                //
-                // Skipping is the whole fix: there is nothing meaningful to say
-                // about scroll position in a strip shorter than one thumb, and
-                // the animation is past it within a frame or two.
+                // Opening a card expands it from ZERO height, so the strip passes
+                // through heights shorter than one thumb while `maxValue` already
+                // says it overflows. `coerceIn(min, max)` throws on that empty
+                // range: this crashed the app at King's Cross. Past crash: keep
+                // this guard. Nothing useful to draw there anyway.
                 if (viewport < minThumb) return@drawBehind
                 val content = viewport + overflow
-                val thumbHeight = (viewport * viewport / content)
-                    .coerceIn(minThumb, viewport)
+                val thumbHeight = (viewport * viewport / content).coerceIn(minThumb, viewport)
                 val progress = (scroll.value.toFloat() / overflow).coerceIn(0f, 1f)
                 val offsetY = (viewport - thumbHeight) * progress
                 val radius = size.width / 2f
-                // The unlit rail. Present at rest so the thumb has something to
-                // travel along and the bar reads as a scale rather than a mark.
-                drawRoundRect(
-                    color = BoardAmber.copy(alpha = 0.14f + 0.06f * emphasis),
-                    cornerRadius = CornerRadius(radius, radius),
-                )
-                // The thumb, lit. Ends slightly brighter than its middle, the
-                // way the panel's own rows fall off at their edges, so it reads
-                // as part of the same display.
                 drawRoundRect(
                     brush = Brush.verticalGradient(
                         colors = listOf(
-                            BoardAmber.copy(alpha = 0.95f),
-                            BoardAmber.copy(alpha = 0.72f + 0.28f * emphasis),
-                            BoardAmber.copy(alpha = 0.95f),
+                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA),
+                            ScrollThumb.copy(alpha = SCROLLBAR_PEAK_ALPHA),
+                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA),
                         ),
                         startY = offsetY,
                         endY = offsetY + thumbHeight,
@@ -2034,6 +1976,20 @@ private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
             }
     )
 }
+
+/** The widget thumb's colour, `#FFD54F` in `drawable/scrollbar_thumb.xml`. */
+private val ScrollThumb = Color(0xFFFFD54F)
+
+/**
+ * The thumb's centre and end alphas.
+ *
+ * The widget's drawable is 0x70 (44%) at the centre and clear at the ends. On
+ * the board's black panel that read as almost invisible (owner, 2026-12-04:
+ * "keep the scroll bar a bit bright"), so the board's thumb is brighter, and its
+ * ends stay faintly lit so the whole thumb shows. Same shape and colour.
+ */
+private const val SCROLLBAR_PEAK_ALPHA = 0.9f
+private const val SCROLLBAR_END_ALPHA = 0.3f
 
 /**
  * A "lit cell" strip on the dot-matrix panel. Matches the Android board's
@@ -2198,7 +2154,11 @@ private fun agoLabel(lastUpdated: Long, nowMs: Long): String {
  * The split (two-direction) hero uses this SAME height, so splitting never moves
  * anything below it.
  */
-private val HERO_HEIGHT = 94.dp
+// The content is centred in it, so the space is split evenly above the label
+// and below the chip. Measured on a Pixel 11 Pro (2026-12-04): at 96dp that is
+// ~15dp each, a little more than the 12dp at the sides. 94 read as cramped at
+// the bottom; 100 (~17dp) read as wasted space. Owner: enough margin, no waste.
+private val HERO_HEIGHT = 96.dp
 
 /**
  * Height of the hero's lower slot — platform chip or disruption reason.
@@ -2207,6 +2167,74 @@ private val HERO_HEIGHT = 94.dp
  * plus 2dp padding each side), so the chip was clipped in half by its own slot.
  */
 private val HERO_SLOT_HEIGHT = 24.dp
+
+/**
+ * Line height of the hero's two small texts: the label above the destination
+ * and the platform chip.
+ *
+ * Unset, they took the theme's body line (24sp) for 10-11sp text, and the hero's
+ * column came out taller than the card: the empty line space sat above the label
+ * and the chip was pushed down against the bottom edge (owner, 2026-12-04: "margin
+ * on top but very close to the bottom"). 14sp holds the glyphs and lets the column
+ * fit and centre, with even space above and below.
+ */
+private val HERO_SMALL_LINE = 14.sp
+
+/** The hero's height and its lower slot's height at the user's font size. */
+internal class HeroSizes(val height: Dp, val slot: Dp)
+
+/**
+ * [HERO_HEIGHT] and [HERO_SLOT_HEIGHT] grown by exactly as much as the hero's
+ * TEXT grows at the user's font size, and not at all at the default size.
+ *
+ * The two constants are dp, the text inside is sp. At a larger font size (seen
+ * on a Pixel 10, 2026-12-04) the label and destination grew, the card did not,
+ * and the last thing in the column, the platform chip, was pushed out of the
+ * card and cut in half.
+ *
+ * Measured, not estimated: the hero's lines are measured at the current font
+ * size and at 1.0 with the same style the Texts use, and only the DIFFERENCE is
+ * added, so at the default size the card is exactly what it was. Still one
+ * height for every state of the hero, so switching lines or losing the last
+ * train never moves the board below it; it changes only when the font size does.
+ */
+@Composable
+internal fun rememberHeroSizes(): HeroSizes {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val base = LocalTextStyle.current
+    return remember(density, base) {
+        val unscaled = androidx.compose.ui.unit.Density(density.density, 1f)
+        fun linePx(
+            size: androidx.compose.ui.unit.TextUnit,
+            d: androidx.compose.ui.unit.Density,
+            mono: Boolean = false,
+            small: Boolean = false,
+        ): Int =
+            measurer.measure(
+                "Ag",
+                base.merge(androidx.compose.ui.text.TextStyle(
+                    fontSize = size,
+                    fontFamily = if (mono) FontFamily.Monospace else null,
+                    lineHeight = if (small) HERO_SMALL_LINE else androidx.compose.ui.unit.TextUnit.Unspecified,
+                )),
+                maxLines = 1,
+                density = d,
+            ).size.height
+        // The tallest column of the hero, in the full-width sizes (the compact
+        // split hero uses smaller type and the SAME height, so this covers it).
+        // Left: label 10sp, destination 16sp, chip 11sp. Right: ETA 30sp, "min" 11sp.
+        fun neededPx(d: androidx.compose.ui.unit.Density): Int = maxOf(
+            linePx(10.sp, d, small = true) + linePx(16.sp, d) + linePx(11.sp, d, small = true),
+            linePx(30.sp, d, mono = true) + linePx(11.sp, d),
+        )
+        val extraPx = (neededPx(density) - neededPx(unscaled)).coerceAtLeast(0)
+        val slotExtraPx = (linePx(11.sp, density, small = true) - linePx(11.sp, unscaled, small = true)).coerceAtLeast(0)
+        with(density) {
+            HeroSizes(height = HERO_HEIGHT + extraPx.toDp(), slot = HERO_SLOT_HEIGHT + slotExtraPx.toDp())
+        }
+    }
+}
 
 /**
  * Reserved width for the ETA column — see the comment at its call site.
@@ -2284,15 +2312,18 @@ private fun NextDepartureRow(
         else -> homeConfig["board.hero.no_departures"] ?: "No departures reported yet"
     }
 
+    val sizes = rememberHeroSizes()
     Surface(
-        modifier = Modifier.fillMaxWidth().height(HERO_HEIGHT),
+        modifier = Modifier.fillMaxWidth().height(sizes.height),
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(if (closure != null) 1.5.dp else 1.dp, accent.copy(alpha = if (closure != null) 0.75f else 0.20f)),
     ) {
-        Box(modifier = Modifier.fillMaxWidth().background(accent.copy(alpha = if (closure != null) 0.16f else 0.05f))) {
+        Box(modifier = Modifier.fillMaxSize().background(accent.copy(alpha = if (closure != null) 0.16f else 0.05f))) {
             Row(
-                modifier = Modifier.fillMaxWidth()
+                // Full height, so CenterVertically centres the content in the
+                // card rather than in its own content-sized row at the top.
+                modifier = Modifier.fillMaxSize()
                     .padding(horizontal = if (compact) 9.dp else 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2322,6 +2353,10 @@ private fun NextDepartureRow(
                                     if (closure != null) "" else " \u00B7 NEXT DEPARTURE"
                             },
                             color = onSurfMute, fontSize = if (compact) 9.sp else 10.sp,
+                            // Tight, like the chip's: the theme's 24sp line left
+                            // ~7dp of empty line above 10sp capitals, so the card
+                            // looked padded at the top and cramped at the bottom.
+                            lineHeight = HERO_SMALL_LINE,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = if (compact) 0.8.sp else 1.1.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -2341,8 +2376,8 @@ private fun NextDepartureRow(
                     // nothing to ellipsise against and was hard-cut mid-word by
                     // the card's edge instead of truncating.
                     val platform = prediction?.platform?.takeIf { it.isNotBlank() && it != "null" }
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(HERO_SLOT_HEIGHT),
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxWidth().height(sizes.slot),
                         contentAlignment = Alignment.CenterStart
                     ) {
                         when {
@@ -2350,17 +2385,37 @@ private fun NextDepartureRow(
                                 color = onSurface.copy(alpha = 0.07f),
                                 shape = RoundedCornerShape(4.dp)
                             ) {
+                                val chipSize = if (compact) 10.sp else 11.sp
+                                val chipStyle = LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(
+                                    fontSize = chipSize, lineHeight = HERO_SMALL_LINE,
+                                    fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
+                                ))
+                                val chipMeasurer = rememberTextMeasurer()
+                                // The room inside the chip's own padding.
+                                val roomPx = with(LocalDensity.current) { (maxWidth - 14.dp).toPx() }
+                                // The longest wording that fits, down the same
+                                // ladder the board's platform headers use:
+                                // "Platform 2 (Westbound)" → "Plat. 2 (Westbound)"
+                                // → … → "Plat. 2". Ellipsising cut the direction
+                                // off at larger font sizes, the half that says
+                                // which way the train goes. Split mode starts one
+                                // rung down, as it always has: "Plat. 2" beats
+                                // "Platfor…" in half the width.
+                                val label = remember(platform, compact, roomPx, chipStyle) {
+                                    val variants = MultiLineBoardProcessor.headerVariants(platform)
+                                        .let { if (compact) it.drop(1).ifEmpty { it } else it }
+                                    variants.firstOrNull {
+                                        chipMeasurer.measure(it, chipStyle, maxLines = 1).size.width <= roomPx
+                                    } ?: variants.last()
+                                }
                                 Text(
-                                    // Half the width in split mode, so spend the
-                                    // boilerplate word rather than the number:
-                                    // "Plat. 2" beats "Platfor…".
-                                    if (compact) MultiLineBoardProcessor.headerVariants(platform)
-                                        .getOrElse(1) { platform }
-                                    else platform,
+                                    label,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
                                     color = onSurface.copy(alpha = 0.65f),
-                                    fontSize = if (compact) 10.sp else 11.sp,
+                                    fontSize = chipSize,
+                                    lineHeight = HERO_SMALL_LINE,
                                     fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp,
+                                    // Last resort only, on a very narrow screen.
                                     maxLines = 1, overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -2374,6 +2429,11 @@ private fun NextDepartureRow(
                                 reason,
                                 color = if (closure != null) onSurface else onSurfMute,
                                 fontSize = if (compact) 10.sp else 11.sp,
+                                // The slot grows by the CHIP's line (see
+                                // rememberHeroSizes); the theme's 24sp line
+                                // grows faster and outgrew it at large font
+                                // sizes. Same tight line as the chip.
+                                lineHeight = HERO_SMALL_LINE,
                                 fontWeight = FontWeight.Medium,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )

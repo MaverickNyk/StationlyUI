@@ -118,6 +118,12 @@ data class BoardPolicy(
     val dropdownCacheTtlMs: Long = 24L * 60 * 60 * 1000L,
     /** How long a board's route text is trusted before re-resolving. */
     val routeTextMaxAgeMs: Long = 14L * 24 * 60 * 60 * 1000L,
+    /**
+     * Route text (and cached picker lists) resolved before this instant is out
+     * of date, whatever its age: the backend changed what a direction is called
+     * (a corrected or newly learned platform sign, 2026-12-04). 0 = never.
+     */
+    val routeTextValidAfterMs: Long = 0L,
     /** Minimum interval between non-forced supporter status fetches. */
     val supportFetchIntervalMs: Long = 60_000L,
     /** Maximum forward walk days for the next peak fare window search. */
@@ -208,6 +214,7 @@ data class BoardPolicy(
         const val KEY_HERO_URGENCY_MIN = "board.hero.urgency_min"
         const val KEY_DROPDOWN_CACHE_TTL = "selection.dropdown.cache_ttl_ms"
         const val KEY_ROUTE_TEXT_MAX_AGE = "station.route_text.max_age_ms"
+        const val KEY_ROUTE_TEXT_VALID_AFTER = "station.route_text.valid_after_ms"
         const val KEY_SUPPORT_FETCH_INTERVAL = "support.fetch.min_interval_ms"
         const val KEY_EXPLORE_PEAK_HORIZON = "explore.fares.max_days_to_peak"
         const val KEY_WEATHER_REFRESH_INTERVAL = "weather.refresh_interval_ms"

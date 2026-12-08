@@ -434,13 +434,24 @@ helpers, or document why this surface needs to diverge.
   → 1 (32). Every duplicate in the launcher log was a pin from inside the app.
   Fix: `ACTION_PINNED` calls `WidgetPinner.showHomeScreen` first, a normal
   launcher resume (verified: 33, one copy, a later swipe-up added nothing),
-  and only while the app is VISIBLE behind the dialog. The Widgets screen never
-  hit it because `pinAndFinish` finishes as it asks, and there a second HOME
-  would only scroll the launcher away from the new widget. To
+  and only while the app is VISIBLE behind the dialog. To
   spot one: `dumpsys appwidget` lists the id once while two views show it, and
   the launcher's `dumpsys activity <launcher>` log shows two
   `AddWorkspaceItemsTask` lines with the same `appWidgetId`. Removing one copy
   of a duplicated id leaves the other working; remove both to clear it.
+- **Never go HOME before the user accepts a pin** (2026-12-04, Pixel 11 Pro,
+  Android 17). The launcher's confirm dialog is its own activity
+  (`QuickstepAddItemActivity`); the Widgets screen's `pinAndFinish` used to
+  start HOME 8 ms after the request, which covered the dialog: the user landed
+  on the home screen and no widget was added. Both routes now only `finish()`
+  and leave going home to `ACTION_PINNED` → `showHomeScreen`.
+  This does not depend on the launcher being kind: the `ACTION_PINNED`
+  callback is sent by ANDROID itself (`ShortcutRequestPinProcessor`
+  `PinItemRequestInner.accept` → `sendResultIntent`, system server), the moment
+  any launcher calls `PinItemRequest.accept()`, which is the only way a launcher
+  can complete a pin. The station binding (`bindPinned`) has relied on the same
+  callback since 2.0. Pixel is verified; other launchers are covered by the
+  framework, not by a device test.
 - **Only a press animates** (owner, 2026-11-23). Unlock and boot refresh via
   `triggerRefresh`, the same action with NO widget id; no id means no spinner,
   no `MIN_SPINNER_MS` hold and no roll. It used to spin every widget on each

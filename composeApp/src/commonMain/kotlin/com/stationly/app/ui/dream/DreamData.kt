@@ -85,24 +85,78 @@ data class DreamSnapshot(
  * never to that one board. The screensaver runs unattended; a panel that is
  * empty all night is worse than one showing the top station.
  *
- * ## Keyed on the naptan, not the hub
- * A bus hub's poles have different naptans and the setting stores one of them,
- * so this shows that pole. Widening to the hub would put the other side of the
- * road on a board the user chose one side of.
+ * ## The hub (designer on), or the stop (the old screensaver)
+ * With `dream.designer` on, a station is its hub (`groupingId`), as on the home
+ * screen and the widget: both sides of a road's bus stop, every line and
+ * direction the user follows there, are one board (owner, 2026-12-05). A
+ * stop's own code, which every setup saved before this holds, finds its hub,
+ * so an existing user's one-direction choice opens on the whole station.
+ *
+ * With it off ([byHub] false) this is exactly the old rule: the stop the
+ * setting names, and only it. A hub id (written by the designer) still finds
+ * its first stop rather than falling back to the top station.
  */
 fun dreamBoardsFor(
     selections: List<UserSelection>,
     preferredStationId: String?,
+    byHub: Boolean = true,
 ): List<UserSelection> {
-    val anchor = selections.firstOrNull { it.station == preferredStationId }
+    if (!byHub) {
+        val anchor = selections.firstOrNull { it.station == preferredStationId }
+            ?: selections.firstOrNull { it.groupingId == preferredStationId }
+            ?: selections.firstOrNull()
+            ?: return emptyList()
+        return selections.filter { it.station == anchor.station }
+    }
+    val anchor = selections.firstOrNull { it.groupingId == preferredStationId }
+        ?: selections.firstOrNull { it.station == preferredStationId }
         ?: selections.firstOrNull()
         ?: return emptyList()
-    return selections.filter { it.station == anchor.station }
+    return selections.filter { it.groupingId == anchor.groupingId }
 }
 
-fun loadDreamSnapshot(preferredStationId: String?): DreamSnapshot {
+/** One station's snapshot; [byHub] as in [dreamBoardsFor] (designer on: true). */
+fun loadDreamSnapshot(preferredStationId: String?, byHub: Boolean): DreamSnapshot =
+    loadDreamSnapshot(preferredStationId, Platform.sqlStorage.getAllSelections(), byHub)
+
+/**
+ * Which station each board space shows (plan §6). [requested] is one entry per
+ * board space, in layout order; [available] is the user's stations in home
+ * order ([dreamStationOptions]).
+ *
+ * - A chosen station that still exists keeps its space; the first space to ask
+ *   for a station gets it, so no station shows twice.
+ * - Every other space (not chosen, or chosen and since deleted) takes the next
+ *   station not already shown, in home order.
+ * - When none is left the space gets null, and the screensaver draws a clock
+ *   there rather than an empty panel.
+ *
+ * Pure: the whole rule is a unit test.
+ */
+fun resolveBoardStations(requested: List<String?>, available: List<String>): List<String?> {
+    val used = mutableSetOf<String>()
+    val pinned = requested.map { id -> id?.takeIf { it in available && used.add(it) } }
+    val spare = available.filter { it !in used }.iterator()
+    return pinned.map { it ?: if (spare.hasNext()) spare.next() else null }
+}
+
+/**
+ * One snapshot per board space, for a layout with several stations. One read
+ * of the user's boards for all of them; the per-board SQL reads are the same
+ * ones a single station makes. Null where [resolveBoardStations] found no
+ * station for the space.
+ */
+fun loadDreamSnapshots(requested: List<String?>): List<DreamSnapshot?> {
     val selections = Platform.sqlStorage.getAllSelections()
-    val boards = dreamBoardsFor(selections, preferredStationId)
+    val options = dreamStationOptions(selections)
+    val available = options.map { it.stationId }
+    return resolveBoardStations(canonicalStationIds(requested, options), available).map { id ->
+        id?.let { loadDreamSnapshot(it, selections, byHub = true) }
+    }
+}
+
+private fun loadDreamSnapshot(preferredStationId: String?, selections: List<UserSelection>, byHub: Boolean): DreamSnapshot {
+    val boards = dreamBoardsFor(selections, preferredStationId, byHub)
     val selection = boards.firstOrNull()
         ?: return DreamSnapshot(null, emptyList(), null)
 
@@ -144,7 +198,15 @@ fun loadDreamSnapshot(preferredStationId: String?): DreamSnapshot {
     val rowCap = UserSettings.configOf(selection.groupingId).rowCap
     // "X ago" should reflect when the data was last synced from the backend
     // (FCM landed / REST returned), NOT when this snapshot was loaded from SQL.
-    val lastUpdatedMs = Platform.sqlStorage.getLastUpdatedTimestamp(selection.station, selection.line, selection.direction)
+    // The NEWEST across every board this snapshot covers. With the designer a
+    // board is the whole hub (both poles of a bus stop, every line); reading
+    // only the first selection's showed a stale "X ago", and could raise
+    // signal-lost over a station that was half live (PR #111 review,
+    // 2026-12-08). The home board does the same for a grouped card.
+    val lastUpdatedMs = boards
+        .mapNotNull { Platform.sqlStorage.getLastUpdatedTimestamp(it.station, it.line, it.direction) }
+        .maxOrNull()
+        ?: Platform.sqlStorage.getLastUpdatedTimestamp(selection.station, selection.line, selection.direction)
         ?: Clock.System.now().toEpochMilliseconds()
     return DreamSnapshot(
         selection, predictions, lineStatus, feeds, rowCap, lastUpdatedMs,
@@ -160,20 +222,28 @@ fun loadDreamSnapshot(preferredStationId: String?): DreamSnapshot {
  * [dreamStationOptions] for why that distinction is the whole point.
  */
 data class DreamStationOption(
-    /** Exactly the value [DreamSettings.setStationId] stores. */
+    /** The station's hub (`groupingId`): the value a setup stores for it. */
     val stationId: String,
     val name: String,
     val mode: String,
     /** Every line tracked here, de-duplicated, in the order they were added. */
     val lines: List<String>,
+    /**
+     * Where the first board here heads ("towards Brixton"), or blank. Two bus
+     * stops across the road from each other share a name and their routes, so
+     * this is what tells them apart in a picker.
+     */
+    val towards: String = "",
+    /** The stop codes grouped here (both sides of a road's bus stop). */
+    val members: List<String> = emptyList(),
 )
 
 /**
  * The choices the screensaver's station picker can actually offer.
  *
  * ## One row per CHOICE, not one per board
- * The setting is a single station naptan, and [loadDreamSnapshot] resolves it
- * with `firstOrNull { it.station == id }`. The picker used to list
+ * The setting is a single station, and [loadDreamSnapshot] resolves it through
+ * [dreamBoardsFor]. The picker used to list
  * `getAllSelections()` raw — one row per (station, line, direction) — so at an
  * interchange it drew a row per tracked line per direction, all with the same
  * name, differing only in a subtitle.
@@ -183,27 +253,41 @@ data class DreamStationOption(
  * rather than the one the user chose. It was a picker offering a choice it had
  * no way to honour.
  *
- * Collapsing on [UserSelection.station] — the key the setting stores — makes the
- * rows and the outcomes one-to-one.
+ * Collapsing on the key the setting stores makes the rows and the outcomes
+ * one-to-one.
  *
- * ## Why the naptan and not the hub
- * Everywhere else in the app a "station" is the `groupingId`, the hub. Not here,
- * and deliberately: a bus hub's poles have different naptans, the naptan IS what
- * this setting stores, and `loadDreamSnapshot` matches on it. Grouping by hub
- * would offer one row whose stored value could resolve to either pole — which is
- * the same class of bug, one level up.
+ * ## The hub, as everywhere else
+ * A station is its `groupingId`, the hub, as on the home screen and the widget
+ * (owner, 2026-12-05: both sides of Smithwood Close are one board). The hub is
+ * what is stored now, and [dreamBoardsFor] shows every board at it, both poles
+ * of a bus stop included. Setups saved with one pole's naptan still find their
+ * hub (`canonicalStationIds`, and the naptan fallback in [dreamBoardsFor]).
  */
-fun dreamStationOptions(selections: List<UserSelection>): List<DreamStationOption> =
+fun dreamStationOptions(selections: List<UserSelection>, byHub: Boolean = true): List<DreamStationOption> =
     selections
-        .groupBy { it.station }
+        // Designer on: one per station as the home screen groups them (its
+        // hub), so the two sides of a bus stop are one board, not two (owner,
+        // 2026-12-05). Off: one per stop, exactly as the old picker was.
+        .groupBy { if (byHub) it.groupingId else it.station }
         .map { (stationId, boards) ->
             DreamStationOption(
                 stationId = stationId,
                 name = boards.first().stationName,
                 mode = boards.first().mode,
                 lines = boards.map { it.line }.distinct(),
+                towards = boards.map { it.directionTowards }.distinct().singleOrNull().orEmpty(),
+                members = boards.map { it.station }.distinct(),
             )
         }
+
+/**
+ * [requested] with every id made the station's own: a stop's code, which a
+ * setup saved before stations were grouped by hub, becomes the hub it is in.
+ */
+fun canonicalStationIds(requested: List<String?>, options: List<DreamStationOption>): List<String?> =
+    requested.map { id ->
+        id?.let { options.firstOrNull { o -> o.stationId == it || it in o.members }?.stationId ?: it }
+    }
 
 /**
  * How long the screensaver holds one platform before turning to the next.
@@ -220,4 +304,7 @@ fun dreamStationOptions(selections: List<UserSelection>): List<DreamStationOptio
  * Only applies when the screensaver is set to step. In scroll mode every
  * platform is already on screen and there is nothing to turn.
  */
-const val DREAM_PAGE_DWELL_MS: Long = 8_000L
+const val DREAM_PAGE_DWELL_MS: Long = 12_000L // room for the slow roll (owner, 2026-12-05)
+
+/** The old screensaver's dwell (designer off), unchanged. */
+const val DREAM_PAGE_DWELL_LEGACY_MS: Long = 8_000L

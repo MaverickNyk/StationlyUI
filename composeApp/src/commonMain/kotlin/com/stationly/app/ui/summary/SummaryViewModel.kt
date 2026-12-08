@@ -13,6 +13,7 @@ import com.stationly.core.repository.SelectionRepository
 import com.stationly.core.service.NetworkModule
 import com.stationly.core.usecase.FormatDeparturesUseCase
 import com.stationly.core.usecase.StationLifecycleUseCase
+import com.stationly.core.config.BoardPolicyStore
 import com.stationly.core.config.SduiConfig
 import com.stationly.core.config.BoardQuota
 import com.stationly.core.usecase.SyncPredictionsUseCase
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.stationly.app.platform.performHaptic
 import com.stationly.app.platform.HapticType
 import com.stationly.app.platform.getConnectivityFlow
@@ -159,6 +161,22 @@ class SummaryViewModel(
      */
     private val staleRefreshLock = Mutex()
 
+    // ── Route text backfill state ──────────────────────────────────────────
+    //
+    // Declared ABOVE `init` on purpose. `init` launches fetchHomeConfig on
+    // Main.immediate, which runs at once and reads these; declared below it they
+    // were still unset (null mutex, 0 instead of -1) and the app crashed on
+    // launch (Pixel 10 Pro Fold, 2026-12-04).
+
+    /** Serialises [backfillRouteText]: the launch pass and a cutoff-driven rerun. */
+    private val routeTextMutex = Mutex()
+
+    /**
+     * The rename cutoff the last [backfillRouteText] ran with; -1 until the
+     * first pass, which runs only once the boards are loaded.
+     */
+    private var routeTextCutoffSeen = -1L
+
     init {
         viewModelScope.launch { UserSettings.ensureLoaded() }
         // Before the first board is drawn, so a row that names its line uses
@@ -190,10 +208,10 @@ class SummaryViewModel(
             // overlaps with the screen composing, so it is deliberately the
             // first thing after the selections are known.
             refreshStaleBoards(selectionRepository.selections.value)
-            // After the departures. Both sides of an unlettered stop read "Bus 498" without it.
-            runCatching {
-                RouteTextBackfill.run(selectionRepository, oncePerProcess = true) { MultiLineBoardProcessor.isBus(it.mode) && RouteTextBackfill.lacksText(it) }
-            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            // After the departures. Both sides of an unlettered stop read "Bus 498"
+            // without it, and a board saved before a direction was renamed keeps
+            // the old name (King's Cross "Eastbound", 2026-12-04) until it runs.
+            backfillRouteText()
         }
         viewModelScope.launch {
             selectionRepository.selections.collect { newSelections ->
@@ -636,6 +654,42 @@ class SummaryViewModel(
         } catch (_: Exception) {}
     }
 
+    /**
+     * Fill in, or rename, what boards' directions are called. See
+     * [RouteTextBackfill]. Once per board per process.
+     */
+    private suspend fun backfillRouteText() = routeTextMutex.withLock {
+        // A cutoff newer than the last pass's: boards that pass answered may
+        // be outdated under it, so they are asked about again, not skipped as
+        // tried. Under the lock, so a pass still running cannot re-add them
+        // after the clear (code review, 2026-12-07).
+        val cutoff = BoardPolicyStore.current.routeTextValidAfterMs
+        if (routeTextCutoffSeen >= 0 && cutoff > routeTextCutoffSeen) RouteTextBackfill.forgetTried()
+        routeTextCutoffSeen = cutoff
+        runCatching {
+            RouteTextBackfill.run(selectionRepository, oncePerProcess = true) {
+                (MultiLineBoardProcessor.isBus(it.mode) && RouteTextBackfill.lacksText(it)) || RouteTextBackfill.isOutdated(it)
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    /**
+     * Adopt a home config, then rename boards if it moved the cutoff past the
+     * one the launch pass used.
+     *
+     * The launch pass runs once the boards load, in a different coroutine from
+     * this fetch, so it can read the policy BEFORE the served cutoff arrives.
+     * Without this the renamed direction showed only from the next cold start.
+     * Boards the launch pass already handled are not asked about twice.
+     */
+    private fun adoptHomeConfig(config: Map<String, String>) {
+        SduiConfig.refresh(config)
+        val seen = routeTextCutoffSeen
+        if (seen >= 0 && BoardPolicyStore.current.routeTextValidAfterMs > seen) {
+            viewModelScope.launch { backfillRouteText() }
+        }
+    }
+
     private suspend fun fetchHomeConfig() {
         // Cache-first (Android HomeConfigStore parity): cold launches render
         // last-synced SDUI copy instantly instead of flashing the hardcoded
@@ -650,7 +704,7 @@ class SummaryViewModel(
                     // written at the served reserve depth from the outset rather
                     // than at the compiled one for the first few frames — see
                     // BoardPolicyStore.
-                    SduiConfig.refresh(it)
+                    adoptHomeConfig(it)
                 }
         }
         try {
@@ -661,7 +715,7 @@ class SummaryViewModel(
             // retention, the "Gone" label, reserve depth, the freshness ladder
             // and the status severity order. Resolved and clamped once here;
             // every surface reads BoardPolicyStore.current from now on.
-            SduiConfig.refresh(config)
+            adoptHomeConfig(config)
         } catch (_: Exception) {}
     }
 
