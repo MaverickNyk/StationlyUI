@@ -4,36 +4,3 @@ window.toggleMenu = function () {
     const btn = header.querySelector('.hamburger');
     if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
-
-window.switchTab = function (tabId) {
-    document.querySelector('.header').classList.remove('nav-open');
-
-    document.querySelectorAll('.tab-content').forEach(tab => {
-        tab.classList.remove('active');
-    });
-
-    const targetTab = document.getElementById(tabId);
-    if (targetTab) targetTab.classList.add('active');
-
-    document.querySelectorAll('.nav-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.tab === tabId);
-    });
-
-    window.scrollTo(0, 0);
-
-    if (window.location.hash.substring(1) !== tabId) {
-        history.replaceState(null, null, '#' + tabId);
-    }
-}
-
-const initTabs = () => {
-    const hash = window.location.hash.substring(1);
-    const validTabs = ['home', 'developer', 'support'];
-    if (hash && validTabs.includes(hash)) window.switchTab(hash);
-};
-
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initTabs);
-} else {
-    initTabs();
-}
