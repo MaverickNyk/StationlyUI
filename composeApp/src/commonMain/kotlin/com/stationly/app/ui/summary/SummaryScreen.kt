@@ -73,6 +73,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -195,6 +197,7 @@ fun SummaryScreen(
     }
 
     Scaffold(
+        modifier = Modifier.testTag(TestTags.Home.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             SummaryTopBar(
@@ -548,12 +551,19 @@ fun SummaryScreen(
                               stationIds.filterNot { it in expandedIds }.sumOf { id ->
                                   val group = selectionsByStation[id].orEmpty()
                                   // A row for each thing closed here, or about to be.
-                                  val closed = group.mapNotNull { s ->
-                                      com.stationly.core.repository.StationNoticeStore
-                                          .forBoard(stationNotices, s, kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
-                                          ?.title?.takeIf { it.isNotBlank() }?.let { s.station to it }
+                                  val nowMs = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+                                  val notices = group.map { s ->
+                                      com.stationly.core.repository.StationNoticeStore.forBoard(stationNotices, s, nowMs)
+                                  }
+                                  val closed = group.zip(notices).mapNotNull { (s, n) ->
+                                      n?.title?.takeIf { it.isNotBlank() }?.let { s.station to it }
                                   }.distinct().size
-                                  if (group.isEmpty()) 0 else closed + MultiLineBoardProcessor.blockCount(
+                                  // With every board hidden by a closure the card draws
+                                  // only its closure rows (Board.kt collapsedMessage).
+                                  val anyOpen = notices.any { it?.hides != true }
+                                  // Otherwise at least one row: with nothing departing
+                                  // the card says why in one (StationHeader's message).
+                                  if (group.isEmpty()) 0 else if (!anyOpen) closed else closed + maxOf(1, MultiLineBoardProcessor.blockCount(
                                       feeds = group.map { selection ->
                                           MultiLineBoardProcessor.Feed(
                                               stationId = selection.station,
@@ -565,7 +575,7 @@ fun SummaryScreen(
                                           )
                                       },
                                       isBus = MultiLineBoardProcessor.isBus(group.first().mode),
-                                  )
+                                  ))
                               }
                           }
                       }
@@ -931,7 +941,7 @@ fun SummaryScreen(
                     strings = supportState.strings,
                     boardCount = boardCount,
                     amountLabel = supportState.config.defaultTier
-                        ?.let { formatMoney(it.amountMinor, supportState.config.currency) }
+                        ?.let { com.stationly.app.ui.support.tierPriceLabel(it, supportState.config.currency) }
                         ?: "",
                     onSupport = { support.openSheet(SheetSource.BANNER) },
                     onDismiss = { support.onBannerDismissed() },
@@ -1011,7 +1021,7 @@ private fun SummaryTopBar(
             val showBadge = supportState?.isSupporter == true &&
                 supportState.config.badge.showOnHome
 
-            IconButton(onClick = hapticClick(onClick = onNavigateToProfile), modifier = Modifier.padding(start = 8.dp)) {
+            IconButton(onClick = hapticClick(onClick = onNavigateToProfile), modifier = Modifier.testTag(TestTags.Home.PROFILE).padding(start = 8.dp)) {
                 Box(contentAlignment = Alignment.Center) {
                     if (photoUrl != null) {
                         coil3.compose.AsyncImage(
@@ -1072,7 +1082,7 @@ private fun SummaryTopBar(
                 onClick = hapticClick(onClick = onAddStation),
                 shape = CircleShape,
                 color = primary.copy(alpha = 0.10f),
-                modifier = Modifier.size(38.dp),
+                modifier = Modifier.testTag(TestTags.Home.ADD_STATION).size(38.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1083,7 +1093,7 @@ private fun SummaryTopBar(
                     )
                 }
             }
-            IconButton(onClick = hapticClick(onClick = onOpenHomeSettings), modifier = Modifier.padding(end = 6.dp)) {
+            IconButton(onClick = hapticClick(onClick = onOpenHomeSettings), modifier = Modifier.testTag(TestTags.Home.SETTINGS).padding(end = 6.dp)) {
                 Icon(
                     Icons.Rounded.Settings,
                     contentDescription = "Home settings",

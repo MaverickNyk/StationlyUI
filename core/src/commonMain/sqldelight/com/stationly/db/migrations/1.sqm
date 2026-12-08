@@ -52,12 +52,16 @@
 --   * **Android**, released at versionCode 2, created its database from the .sq
 --     as it was THEN — the eight-column `UserSelectionEntity`, no `direction` in
 --     any primary key, no activity table. That is what this file migrates.
---   * **iOS**, which has never shipped publicly, ran `Schema.create` against the
---     .sq as it is NOW. Its databases are stamped version 1 but already hold the
---     full current schema — every column, both new primary keys, and this table.
+--   * **iOS** 1.0 and 1.1 (on the App Store) ran `Schema.create` against a .sq
+--     that already had everything this file adds. Their databases are stamped
+--     version 1 but already hold the version 2 shape: every column, the new
+--     primary keys, and this table.
 --
--- So an iOS device reaching this migration is migrating a database that has
--- nothing to migrate. Left to run, the rebuild below would copy only the eight
+-- The iOS driver never sends those here: `IosV1Restamp` (iosMain wiring in
+-- `Database.ios.kt`, logic in commonMain) sees the version 2 shape and migrates
+-- them from 2. This guard is what remains for anything else that reaches this
+-- file already holding the table, which would otherwise be migrating a
+-- database that has nothing to migrate. Left to run, the rebuild below would copy only the eight
 -- columns an Android v1 row has and **silently destroy** everything an iOS user
 -- actually has: `parentStationId`, every filter, `viaKeys`, `patternIds`.
 --
@@ -71,10 +75,10 @@
 -- native driver wraps its own), so the failure rolls the whole thing back and
 -- the database is left exactly as it was.
 --
--- The recovery is the one iOS has had all along and has already used once:
--- **delete the app and reinstall.** Boards come back from the cloud on sign-in.
--- If you are reading this because of that error on an iOS device, that is what
--- happened and that is the fix.
+-- If you are reading this because of that error on an iOS device, the device
+-- had a database `IosV1Restamp` did not recognise (an August 2026 TestFlight
+-- build's, say). The recovery is: **delete the app and reinstall.** Boards come
+-- back from the cloud on sign-in.
 --
 -- ⚠️ Do NOT "fix" this by adding IF NOT EXISTS. That converts a loud, safe,
 -- rolled-back failure into a quiet one that proceeds to delete the user's

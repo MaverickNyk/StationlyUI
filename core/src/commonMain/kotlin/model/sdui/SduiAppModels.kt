@@ -700,6 +700,14 @@ data class UserProfileResponse(
 data class SupportMoneyView(
     /** Is the Supporter mark showing right now? The only field the UI branches on. */
     val isActiveSupporter: Boolean = false,
+    /**
+     * When this answer's badge ends, epoch ms; 0 when not active, or from a
+     * server that predates the field. Decided by the server (the app never
+     * learns the badge window). Lets the app keep a supporter's badge across a
+     * failed profile request without showing it past this instant; see
+     * `SupportState.serverActiveUntilMs`.
+     */
+    val activeUntilMs: Long = 0L,
     /** Lifetime contributions. Powers "you've done this {n} times" copy only. */
     val count: Int = 0,
     /** The most recent contribution, or empty. Never more than one. */

@@ -261,6 +261,7 @@ a real tablet.
 - Unfolded screen: tested by the owner (done). Tablet: layout tests only, no real tablet.
 - Ships in Android 2.0.1 with the flag off. Turn it on in prod only after that release is
   out, ideally for a staged rollout.
-- iOS: test the designer on an iPhone before adding `ios` to the flag's targets.
+- iOS: ships in iOS 1.2 (owner, 2026-12-08). `ios` is a target of the flag; on for iOS on
+  staging, off in prod until turned on. Test on the iPhone before turning it on in prod.
 - A later version may stop writing the old keys (§12.3 of the plan), once every live
   app reads `setup_v1`.

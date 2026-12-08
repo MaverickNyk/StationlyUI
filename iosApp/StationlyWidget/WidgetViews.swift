@@ -438,6 +438,9 @@ struct BoardMetrics {
     /// How many platform sections this canvas stacks — see [BoardLayout]. The
     /// board draws exactly this many headers whether or not it has platforms to
     /// put in them; see `BoardWidgetView.platformSections`.
+    /// The small family: the only one without a clock. Picks the narrow
+    /// wording of a station closure (`WidgetNotice.rowsNarrow`).
+    var isNarrow: Bool { !showsClock }
     var sectionCount: Int { layout == .split ? 2 : 1 }
 
     /// Departure cells one section has before the user's own depth is applied.
@@ -1017,6 +1020,9 @@ struct PlatformPagerHeader: View {
     let variants: [String]
     let page: Int
     let groupCount: Int
+    /// The section's platform keys in page order, so an arrow remembers where it
+    /// landed by key (I12-08). Empty means index only, as before.
+    var groupKeys: [String] = []
     let stationId: String
     /// Which pager this is. The large board stacks two and they hold separate
     /// positions, so an arrow has to name the one it belongs to — see
@@ -1094,7 +1100,9 @@ struct PlatformPagerHeader: View {
             stationId: stationId,
             section: section.rawValue,
             forward: !back,
-            groupCount: groupCount
+            groupCount: groupCount,
+            shown: page,
+            keys: groupKeys
         )) {
             Image(systemName: back ? "chevron.left" : "chevron.right")
                 .font(WidgetTheme.font(m.platform * 0.86, .bold))
@@ -1302,7 +1310,43 @@ private func boardAnimation(_ render: BoardRenderState, pageable: Bool) -> Anima
 struct DotMatrixStatusStrip: View {
     let data: WidgetData
     let m: BoardMetrics
+    /// The timeline entry's date, to judge whether a station notice still holds.
+    var now: Date = Date()
+    @ViewBuilder
     var body: some View {
+        // A station closure (I12-13) takes the strip, wearing a warning sign, as
+        // on Android (`BoardNotice.stripWith`: the notice, then the open line's
+        // status when one is still running).
+        if let notice = data.activeNotice(at: now), !notice.strip.isEmpty {
+            noticeStrip(notice)
+        } else {
+            lineStrip
+        }
+    }
+
+    private func noticeStrip(_ notice: WidgetNotice) -> some View {
+        LitCell(vPad: 2, hPad: m.rowPad) {
+            HStack(spacing: 4) {
+                WarningSign(size: m.status)
+                Text(notice.strip)
+                    .font(WidgetTheme.font(m.status, .bold))
+                    .foregroundColor(WidgetTheme.amber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
+                if !notice.stripText.isEmpty {
+                    Text(": \(notice.stripText)")
+                        .font(WidgetTheme.font(m.status))
+                        .foregroundColor(WidgetTheme.amber)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private var lineStrip: some View {
         // Resolved ONCE, and now by `StatusParts` rather than inline — the
         // fallback resolver needs the same split to tell a disrupted line from
         // a healthy one, and two implementations of "where does the colon go"
@@ -1652,7 +1696,8 @@ struct BoardWidgetView: View {
             return SectionRender(
                 token: token,
                 groups: groups,
-                page: WidgetBoardPage.clamp(render.page(token), groupCount: groups.count))
+                page: WidgetBoardPage.resolve(groups: groups, groupKey: render.pageKey(token),
+                                              index: render.page(token)))
         }
     }
 
@@ -1786,6 +1831,7 @@ struct BoardWidgetView: View {
                 variants: group.headerVariants,
                 page: section.page,
                 groupCount: section.groups.count,
+                groupKeys: section.groups.map(\.key),
                 stationId: data.stationId,
                 section: section.token,
                 m: metrics,
@@ -1870,6 +1916,19 @@ struct BoardWidgetView: View {
         // Xcode preview) would otherwise draw a LIT cell with nothing in it,
         // which is neither a message nor the dark placeholder the board uses
         // for "no train here" — just a gap.
+        } else if speaks, let lines = closureLines, index >= rows.count, index - rows.count < lines.count {
+            // A closed station (I12-13): the notice replaces the departures, the
+            // title between warning signs, then TfL's words or the short details,
+            // chosen in shared Kotlin for this width. Ahead of the board fallback
+            // ("no departures right now"), which would be true and misleading.
+            let line = index - rows.count
+            if line == 0 {
+                NoticeTitleCell(text: lines[0], m: metrics)
+            } else {
+                BoardMessageCell(text: lines[line], m: metrics)
+            }
+        } else if speaks, closureLines != nil {
+            EmptyRowCell(m: metrics)
         } else if speaks, let fallback, index == rows.count, !fallback.title.isEmpty {
             BoardMessageCell(text: fallback.title, m: metrics, emphasis: true)
         } else if speaks, let fallback, index == rows.count + 1, !fallback.detail.isEmpty {
@@ -1888,6 +1947,13 @@ struct BoardWidgetView: View {
     /// strip. It never drops below `maxRows - 1`, which is what makes a
     /// one-train platform draw a train, a dark cell and a strip rather than
     /// stretching one row across the panel.
+    /// A closed station's message: title, then its lines for this width. Nil
+    /// unless a still-valid notice closes every board here (I12-13).
+    private var closureLines: [String]? {
+        guard let notice = data.activeNotice(at: clock), notice.closed, !notice.title.isEmpty else { return nil }
+        return [notice.title] + (metrics.isNarrow ? notice.rowsNarrow : notice.rowsWide)
+    }
+
     private func rowCells(_ first: SectionRender?, slots: Int) -> Int {
         guard metrics.layout == .paged else { return metrics.rowsPerSection }
         let shown = min(first?.group?.rows.count ?? 0, slots)
@@ -1902,7 +1968,7 @@ struct BoardWidgetView: View {
     /// cell count exists to remove. On the large board it is a row in its own
     /// right and keeps its own height.
     private var statusStrip: some View {
-        DotMatrixStatusStrip(data: data, m: metrics)
+        DotMatrixStatusStrip(data: data, m: metrics, now: clock)
             .frame(minHeight: metrics.layout == .paged ? metrics.row + 10 : metrics.status + 8)
     }
 }
@@ -1977,6 +2043,43 @@ struct BoardMessageCell: View {
                 .minimumScaleFactor(0.75)
                 .frame(maxWidth: .infinity, alignment: .center)
         }
+    }
+}
+
+/// The amber warning sign a station closure wears (owner-approved look,
+/// 2026-11-25: amber signs round the title on board, widget and screensaver).
+struct WarningSign: View {
+    let size: CGFloat
+    var body: some View {
+        Image(systemName: "exclamationmark.triangle.fill")
+            .font(.system(size: size * 0.9, weight: .bold))
+            .foregroundColor(WidgetTheme.amber)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A closure message's title: bold, between two warning signs (one on the
+/// small widget, where the width is needed for the words). Android's
+/// `widget_warning_row_fill`.
+struct NoticeTitleCell: View {
+    let text: String
+    let m: BoardMetrics
+    var body: some View {
+        LitCell(hPad: m.rowPad) {
+            HStack(spacing: 6) {
+                Spacer(minLength: 0)
+                WarningSign(size: m.row)
+                Text(text)
+                    .font(WidgetTheme.font(m.row, .bold))
+                    .foregroundColor(WidgetTheme.amber)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                if !m.isNarrow { WarningSign(size: m.row) }
+                Spacer(minLength: 0)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
     }
 }
 

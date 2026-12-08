@@ -63,6 +63,37 @@ too (it reads `-staging` in the installed version name) unless you pass
 ## Before a build leaves internal testing
 Run [`RELEASE_REGRESSION.md`](RELEASE_REGRESSION.md): smoke for every build, full for every production release.
 
+## Open checks for the next Android release
+
+Shared code that changed for another platform and has **not** been tried on an
+Android phone yet. Do these on the Android phone (staging build, then the Play
+internal build) before the next Android release, then tick them here and
+delete the section once that release ships.
+
+### From iOS 1.2 (StationlyUI PR #115, merged into master after `0db09b0`)
+
+The next Android build from master includes these. To build Android without
+them, build from `0db09b0` (the last master commit before the merge).
+
+- [ ] **Blank screen after a fast Back** (`AppNavigation.kt`): on Profile,
+  press Back quickly, several times, then open other screens. Never a blank or
+  ghosted screen.
+- [ ] **Collapsed board card** (`Board.kt`): a collapsed board shows its most
+  important note first (closure, then disruption, signal lost, offline,
+  connecting, nothing departing, late night). "Nothing departing" is a red
+  note with a title only.
+- [ ] **Saving a board again** (`SelectionRepository.kt`): edit a board's
+  filters and save; still one board, its hub kept, nothing duplicated after a
+  restart.
+- [ ] **Sign-in and verified email** (`LoginScreen.kt`, `LoginViewModel.kt`):
+  sign up with email, verify, sign in. Profile shows Verified, not Unverified.
+- [ ] **Home and profile** (`SummaryScreen.kt`, `SummaryViewModel.kt`,
+  `ProfileScreen.kt`): boards load, refresh and reorder as before.
+- [ ] **Support and a Play purchase** (`Support*.kt`): the sheet shows the
+  tiers with prices, a license-tester purchase on staging is credited once,
+  the badge appears, and the support banner and profile card behave as before.
+- [ ] Full [`RELEASE_REGRESSION.md`](RELEASE_REGRESSION.md) as usual.
+
 ## Internal testing on Play
 
 1. `scripts/android-release.sh production --version-code N`. Play rejects any

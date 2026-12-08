@@ -51,6 +51,28 @@ class ColdProcessSaveTest {
     }
 
     @Test
+    fun `saving a board again keeps one row and never loses its hub`() = runBlocking {
+        // Review, 2026-12-08: a restore payload with a blank parentStationId
+        // must not erase the hub the device row carries.
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        StationlyDatabase.Schema.create(driver)
+        val db = StationlyDatabase(driver)
+        val disk = SqlStorage(db).apply { saveSelection(row("V1").copy(parentStationId = "HUB")) }
+        coldProcess()
+        val repo = repository(disk)
+        repo.saveSelection(row("V1"), null)
+        // The RAW table, not `getAllSelections`, which folds duplicates and
+        // prefers the hub on read, so would pass without the fix.
+        val raw = db.stationlyDatabaseQueries.selectAllSelections().executeAsList().filter { it.station == "V1" }
+        assertEquals(1, raw.size)
+        assertEquals("HUB", raw.single().parentStationId)
+        assertEquals("HUB", repo.selections.value.single { it.station == "V1" }.parentStationId)
+        // A newer, non-blank hub still wins.
+        repo.saveSelection(row("V1").copy(parentStationId = "HUB2"), null)
+        assertEquals("HUB2", disk.getAllSelections().single { it.station == "V1" }.parentStationId)
+    }
+
+    @Test
     fun `the first board of an empty account is saved`() = runBlocking {
         val disk = storage()
         coldProcess()
@@ -93,5 +115,36 @@ class ColdProcessSaveTest {
         val v1 = disk.getAllSelections().single()
         assertEquals("V1" to "Brixton", v1.station to v1.directionTowards)
         assertEquals(listOf("BRX"), v1.destinationIds)
+    }
+
+    @Test
+    fun `setting up a board that is already there never stores it twice`() = runBlocking {
+        // 2026-11-30, iPhone: a `profile` reconcile and the login restore both set
+        // up the same boards at sign-in, and the table held every board twice.
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        StationlyDatabase.Schema.create(driver)
+        val db = StationlyDatabase(driver)
+        coldProcess()
+        val repo = repository(SqlStorage(db))
+        // The reconcile's pass, then the restore's, over the same three boards.
+        repeat(2) { listOf("V1", "V2", "V3").reversed().forEach { repo.saveSelection(row(it), null) } }
+
+        assertEquals(listOf("V1", "V2", "V3"), repo.selections.value.map { it.station }, "cache: once each, in order")
+        // The RAW table, not `getAllSelections`, which folds duplicates on read.
+        assertEquals(
+            listOf("V1", "V2", "V3"),
+            db.stationlyDatabaseQueries.selectAllSelections().executeAsList().map { it.station },
+            "disk: once each",
+        )
+    }
+
+    @Test
+    fun `a re-save takes the newer copy of the board`() = runBlocking {
+        val disk = storage()
+        coldProcess()
+        val repo = repository(disk)
+        repo.saveSelection(row("V1"), null)
+        repo.saveSelection(row("V1").copy(directionTowards = "Brixton"), null)
+        assertEquals("Brixton", disk.getAllSelections().single().directionTowards)
     }
 }

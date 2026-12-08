@@ -63,14 +63,17 @@ object StationlyAuth {
     /**
      * Whether the backend route at [path] sits behind `validateUserToken`.
      *
-     * Everything under `/user/`, and the one route outside it this client calls.
-     * Missing that one meant every Play purchase was refused with a 401, so it
-     * was never recorded and Google refunded it. The backend has others
-     * (`/sdui/app/profile/:uid`, `/device/register`): add a route here when a
-     * shared call to it is added.
+     * Everything under `/user/`, and the two store-verify routes outside it.
+     * Missing `verify-play` meant every Play purchase was refused with a 401, so
+     * it was never recorded and Google refunded it. `verify-iap` needs it from
+     * I12-02 on: the backend credits the token's account only. The backend has
+     * others (`/sdui/app/profile/:uid`, `/device/register`): add a route here
+     * when a shared call to it is added.
      */
     internal fun needsUserToken(path: String): Boolean =
-        path.contains("/user/") || path.endsWith("/support-money/verify-play")
+        path.contains("/user/") ||
+            path.endsWith("/support-money/verify-play") ||
+            path.endsWith("/support-money/verify-iap")
 
     val Plugin = plugin(
         apiKey = { Platform.getApiKey() },

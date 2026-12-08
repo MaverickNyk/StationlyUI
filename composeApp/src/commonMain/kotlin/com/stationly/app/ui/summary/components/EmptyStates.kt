@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,7 +94,7 @@ fun EmptyStationsState(
                 )
                 Button(
                     onClick = onNavigateToSelection,
-                    modifier = Modifier.size(80.dp),
+                    modifier = Modifier.testTag(TestTags.Home.EMPTY_ADD).size(80.dp),
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = primary,

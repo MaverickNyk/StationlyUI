@@ -98,3 +98,7 @@ xcuserdata/
 *.xcuserstate
 IDEWorkspaceChecks.plist
 qa-out/
+
+# Device UI tests: the local account and station settings (may hold a test
+# account's password). The template, uitest.local.example, is committed.
+iosApp/StationlyUITests/uitest.local

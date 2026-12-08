@@ -8,9 +8,8 @@
 
 > **2026-11-26: Android 2.0 build 9 on internal testing, upgrade run passed.**
 > Read [`../ANDROID_2.0_RELEASE_RECORD.md`](../ANDROID_2.0_RELEASE_RECORD.md).
-> **Q5 (iOS database) is deferred by the owner.** The branch is merged into
-> `master` with `scripts/ios-q5-guard.sh` refusing every scripted iOS build
-> until the fix (with its `Q5_FIXED` marker) lands: release record §12.1.
+> **Q5 (iOS database): fixed on `dev_ios_1_2` (2026-11-30, I12-01),** see
+> release record §12.1. The `scripts/ios-q5-guard.sh` tripwire is removed there.
 
 ```
 SPRINT:            5-6 — release surfaces + rollout (sprints 1-4 complete)

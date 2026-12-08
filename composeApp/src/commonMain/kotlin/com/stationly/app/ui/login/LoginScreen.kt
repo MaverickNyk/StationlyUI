@@ -35,6 +35,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
@@ -181,11 +183,12 @@ private fun SocialSignInButton(
     border: androidx.compose.foundation.BorderStroke? = null,
     labelWeight: FontWeight = FontWeight.SemiBold,
     labelSize: TextUnit = 15.sp,
+    testTag: String,
     leading: @Composable (content: Color) -> Unit,
 ) {
     Button(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(height),
+        modifier = Modifier.testTag(testTag).fillMaxWidth().height(height),
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
         elevation = ButtonDefaults.buttonElevation(
@@ -212,6 +215,7 @@ private fun SocialSignInButton(
 private fun AppleButton(label: String, onClick: () -> Unit) {
     val isDark = isDarkTheme()
     SocialSignInButton(
+        testTag = TestTags.Login.APPLE,
         label = label,
         container = if (isDark) Color.White else Color.Black,
         content = if (isDark) Color.Black else Color.White,
@@ -243,6 +247,7 @@ private fun AppleButton(label: String, onClick: () -> Unit) {
 private fun GoogleButton(label: String, onClick: () -> Unit, primary: Boolean = false) {
     val isDark = isDarkTheme()
     SocialSignInButton(
+        testTag = TestTags.Login.GOOGLE,
         label = label,
         container = if (isDark) Color(0xFF1C1C1E) else Color.White,
         content = if (isDark) Color.White else Color(0xFF1F1F1F),
@@ -284,7 +289,9 @@ private fun AuthField(
     onImeAction: () -> Unit = {},
     focusRequester: FocusRequester? = null,
     fieldError: String? = null,
-    helpText: String? = null
+    helpText: String? = null,
+    /** For the device UI tests: `auth.field.<served field id>`. */
+    testTag: String? = null,
 ) {
     val bringIntoView = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
@@ -294,6 +301,7 @@ private fun AuthField(
             onValueChange = onValueChange,
             label = { Text(label, fontSize = 14.sp) },
             modifier = Modifier
+                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
                 .fillMaxWidth()
                 .bringIntoViewRequester(bringIntoView)
                 .onFocusEvent { state ->
@@ -357,7 +365,7 @@ private fun AuthField(
 @Composable
 private fun ErrorBanner(message: String) {
     Surface(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().testTag(TestTags.Login.ERROR),
         color = MaterialTheme.colorScheme.error.copy(0.10f),
         shape = RoundedCornerShape(10.dp),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(0.22f))
@@ -371,7 +379,7 @@ private fun ErrorBanner(message: String) {
 
 @Composable
 private fun BackButton(onClick: () -> Unit) {
-    IconButton(onClick, Modifier.size(44.dp).background(White10, CircleShape)) {
+    IconButton(onClick, Modifier.testTag(TestTags.Login.BACK).size(44.dp).background(White10, CircleShape)) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onBackground, modifier = Modifier.size(20.dp))
     }
 }
@@ -559,7 +567,8 @@ private fun SduiFormContent(
                 onImeAction = if (isLastField) { { doSubmit() } } else { { focusRequesters.getOrNull(index + 1)?.requestFocus() } },
                 focusRequester = focusRequesters.getOrNull(index),
                 fieldError = fieldErrors[field.id],
-                helpText = field.helpText
+                helpText = field.helpText,
+                testTag = TestTags.Login.FIELD_PREFIX + field.id,
             )
         }
 
@@ -592,7 +601,7 @@ private fun SduiFormContent(
                 (!isRegister || confirmPw.isNotBlank()) &&
                 (!isRegister || termsAccepted)
             Spacer(Modifier.height(2.dp))
-            PrimaryButton(submitBtn.label, enabled = allFilled) { doSubmit() }
+            PrimaryButton(submitBtn.label, enabled = allFilled, modifier = Modifier.testTag(TestTags.Login.SUBMIT)) { doSubmit() }
         }
 
         AnimatedVisibility(!error.isNullOrBlank(), enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
@@ -781,7 +790,7 @@ private fun LandingContent(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
-                    onEmailClick, Modifier.fillMaxWidth().height(52.dp),
+                    onEmailClick, Modifier.testTag(TestTags.Login.EMAIL).fillMaxWidth().height(52.dp),
                     shape = RoundedCornerShape(14.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, AmberDim),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Amber)
@@ -792,7 +801,7 @@ private fun LandingContent(
                     Text(
                         "Create account",
                         color = Amber, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClick = onRegisterClick).padding(vertical = 6.dp, horizontal = 6.dp)
+                        modifier = Modifier.testTag(TestTags.Login.REGISTER).clickable(onClick = onRegisterClick).padding(vertical = 6.dp, horizontal = 6.dp)
                     )
                 }
             }
@@ -860,7 +869,7 @@ private fun StationlyBrandLockup() {
 private fun OtherWaysToggle(expanded: Boolean, chevronRotation: Float, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 12.dp)
+        modifier = Modifier.testTag(TestTags.Login.OTHER_WAYS).clickable(onClick = onClick).padding(vertical = 8.dp, horizontal = 12.dp)
     ) {
         Text(
             if (expanded) "Hide other options" else "Other ways to sign in",
@@ -1035,7 +1044,7 @@ fun LoginScreen(
         else                   -> onNavigateToLogin()
     }
 
-    Box(Modifier.fillMaxSize().background(BgColor)) {
+    Box(Modifier.fillMaxSize().background(BgColor).testTag(TestTags.Login.SCREEN)) {
         SubtleBackground()
 
         when (screenType) {

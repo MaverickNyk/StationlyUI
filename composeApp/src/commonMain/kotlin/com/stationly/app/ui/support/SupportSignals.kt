@@ -117,7 +117,8 @@ object SupportReturn {
  * Every wording is a home-config key with a compiled fallback, like the rest
  * of the support copy, and follows the same voice rules (no dashes).
  *
- * Raised today by Android's Play Billing. iOS keeps StoreKit's own alerts.
+ * Raised by Android's Play Billing and, from iOS 1.2, by StoreKit (through
+ * `StoreKitBridge.postNotice`), replacing the hard-coded alerts it showed.
  */
 enum class StoreNotice(
     /** The home-config key whose value replaces [fallback]. */

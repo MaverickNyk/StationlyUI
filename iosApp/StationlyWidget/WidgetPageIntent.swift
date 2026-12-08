@@ -119,6 +119,28 @@ enum WidgetBoardPage {
         return out
     }
 
+    /// Every section's remembered platform key, beside [storedPages].
+    static func storedPageKeys(_ stationId: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for section in BoardSection.all {
+            if let k = defaults?.string(forKey: AppGroupKeys.pageGroupKey(key(stationId), section.rawValue)), !k.isEmpty {
+                out[section.rawValue] = k
+            }
+        }
+        return out
+    }
+
+    /// Which page to show: the one holding the remembered platform [groupKey]
+    /// if it is still on the board, else the remembered [index] clamped. The
+    /// same rule as `PlatformPages.resolve` (core), which the Android widget
+    /// uses (I12-08).
+    static func resolve(groups: [BoardGroup], groupKey: String?, index: Int) -> Int {
+        if let groupKey, !groupKey.isEmpty, let found = groups.firstIndex(where: { $0.key == groupKey }) {
+            return found
+        }
+        return clamped(index, groups.count)
+    }
+
     /// Normalise a stored page against a group count — see [clamped].
     static func clamp(_ page: Int, groupCount: Int) -> Int { clamped(page, groupCount) }
 
@@ -132,12 +154,19 @@ enum WidgetBoardPage {
     /// section, because they answer "did a finger just move something" — a
     /// question the whole board's transition asks once. The section that did not
     /// move keeps its row identities and therefore does not animate anyway.
+    ///
+    /// [shown] is the page the widget is SHOWING, which since I12-08 can differ
+    /// from the stored index (the shown page is found by key). Stepping from the
+    /// stored index instead would jump somewhere the user was not looking.
+    /// [landingKeys] are the section's platform keys in page order, so the page
+    /// landed on is remembered by key as well as by index.
     @discardableResult
     static func move(_ stationId: String, section: BoardSection = .single,
-                     forward: Bool, groupCount: Int) -> Int {
+                     forward: Bool, groupCount: Int,
+                     from shown: Int? = nil, landingKeys: [String] = []) -> Int {
         let d = defaults
         let pageKey = AppGroupKeys.page(key(stationId), section.rawValue)
-        let current = clamped(d?.integer(forKey: pageKey) ?? 0, groupCount)
+        let current = clamped(shown ?? (d?.integer(forKey: pageKey) ?? 0), groupCount)
         let next = wrapped(current + (forward ? 1 : -1), groupCount)
         // A single-platform section is the only board that cannot move, and it
         // draws no arrows — so this guard is reached by nothing a user can tap.
@@ -145,6 +174,12 @@ enum WidgetBoardPage {
         // and the render after it would push a board that had not moved.
         guard next != current else { return current }
         d?.set(next, forKey: pageKey)
+        let groupKeyKey = AppGroupKeys.pageGroupKey(key(stationId), section.rawValue)
+        if landingKeys.indices.contains(next), !landingKeys[next].isEmpty {
+            d?.set(landingKeys[next], forKey: groupKeyKey)
+        } else {
+            d?.removeObject(forKey: groupKeyKey)
+        }
         d?.set(forward, forKey: AppGroupKeys.pageDirection(key(stationId)))
         // Stamped with the move so the render that follows knows an ARROW
         // caused it and pushes rather than relighting — see [lastMoveAt].
@@ -152,15 +187,12 @@ enum WidgetBoardPage {
         return next
     }
 
-    /// The page is an INDEX, and platforms are not stable positions: a station
-    /// whose Platform 4 goes quiet drops from three groups to two, and every
-    /// index after it shifts. Clamping is the whole answer for a page nobody
-    /// just pressed — a widget parked on the third page lands on the last
-    /// platform there is rather than on nothing, and one tap puts it where the
-    /// user wants. Keying the page on the platform LABEL was the alternative and
-    /// buys nothing: the arrows have to walk an ordered list either way, and a
-    /// label that vanishes overnight leaves the same problem with more
-    /// bookkeeping.
+    /// The FALLBACK reading of a page, when its remembered platform has gone (see
+    /// [resolve]): a widget parked on the third page lands on the last platform
+    /// there is rather than on nothing, and one tap puts it where the user wants.
+    /// Keying alone was once judged not worth it; the QA sweep (2026-11-23) found
+    /// index-only paging switching a bus widget to the other side of the road
+    /// after a refresh, under the same title.
     private static func clamped(_ page: Int, _ groupCount: Int) -> Int {
         guard groupCount > 0 else { return 0 }
         return min(max(0, page), groupCount - 1)
@@ -218,13 +250,26 @@ struct MovePlatformPageIntent: AppIntent {
     @Parameter(title: "Groups")
     var groupCount: Int
 
+    /// The page on screen when the arrow was tapped (I12-08). -1 = unknown
+    /// (an intent archived by an older build): step from the stored index.
+    @Parameter(title: "Shown", default: -1)
+    var shown: Int
+
+    /// The section's platform keys in page order, joined by U+001F (a unit
+    /// separator no key contains), so the page landed on is remembered by key.
+    @Parameter(title: "Keys", default: "")
+    var keys: String
+
     init() {}
 
-    init(stationId: String, section: String = "", forward: Bool, groupCount: Int) {
+    init(stationId: String, section: String = "", forward: Bool, groupCount: Int,
+         shown: Int = -1, keys: [String] = []) {
         self.stationId = stationId
         self.section = section
         self.forward = forward
         self.groupCount = groupCount
+        self.shown = shown
+        self.keys = keys.joined(separator: "\u{1F}")
     }
 
     /// Two `UserDefaults` writes and nothing else, on purpose.
@@ -244,7 +289,9 @@ struct MovePlatformPageIntent: AppIntent {
     /// immediate in the normal one.
     func perform() async throws -> some IntentResult {
         WidgetBoardPage.move(stationId, section: BoardSection(rawValue: section) ?? .single,
-                             forward: forward, groupCount: groupCount)
+                             forward: forward, groupCount: groupCount,
+                             from: shown >= 0 ? shown : nil,
+                             landingKeys: keys.isEmpty ? [] : keys.components(separatedBy: "\u{1F}"))
         return .result()
     }
 }

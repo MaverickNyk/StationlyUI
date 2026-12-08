@@ -660,6 +660,43 @@ targets:
         Release Production:
           APS_ENVIRONMENT: production
 
+  # ── Device UI tests (XCUITest) ──
+  #
+  # Drives the real app on the connected iPhone: never a simulator (owner rule,
+  # and the widget, App Group, push and Keychain behave differently there).
+  # Run through `scripts/ios-uitest.sh`, which picks the suite; the guide is
+  # docs/IOS_UI_TESTS.md.
+  #
+  # A UI test bundle is a separate process. It cannot link composeApp or call
+  # the app's code: everything it knows about the app is what the app exposes
+  # to accessibility (Compose `Modifier.testTag` → `accessibilityIdentifier`)
+  # plus the launch arguments the app chooses to read.
+  StationlyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: StationlyUITests
+        excludes:
+          - "**/*.md"
+          - "**/*.conf"
+          - "**/*.local"
+    dependencies:
+      - target: iosApp
+    settings:
+      base:
+        # Under the app's own id, so one provisioning wildcard covers both and
+        # the runner can never be mistaken for a shipping app.
+        PRODUCT_BUNDLE_IDENTIFIER: $(STATIONLY_BUNDLE_BASE)$(STATIONLY_BUNDLE_SUFFIX).uitests
+        TEST_TARGET_NAME: iosApp
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: 7T7D5LLYSL
+        # Hand-written Swift only; nothing to share with the app.
+        ENABLE_TESTING_SEARCH_PATHS: YES
+
 # Explicit shared schemes — required because the 4 custom config names above
 # (Debug/Release × Staging/Production) leave xcodegen unable to auto-pick a
 # default debug/release config, so it otherwise generates NO scheme and Xcode's
@@ -698,3 +735,21 @@ schemes:
       config: Debug Staging
     archive:
       config: Release Staging
+  # The device UI test scheme. Staging only, by design: the tests sign in,
+  # sign out, add and remove stations, and must never touch production data.
+  # `scripts/ios-uitest.sh` builds once (build-for-testing) and runs suites
+  # from it (test-without-building), so picking another suite never rebuilds.
+  iosApp UITests:
+    build:
+      targets:
+        iosApp: all
+        StationlyWidget: all
+        StationlyUITests: [test]
+    run:
+      config: Debug Staging
+    test:
+      config: Debug Staging
+      gatherCoverageData: false
+      targets:
+        - name: StationlyUITests
+          parallelizable: false
