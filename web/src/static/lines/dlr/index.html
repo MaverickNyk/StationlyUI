@@ -24,8 +24,22 @@
     <link rel="stylesheet" href="/css/base.css">
     <link rel="stylesheet" href="/css/layout.css">
     <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/lines.css">
+    <link rel="stylesheet" href="/css/status.css">
     <link rel="icon" type="image/png" href="/assets/stationly_logo_web.png">
     <link rel="apple-touch-icon" href="/assets/stationly_logo_web.png">
+    <script>
+        /* Put the visitor's own store first. On Android, Google Play moves in front of App Store. */
+        (function () {
+            if (!/Android/i.test(navigator.userAgent || '')) return;
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('.store-badges').forEach(function (group) {
+                    var play = group.querySelector('.store-badge-play');
+                    if (play && play.previousElementSibling) group.insertBefore(play, group.firstElementChild);
+                });
+            });
+        })();
+    </script>
 </head>
 
 <body>
@@ -39,6 +53,8 @@
             </a>
             <nav class="nav-links">
                 <a href="/" class="nav-btn">Home</a>
+                <a href="/status/" class="nav-btn">Line Status</a>
+                <a href="/strikes/" class="nav-btn">Strikes</a>
                 <a href="/developers/" class="nav-btn">Developers</a>
                 <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
                 <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
@@ -49,25 +65,264 @@
         </div>
         <div class="mobile-menu" id="mobile-menu">
             <a href="/" class="nav-btn">Home</a>
+            <a href="/status/" class="nav-btn">Line Status</a>
+            <a href="/strikes/" class="nav-btn">Strikes</a>
             <a href="/developers/" class="nav-btn">Developers</a>
             <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
             <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
         </div>
     </header>
 
-    <main id="main-content">
-        <div class="container" style="max-width: 760px; padding-top: 120px; padding-bottom: 3rem;">
-<h1>DLR live departures</h1>
-<p>The DLR runs between Bank, Tower Gateway, Stratford, Stratford International, Beckton, Woolwich Arsenal and Lewisham. Stationly shows the next trains at your station, with destination and minutes to go, straight from TfL.</p>
-<p>Several routes cross at Poplar and Canning Town, so your board shows the destination of each train.</p>
-<h2 style="font-size:1.5rem; margin-top:2rem;">Busy interchanges</h2>
-<p>Bank, Canning Town, Poplar, Stratford and Lewisham.</p>
-<h2 style="font-size:1.5rem; margin-top:2rem;">Put it on your home screen</h2>
-<p>Add your station in the app, then add its widget. The next departures are there whenever you look at your phone. It is free, with no adverts.</p>
-<p style="display:flex; gap:1rem; flex-wrap:wrap; margin: 2rem 0;"><a class="email-link" href="/mobile/app/ios/">Get it on the App Store</a><a class="email-link" href="/mobile/app/android/">Get it on Google Play</a></p>
-<h2 style="font-size:1.5rem;">Other lines</h2>
-<ul style="columns: 2; line-height: 2;"><li><a href="/lines/bakerloo-line/">Bakerloo line</a></li><li><a href="/lines/central-line/">Central line</a></li><li><a href="/lines/circle-line/">Circle line</a></li><li><a href="/lines/district-line/">District line</a></li><li><a href="/lines/hammersmith-and-city-line/">Hammersmith &amp; City line</a></li><li><a href="/lines/jubilee-line/">Jubilee line</a></li><li><a href="/lines/metropolitan-line/">Metropolitan line</a></li><li><a href="/lines/northern-line/">Northern line</a></li><li><a href="/lines/piccadilly-line/">Piccadilly line</a></li><li><a href="/lines/victoria-line/">Victoria line</a></li><li><a href="/lines/waterloo-and-city-line/">Waterloo &amp; City line</a></li><li><a href="/lines/elizabeth-line/">Elizabeth line</a></li><li><a href="/lines/london-overground/">London Overground</a></li><li><a href="/lines/london-buses/">London buses</a></li></ul>
-        </div>
+    <main id="main-content" class="line-page" data-line-slug="dlr" style="--line-color: #00A4A7;">
+        <section class="line-hero">
+            <div class="container">
+                <nav class="line-breadcrumb" aria-label="Breadcrumb">
+                    <a href="/">Home</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <a href="/lines/">Lines</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <span class="line-breadcrumb-current" aria-current="page">DLR</span>
+                </nav>
+
+                <div class="line-hero-inner">
+                    <div class="line-hero-text">
+                        <div class="line-mode-tag">
+                            <img src="/assets/modes/dlr.png" alt="DLR" class="mode-icon" width="22" height="18">
+                            <span class="line-mode-swatch" aria-hidden="true"></span>
+                            <span>Docklands Light Railway</span>
+                        </div>
+                        <h1>DLR live departures</h1>
+                        <p class="line-lead">The DLR runs between Bank, Tower Gateway, Stratford, Stratford International, Beckton, Woolwich Arsenal and Lewisham. Stationly shows the next trains at your station, with destination and minutes to go, straight from TfL.</p>
+                        <p class="line-subcopy">Several routes cross at Poplar and Canning Town, so your board shows the destination of each train.</p>
+                            <div class="store-badges">
+                                <a href="/mobile/app/ios/" class="store-badge store-badge-ios" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on the Apple App Store">
+                                    <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/>
+                                    </svg>
+                                    <div class="store-badge-text">
+                                        <span class="store-badge-label">Download on the</span>
+                                        <span class="store-badge-name">App Store</span>
+                                    </div>
+                                </a>
+                                <a href="/mobile/app/android/" class="store-badge store-badge-play" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on Google Play">
+                                    <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                        <path d="M3.18 23.76c.37.2.8.22 1.2.06l11.4-6.58-2.5-2.5-10.1 9.02zM.5 1.5C.19 1.88 0 2.42 0 3.1v17.8c0 .68.19 1.22.5 1.6l.08.08 9.97-9.97v-.24L.58 1.42.5 1.5zM20.3 10.37l-2.65-1.53-2.8 2.8 2.8 2.8 2.67-1.54c.76-.44.76-1.09-.02-1.53zM4.38.18L15.78 6.76l-2.5 2.5L3.18.24C3.58.08 4.01.1 4.38.18z"/>
+                                    </svg>
+                                    <div class="store-badge-text">
+                                        <span class="store-badge-label">GET IT ON</span>
+                                        <span class="store-badge-name">Google Play</span>
+                                    </div>
+                                </a>
+                            </div>
+                        <p class="line-free-note">Free for iPhone and Android · No adverts · Powered by TfL Open Data</p>
+                    </div>
+
+                    <aside class="line-status-panel" aria-label="Live DLR service status">
+                        <div class="line-status-panel-head">
+                            <div class="line-status-panel-id">
+                                <img src="/assets/modes/dlr.png" alt="DLR" class="mode-icon" width="22" height="18">
+                                <span class="line-card-bar" style="background: var(--line-color); height: 22px;" aria-hidden="true"></span>
+                                <span class="line-status-panel-title">DLR status</span>
+                            </div>
+                            <span class="status-pill status-pill-neutral">
+                                <span class="status-pill-dot" aria-hidden="true" hidden></span>
+                                <span data-status-label>Live status</span>
+                            </span>
+                        </div>
+                        <p class="line-status-panel-body">Service status from TfL, checked every minute.</p>
+                        <div class="line-status-panel-foot">
+                            <span data-status-updated>Live TfL Open Data</span>
+                            <div style="display:flex; gap:1rem; flex-wrap:wrap;">
+                                <a href="/status/">All line statuses →</a>
+                                <a href="/strikes/">Strikes →</a>
+                            </div>
+                        </div>
+                    </aside>
+                </div>
+            </div>
+        </section>
+
+        <section class="line-section">
+            <div class="container">
+                <div class="line-details-grid">
+                    <div class="line-info-card">
+                        <h2>Busy interchanges</h2>
+                        <p>Bank, Canning Town, Poplar, Stratford and Lewisham.</p>
+                        <ul class="station-chips" aria-label="Busy interchanges">
+                            <li class="station-chip">Bank</li>
+                            <li class="station-chip">Canning Town</li>
+                            <li class="station-chip">Poplar</li>
+                            <li class="station-chip">Stratford</li>
+                            <li class="station-chip">Lewisham</li>
+                        </ul>
+                    </div>
+
+                    <div class="line-info-card">
+                        <h2>Put it on your home screen</h2>
+                        <p>Add your station in the app, then add its widget. The next departures are there whenever you look at your phone. It is free, with no adverts.</p>
+                        <ul class="line-widget-highlights">
+                            <li>Real-time arrivals direct from TfL Open Data</li>
+                            <li>Keep up to four stations or stops ready at a glance</li>
+                            <li>Optional full-screen departure board when docked on Android</li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="line-section" aria-labelledby="other-lines-heading">
+            <div class="container">
+                <div class="line-directory-head">
+                    <h2 id="other-lines-heading">Other lines we cover</h2>
+                    <div style="display:flex; gap:1.25rem; flex-wrap:wrap;">
+                        <a href="/status/" class="line-directory-all">Live line status →</a>
+                        <a href="/lines/" class="line-directory-all">View all lines →</a>
+                    </div>
+                </div>
+                <ul class="line-grid">
+                        <li>
+                            <a href="/lines/bakerloo-line/" class="line-card-link" data-line-slug="bakerloo-line" style="--card-line: #D17F2A;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Bakerloo line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/central-line/" class="line-card-link" data-line-slug="central-line" style="--card-line: #E32017;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Central line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/circle-line/" class="line-card-link" data-line-slug="circle-line" style="--card-line: #FFD300;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Circle line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/district-line/" class="line-card-link" data-line-slug="district-line" style="--card-line: #2BB55D;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">District line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/hammersmith-and-city-line/" class="line-card-link" data-line-slug="hammersmith-and-city-line" style="--card-line: #F3A9BB;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Hammersmith & City line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/jubilee-line/" class="line-card-link" data-line-slug="jubilee-line" style="--card-line: #A0A5A9;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Jubilee line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/metropolitan-line/" class="line-card-link" data-line-slug="metropolitan-line" style="--card-line: #D14990;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Metropolitan line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/northern-line/" class="line-card-link" data-line-slug="northern-line" style="--card-line: #9CA3AF;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Northern line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/piccadilly-line/" class="line-card-link" data-line-slug="piccadilly-line" style="--card-line: #3B7AE0;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Piccadilly line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/victoria-line/" class="line-card-link" data-line-slug="victoria-line" style="--card-line: #0098D4;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Victoria line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/waterloo-and-city-line/" class="line-card-link" data-line-slug="waterloo-and-city-line" style="--card-line: #95CDBA;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Waterloo & City line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/elizabeth-line/" class="line-card-link" data-line-slug="elizabeth-line" style="--card-line: #9482D0;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/elizabeth.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">Elizabeth line</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/london-overground/" class="line-card-link" data-line-slug="london-overground" style="--card-line: #EE7C0E;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/overground.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">London Overground</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                        <li>
+                            <a href="/lines/london-buses/" class="line-card-link" data-line-slug="london-buses" style="--card-line: #DC241F;">
+                                <span class="line-card-main">
+                                    <span class="line-card-bar" aria-hidden="true"></span>
+                                    <img src="/assets/modes/bus.png" alt="" class="mode-icon-sm" width="18" height="15" loading="lazy">
+                                    <span class="line-card-title">London buses</span>
+                                </span>
+                                <span class="line-card-arrow" aria-hidden="true">→</span>
+                            </a>
+                        </li>
+                </ul>
+            </div>
+        </section>
     </main>
 
     <!-- Footer -->
@@ -86,6 +341,8 @@
                     <a href="/terms/">Terms of Service</a>
                     <a href="/developers/">Developers</a>
                     <a href="/lines/">Lines we cover</a>
+                    <a href="/status/">Live line status</a>
+                    <a href="/strikes/">Strike updates</a>
                     <a href="#" onclick="manageCookies(event)">Cookie Settings</a>
                 </div>
             </div>
@@ -99,6 +356,7 @@
 
     <script src="/js/staging-banner.js" defer></script>
     <script src="/js/cookie-consent.js?v=2"></script>
+    <script type="module" src="/js/line-status-badge.js"></script>
 </body>
 
 </html>

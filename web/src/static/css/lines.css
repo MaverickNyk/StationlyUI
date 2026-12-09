@@ -1,0 +1,504 @@
+/* ═══════════════════════════════════════════════════════════════
+   Line landing pages (/lines/ and /lines/<slug>/)
+   Clean dark surfaces, solid type, and restrained TfL line accents.
+   ═══════════════════════════════════════════════════════════════ */
+
+.line-page {
+    --line-color: var(--primary);
+    --board-amber: #FFC819;
+    --board-bg: #05080F;
+    --surface: rgba(255, 255, 255, 0.025);
+    --surface-hover: rgba(255, 255, 255, 0.05);
+    --surface-border: rgba(255, 255, 255, 0.08);
+    --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+}
+
+/* ── Header Band ── */
+.line-hero {
+    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 108px 0 3rem;
+}
+
+/* ── Breadcrumb ── */
+.line-breadcrumb {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+    margin-bottom: 1.25rem;
+    font-size: 0.84rem;
+    color: var(--text-muted);
+}
+
+.line-breadcrumb a {
+    color: var(--text-muted);
+    text-decoration: none;
+    transition: color 0.15s ease;
+}
+
+.line-breadcrumb a:hover,
+.line-breadcrumb a:focus-visible {
+    color: white;
+}
+
+.line-breadcrumb-sep {
+    opacity: 0.45;
+    user-select: none;
+}
+
+.line-breadcrumb-current {
+    color: var(--text-main);
+    font-weight: 600;
+}
+
+/* ── Hero Grid ── */
+.line-hero-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    gap: 3rem;
+    align-items: center;
+}
+
+.line-hero-text {
+    min-width: 0;
+}
+
+.line-mode-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.85rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.line-mode-swatch {
+    width: 14px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line-color);
+    flex-shrink: 0;
+}
+
+.line-hero-text h1 {
+    font-size: clamp(2rem, 4.4vw, 3rem);
+    color: #ffffff;
+    margin-bottom: 1rem;
+}
+
+.line-lead {
+    font-size: 1.06rem;
+    color: var(--text-main);
+    line-height: 1.7;
+    max-width: 56ch;
+    margin-bottom: 0.85rem;
+}
+
+.line-subcopy {
+    font-size: 0.98rem;
+    color: var(--text-muted);
+    line-height: 1.7;
+    max-width: 56ch;
+    margin-bottom: 0;
+}
+
+.line-hero .store-badges {
+    margin-top: 1.75rem;
+}
+
+.line-free-note {
+    margin: 0.9rem 0 0;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
+/* ── Line Live Status Panel (replaces fake departure preview) ── */
+.line-status-panel {
+    min-width: 0;
+    max-width: 100%;
+    background: #0B1120;
+    border: 1px solid var(--surface-border);
+    border-radius: 14px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.line-status-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+
+.line-status-panel-id {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.line-status-panel-title {
+    font-size: 1rem;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.line-status-panel-body {
+    font-size: 0.93rem;
+    line-height: 1.65;
+    color: var(--text-main);
+    opacity: 0.9;
+    margin: 0;
+}
+
+.line-overground-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+.line-overground-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.45rem 0.65rem;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 8px;
+    font-size: 0.86rem;
+}
+
+.line-overground-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.line-status-panel-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    font-size: 0.82rem;
+    color: var(--text-muted);
+}
+
+.line-status-panel-foot a {
+    color: var(--amber);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.line-status-panel-foot a:hover {
+    text-decoration: underline;
+}
+
+/* ── Content Sections ── */
+.line-section {
+    padding: 3rem 0;
+}
+
+.line-section + .line-section {
+    padding-top: 0;
+}
+
+.line-details-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+}
+
+.line-info-card {
+    background: var(--surface);
+    border: 1px solid var(--surface-border);
+    border-radius: 14px;
+    padding: 1.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.line-info-card h2 {
+    font-size: 1.3rem;
+    color: #ffffff;
+    margin: 0;
+}
+
+.line-info-card p {
+    margin: 0;
+    font-size: 0.96rem;
+    line-height: 1.68;
+}
+
+.station-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    list-style: none;
+    margin-top: 0.2rem;
+}
+
+.station-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.36rem 0.78rem;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.station-chip::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--line-color);
+    flex-shrink: 0;
+}
+
+.line-widget-highlights {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.2rem;
+}
+
+.line-widget-highlights li {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-size: 0.92rem;
+    color: var(--text-muted);
+}
+
+.line-widget-highlights li::before {
+    content: '✓';
+    color: var(--green);
+    font-weight: 700;
+    flex-shrink: 0;
+}
+
+/* ── Other Lines / Lines Directory Grid ── */
+.line-directory-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+}
+
+.line-directory-head h2 {
+    font-size: 1.4rem;
+    color: #ffffff;
+    margin: 0;
+}
+
+.line-directory-all {
+    color: var(--amber);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+    border-bottom: 1px solid rgba(245, 166, 35, 0.35);
+    transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.line-directory-all:hover,
+.line-directory-all:focus-visible {
+    color: #FFD27A;
+    border-color: rgba(255, 210, 122, 0.85);
+}
+
+.line-directory-group + .line-directory-group {
+    margin-top: 2.25rem;
+}
+
+.line-group-title {
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 0.9rem;
+}
+
+.line-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+    gap: 0.75rem;
+    list-style: none;
+}
+
+.line-grid-detailed {
+    grid-template-columns: repeat(auto-fill, minmax(min(265px, 100%), 1fr));
+    gap: 0.85rem;
+}
+
+.line-card-link {
+    --card-line: var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.88rem 1.05rem;
+    background: var(--surface);
+    border: 1px solid var(--surface-border);
+    border-radius: 12px;
+    text-decoration: none;
+    color: var(--text-main);
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.line-card-link-detailed {
+    align-items: flex-start;
+    padding: 1.05rem 1.15rem;
+}
+
+.line-card-link:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .line-card-link:hover {
+        background: var(--surface-hover);
+        border-color: rgba(255, 255, 255, 0.18);
+    }
+    .line-card-link:hover .line-card-arrow {
+        color: white;
+    }
+}
+
+.line-card-main {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+}
+
+.line-card-link-detailed .line-card-main {
+    align-items: flex-start;
+}
+
+.line-card-bar {
+    width: 4px;
+    height: 20px;
+    border-radius: 2px;
+    background: var(--card-line);
+    flex-shrink: 0;
+}
+
+.line-card-link-detailed .line-card-bar {
+    height: 34px;
+    margin-top: 2px;
+}
+
+.line-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+
+.line-card-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: white;
+    line-height: 1.3;
+}
+
+.line-card-route {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+
+.line-card-arrow {
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    flex-shrink: 0;
+    transition: color 0.15s ease;
+}
+
+/* ── /lines/ Index Hero ── */
+.lines-index-hero {
+    background: rgba(255, 255, 255, 0.02);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 108px 0 2.75rem;
+}
+
+.lines-index-hero h1 {
+    font-size: clamp(2rem, 4.5vw, 3.1rem);
+    color: #ffffff;
+    margin-bottom: 0.85rem;
+}
+
+.lines-index-hero .line-lead {
+    max-width: 56ch;
+}
+
+.lines-index-hero .store-badges {
+    margin-top: 1.75rem;
+}
+
+/* ── Responsive ── */
+@media (max-width: 900px) {
+    .line-hero-inner {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2rem;
+    }
+}
+
+@media (max-width: 768px) {
+    .line-hero,
+    .lines-index-hero {
+        padding: 96px 0 2.5rem;
+    }
+    .line-hero .store-badges,
+    .lines-index-hero .store-badges {
+        justify-content: flex-start;
+    }
+    .line-details-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .line-info-card {
+        padding: 1.35rem;
+    }
+    .line-section {
+        padding: 2.25rem 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .line-board-card {
+        padding: 0.85rem;
+    }
+    .line-board-row {
+        font-size: 0.82rem;
+        padding: 0.6rem 0.85rem;
+    }
+    .line-grid,
+    .line-grid-detailed {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
