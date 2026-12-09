@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live TfL Line Status, Tube Delays, Closures &amp; Disruptions | Stationly</title>
+    <meta name="description" content="Live TfL line status for every London Underground line, the Elizabeth line, London Overground, DLR and Tram. Check today's delays, planned closures and service disruptions.">
+    <meta name="keywords" content="tfl status, tube status today, london underground line status, tfl closures, tube delays today, district line status, central line status, northern line status, elizabeth line status, overground status, dlr status">
+    <link rel="canonical" href="https://stationly.co.uk/status/">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#080D1A">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Stationly">
+    <meta property="og:locale" content="en_GB">
+    <meta property="og:url" content="https://stationly.co.uk/status/">
+    <meta property="og:title" content="Live TfL Line Status, Tube Delays, Closures &amp; Disruptions | Stationly">
+    <meta property="og:description" content="Live TfL line status for every London Underground line, the Elizabeth line, London Overground, DLR and Tram. Check delays, closures and disruptions.">
+    <meta property="og:image" content="https://stationly.co.uk/og-image.png">
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
+    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How often is the TfL line status updated?", "acceptedAnswer": {"@type": "Answer", "text": "Stationly updates live TfL status continuously from TfL Open Data, showing active suspensions, planned closures, severe delays, minor delays and reduced services across Tube, Elizabeth line, Overground, DLR and Tram."}}, {"@type": "Question", "name": "Where can I see Tube strike dates and industrial action updates?", "acceptedAnswer": {"@type": "Answer", "text": "Visit Stationly's TfL strike updates page for planned Tube drivers' strike dates, affected lines, travel advice and live service impact."}}, {"@type": "Question", "name": "Can I get Tube and rail disruption alerts on my phone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Stationly app puts live station departure boards on your home screen on iOS and Android, and sends disruption alerts on Android when lines you follow have severe delays or closures."}}]}]}</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/layout.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/lines.css">
+    <link rel="stylesheet" href="/css/status.css">
+    <link rel="icon" type="image/png" href="/assets/stationly_logo_web.png">
+    <link rel="apple-touch-icon" href="/assets/stationly_logo_web.png">
+    <script>
+        (function () {
+            if (!/Android/i.test(navigator.userAgent || '')) return;
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('.store-badges').forEach(function (group) {
+                    var play = group.querySelector('.store-badge-play');
+                    if (play && play.previousElementSibling) group.insertBefore(play, group.firstElementChild);
+                });
+            });
+        })();
+    </script>
+</head>
+
+<body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="header">
+        <div class="container nav-container">
+            <a href="/" class="logo">
+                <img src="/assets/stationly_logo_web.png" alt="Stationly">
+                <span>Stationly</span>
+            </a>
+            <nav class="nav-links">
+                <a href="/" class="nav-btn">Home</a>
+                <a href="/status/" class="nav-btn active" aria-current="page">Line Status</a>
+                <a href="/strikes/" class="nav-btn">Strikes</a>
+                <a href="/developers/" class="nav-btn">Developers</a>
+                <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+                <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+            </nav>
+            <button class="hamburger" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu" onclick="var h=this.closest('.header');this.setAttribute('aria-expanded', h.classList.toggle('nav-open'));">
+                <span></span><span></span><span></span>
+            </button>
+        </div>
+        <div class="mobile-menu" id="mobile-menu">
+            <a href="/" class="nav-btn">Home</a>
+            <a href="/status/" class="nav-btn active" aria-current="page">Line Status</a>
+            <a href="/strikes/" class="nav-btn">Strikes</a>
+            <a href="/developers/" class="nav-btn">Developers</a>
+            <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+            <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+        </div>
+    </header>
+
+    <main id="main-content" class="status-page line-page">
+        <section class="status-hero">
+            <div class="container">
+                <nav class="line-breadcrumb" aria-label="Breadcrumb">
+                    <a href="/">Home</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <span class="line-breadcrumb-current" aria-current="page">Live Line Status</span>
+                </nav>
+
+                <div class="status-hero-top">
+                    <div class="status-hero-copy">
+                        <h1>Live TfL line status</h1>
+                        <p>Service status, delays and closures across London Underground, the Elizabeth line, London Overground, DLR and London Tram.</p>
+                    </div>
+                    <div class="status-hero-actions">
+                        <a href="/strikes/" class="btn-secondary">TfL strike updates →</a>
+                    </div>
+                </div>
+
+                <div class="status-banner" id="status-banner" role="status" aria-live="polite">
+                    <div class="status-banner-main">
+                        <span class="status-dot" id="status-banner-dot" aria-hidden="true"></span>
+                        <div>
+                            <div class="status-banner-title" id="status-banner-headline">Checking live TfL status…</div>
+                            <div class="status-banner-sub" id="status-banner-sub">Fetching updates across Tube, Elizabeth line, Overground, DLR and Tram.</div>
+                        </div>
+                    </div>
+                    <div class="status-banner-controls">
+                        <span class="status-meta-time" id="status-updated-time"></span>
+                        <button type="button" class="status-refresh-btn" id="status-refresh-btn">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                            Refresh
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="line-section">
+            <div class="container">
+                <div class="status-controls">
+                    <div class="status-tabs" id="status-mode-tabs" role="group" aria-label="Filter by transport mode">
+                        <button type="button" class="status-tab" data-mode="all" aria-pressed="true">All lines</button>
+                        <button type="button" class="status-tab" data-mode="tube" aria-pressed="false"><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15">Tube</button>
+                        <button type="button" class="status-tab" data-mode="elizabeth-line" aria-pressed="false"><img src="/assets/modes/elizabeth.png" alt="" class="mode-icon-sm" width="18" height="15">Elizabeth line</button>
+                        <button type="button" class="status-tab" data-mode="overground" aria-pressed="false"><img src="/assets/modes/overground.png" alt="" class="mode-icon-sm" width="18" height="15">Overground</button>
+                        <button type="button" class="status-tab" data-mode="dlr" aria-pressed="false"><img src="/assets/modes/dlr.png" alt="" class="mode-icon-sm" width="18" height="15">DLR</button>
+                        <button type="button" class="status-tab" data-mode="tram" aria-pressed="false"><img src="/assets/modes/tram.svg" alt="" class="mode-icon-sm" width="18" height="15">Tram</button>
+                        <button type="button" class="status-tab" data-mode="bus" aria-pressed="false"><img src="/assets/modes/bus.png" alt="" class="mode-icon-sm" width="18" height="15">Buses</button>
+                    </div>
+
+                    <button type="button" class="status-toggle" id="status-disrupted-toggle" aria-pressed="false">
+                        Disrupted only
+                    </button>
+                </div>
+
+                <div id="status-content"></div>
+
+                <div class="bus-checker bus-checker-after" id="bus-route-checker">
+                    <div class="bus-checker-head">
+                        <div class="bus-checker-title">
+                            <img src="/assets/modes/bus.png" alt="London Buses" class="mode-icon" width="22" height="18">
+                            <span>Check a London bus route</span>
+                        </div>
+                        <span class="bus-checker-sub">Search any TfL bus route (e.g. 214, 38, 149, N29)</span>
+                    </div>
+                    <form class="bus-checker-form" role="search">
+                        <label for="bus-route-input" class="skip-link">Bus route number</label>
+                        <input id="bus-route-input" type="text" class="bus-checker-input" placeholder="Enter bus route number (e.g. 214)" autocomplete="off" inputmode="search">
+                        <button type="submit" class="bus-checker-btn">Check route</button>
+                    </form>
+                    <div class="bus-quick-picks">
+                        <span>Popular:</span>
+                        <button type="button" class="bus-quick-chip" data-route="214">214</button>
+                        <button type="button" class="bus-quick-chip" data-route="38">38</button>
+                        <button type="button" class="bus-quick-chip" data-route="149">149</button>
+                        <button type="button" class="bus-quick-chip" data-route="73">73</button>
+                    </div>
+                    <div class="bus-checker-results" aria-live="polite"></div>
+                </div>
+
+            </div>
+        </section>
+
+        <section class="line-section" aria-labelledby="monitored-lines-heading">
+            <div class="container">
+                <div class="line-directory-head">
+                    <h2 id="monitored-lines-heading">Departure boards &amp; status by line</h2>
+                    <a href="/lines/" class="line-directory-all">View all line guides →</a>
+                </div>
+                <ul class="line-grid">
+                    <li><a href="/lines/bakerloo-line/" class="line-card-link" style="--card-line: #D17F2A;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Bakerloo line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/central-line/" class="line-card-link" style="--card-line: #E32017;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Central line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/circle-line/" class="line-card-link" style="--card-line: #FFD300;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Circle line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/district-line/" class="line-card-link" style="--card-line: #2BB55D;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">District line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/hammersmith-and-city-line/" class="line-card-link" style="--card-line: #F3A9BB;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Hammersmith &amp; City line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/jubilee-line/" class="line-card-link" style="--card-line: #A0A5A9;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Jubilee line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/metropolitan-line/" class="line-card-link" style="--card-line: #D14990;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Metropolitan line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/northern-line/" class="line-card-link" style="--card-line: #9CA3AF;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Northern line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/piccadilly-line/" class="line-card-link" style="--card-line: #3B7AE0;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Piccadilly line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/victoria-line/" class="line-card-link" style="--card-line: #0098D4;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Victoria line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/waterloo-and-city-line/" class="line-card-link" style="--card-line: #95CDBA;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/tube.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Waterloo &amp; City line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/elizabeth-line/" class="line-card-link" style="--card-line: #9482D0;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/elizabeth.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">Elizabeth line</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/dlr/" class="line-card-link" style="--card-line: #00A4A7;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/dlr.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">DLR</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/london-overground/" class="line-card-link" style="--card-line: #EE7C0E;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/overground.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">London Overground</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                    <li><a href="/lines/london-buses/" class="line-card-link" style="--card-line: #DC241F;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><img src="/assets/modes/bus.png" alt="" class="mode-icon-sm" width="18" height="15"><span class="line-card-title">London buses</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="line-section">
+            <div class="container">
+                <div class="line-info-card">
+                    <h2>Get live boards on your home screen</h2>
+                    <p>Stationly puts your station's next departures on your iPhone or Android home screen, with line alerts before you leave.</p>
+                    <div class="store-badges" style="margin-top: 0.4rem;">
+                        <a href="/mobile/app/ios/" class="store-badge store-badge-ios" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on the Apple App Store">
+                            <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/>
+                            </svg>
+                            <div class="store-badge-text">
+                                <span class="store-badge-label">Download on the</span>
+                                <span class="store-badge-name">App Store</span>
+                            </div>
+                        </a>
+                        <a href="/mobile/app/android/" class="store-badge store-badge-play" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on Google Play">
+                            <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M3.18 23.76c.37.2.8.22 1.2.06l11.4-6.58-2.5-2.5-10.1 9.02zM.5 1.5C.19 1.88 0 2.42 0 3.1v17.8c0 .68.19 1.22.5 1.6l.08.08 9.97-9.97v-.24L.58 1.42.5 1.5zM20.3 10.37l-2.65-1.53-2.8 2.8 2.8 2.8 2.67-1.54c.76-.44.76-1.09-.02-1.53zM4.38.18L15.78 6.76l-2.5 2.5L3.18.24C3.58.08 4.01.1 4.38.18z"/>
+                            </svg>
+                            <div class="store-badge-text">
+                                <span class="store-badge-label">GET IT ON</span>
+                                <span class="store-badge-name">Google Play</span>
+                            </div>
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="line-section" aria-labelledby="status-faq-heading">
+            <div class="container">
+                <div class="faq-section" style="margin-top: 0;">
+                    <h2 id="status-faq-heading" style="text-align:center; margin-bottom: 2rem;">Status &amp; closure questions</h2>
+                    <div class="faq-list">
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>How often is the TfL line status updated?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Stationly updates live TfL status continuously from TfL Open Data, showing active suspensions, planned closures, severe delays, minor delays and reduced services across Tube, Elizabeth line, Overground, DLR and Tram.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Where can I see Tube strike dates and industrial action updates?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Visit our <a href="/strikes/">TfL strike updates page</a> for planned Tube drivers' strike dates, affected lines, travel advice and live service impact.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Can I get Tube and rail disruption alerts on my phone?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Yes. The free Stationly app puts live station departure boards on your home screen on iOS and Android, and sends disruption alerts on Android when lines you follow have severe delays or closures.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
+            <div class="footer-content">
+                <div class="footer-brand">
+                    <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
+                    <div style="opacity: 0.45; margin-top: 0.4rem; font-size: 0.82rem; line-height: 1.6;">Powered by TfL Open Data.<br>Contains OS data &copy; Crown copyright 2026.</div>
+                </div>
+                <div class="footer-links">
+                    <a href="/help/">Contact Us</a>
+                    <a href="/support/">Support Stationly</a>
+                    <a href="/privacy/">Privacy Policy</a>
+                    <a href="/terms/">Terms of Service</a>
+                    <a href="/developers/">Developers</a>
+                    <a href="/lines/">Lines we cover</a>
+                    <a href="/status/">Live line status</a>
+                    <a href="/strikes/">Strike updates</a>
+                    <a href="#" onclick="manageCookies(event)">Cookie Settings</a>
+                </div>
+            </div>
+            <p class="footer-kept">Made in London. Kept free by the people who <span class="keep-together">use it. <a href="/support/">Thank you</a></span></p>
+            <div style="margin-top: 0.75rem; text-align: center; opacity: 0.3; font-size: 0.82rem;">
+                &copy; 2026 STATIONLY LTD. All rights reserved.
+            </div>
+        </div>
+    </footer>
+
+    <script src="/js/staging-banner.js" defer></script>
+    <script>
+        function toggleFaq(btn) {
+            var item = btn.parentElement, isOpen = item.classList.contains('open');
+            document.querySelectorAll('.faq-item.open').forEach(function (el) {
+                el.classList.remove('open');
+                el.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
+            });
+            if (!isOpen) { item.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+        }
+    </script>
+    <script type="module" src="/js/status.js"></script>
+    <script src="/js/cookie-consent.js?v=2"></script>
+</body>
+
+</html>

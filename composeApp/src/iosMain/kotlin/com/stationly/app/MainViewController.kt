@@ -18,3 +18,19 @@ fun MainViewController(
         )
     }
 }
+
+/**
+ * Drop Skia's process-wide caches (glyphs, fonts, decoded resources), called
+ * by Swift just before it rebuilds the Compose host after a long time in the
+ * background (I12-17, `RenderRecovery` in ContentView.swift).
+ *
+ * Why: after a night in the background the app sometimes comes back with
+ * every piece of text invisible while icons and shapes still draw, until a
+ * force quit (owner, 2026-12-08). That is Compose Multiplatform's open
+ * CMP-5978 (iOS, 1.7 to at least 1.13, cause unknown upstream). A fresh host
+ * gets a fresh Metal context and glyph atlas; purging here means it does not
+ * inherit a damaged glyph cache from the old one either.
+ */
+fun resetGraphicsCaches() {
+    org.jetbrains.skia.Graphics.purgeAllCaches()
+}

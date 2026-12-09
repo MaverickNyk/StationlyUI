@@ -455,8 +455,17 @@ enum WidgetRefreshService {
                 ? (legacyFeed(d).map { [$0] } ?? [])
                 : board.feeds
             guard !feeds.isEmpty else { continue }
+            // A station closure (I12-13): never fetch a board the notice hides,
+            // or this refresh would put a closed board's trains straight back on
+            // the widget. All of them hidden is a closed station: nothing to ask.
+            let notice = board.activeNotice(at: Date())
+            let open = feeds.filter { !(notice?.hides($0) ?? false) }
+            guard !open.isEmpty else {
+                trace("skip \(board.stationId) closed")
+                continue
+            }
             targets.append(RefreshTarget(
-                stationId: board.stationId, feeds: feeds,
+                stationId: board.stationId, feeds: open,
                 mode: board.mode, groups: board.groups
             ))
         }

@@ -50,6 +50,9 @@ object WhatsNew {
      */
     suspend fun consider(homeConfig: Map<String, String>) {
         if (considered || homeConfig.isEmpty()) return
+        // Quiet UI-test launch: not shown, not logged, not dismissed, and the
+        // home asks still run (review, 2026-12-08; was filtered only in App.kt).
+        if (com.stationly.app.testing.UiTestMode.quietPrompts) return
         considered = true
         val pending = runCatching { Platform.storageManager.loadDurable(WhatsNewMarker.KEY) }.getOrNull()
         if (pending != WhatsNewMarker.PENDING) return

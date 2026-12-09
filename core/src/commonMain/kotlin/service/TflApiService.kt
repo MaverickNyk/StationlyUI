@@ -19,8 +19,17 @@ interface TflApiService {
     suspend fun getLineStatuses(lineId: String?, mode: String? = null): List<LineStatus>
     suspend fun getPredictions(naptanId: String): PredictionsPayload
 
-    /** Closures at these stops. Defaulted: a test double without it knows nothing. */
-    suspend fun getStationNotices(ids: List<String>): StationNotices = StationNotices()
+    /**
+     * Closures at these stops.
+     *
+     * NOT defaulted, on purpose. It used to return an empty answer by default
+     * "for test doubles", and iOS's `StreamBackedTflApiService` wraps this
+     * interface delegate-by-hand and never passed it on, so on every iPhone every
+     * closure request quietly answered "nothing" and the store saved `[]`, while
+     * Android, which uses [TflApiServiceImpl] directly, showed them (found on a
+     * device, 2026-11-30, I12-13). Abstract, a wrapper that forgets it does not compile.
+     */
+    suspend fun getStationNotices(ids: List<String>): StationNotices
 }
 
 /**

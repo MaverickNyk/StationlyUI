@@ -89,9 +89,33 @@ class SelectionRepository(
                 s.direction == it.direction 
             }
         }
-        
+
+        // And any row that already IS this board: (station, line, direction) is
+        // a board's identity. Without this a save of a board already on the
+        // device appended a second row. Seen on an iPhone on 2026-11-30: a
+        // `profile` reconcile and the login restore both set up the same four
+        // stations at sign-in, and the table held every board twice (the read
+        // side folds them, `SelectionDedupeTest`, so the screen looked right
+        // while the cache and the disk did not). The newer copy wins, at the top,
+        // which is where a save puts a board anyway.
+        //
+        // The newer copy wins, but never loses the hub id: a restore payload can
+        // carry a blank `parentStationId` for a bus stop whose device row has
+        // it, and without it the stop's poles split into same-named cards. Same
+        // rule as the read side (`SqlStorage.dedupeBoards`). Review, 2026-12-08.
+        fun sameBoard(s: UserSelection) =
+            s.station == newSelection.station &&
+                s.line == newSelection.line &&
+                s.direction == newSelection.direction
+        val heldHub = currentSelections.firstOrNull { sameBoard(it) && it.parentStationId.isNotBlank() }
+            ?.parentStationId
+        currentSelections.removeAll { sameBoard(it) }
+        val toSave = if (newSelection.parentStationId.isBlank() && heldHub != null) {
+            newSelection.copy(parentStationId = heldHub)
+        } else newSelection
+
         // Add new selection to the top (primary position)
-        currentSelections.add(0, newSelection)
+        currentSelections.add(0, toSave)
         
         // Update state and persist
         _selections.value = currentSelections

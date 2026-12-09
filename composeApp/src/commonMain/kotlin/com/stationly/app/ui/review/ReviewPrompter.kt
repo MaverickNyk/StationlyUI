@@ -129,6 +129,8 @@ object ReviewPrompter {
         boardHealthy: Boolean,
         other: OtherAsks,
     ): Boolean {
+        // A device UI test run: never over a test, never stamped (see UiTestMode).
+        if (com.stationly.app.testing.UiTestMode.quietPrompts) return false
         if (!StoreReview.supported || triedThisRun) return false
         val before: ReviewState
         val trigger = mutex.withLock {

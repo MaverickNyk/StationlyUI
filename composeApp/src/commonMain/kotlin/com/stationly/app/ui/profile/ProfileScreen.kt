@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import com.stationly.core.platform.Platform
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -152,6 +154,7 @@ fun ProfileScreen(
     var showEditNameDialog by remember { mutableStateOf(false) }
 
     Scaffold(
+        modifier = Modifier.testTag(TestTags.Profile.SCREEN),
         containerColor = Surface0,
         topBar = {
             CenterAlignedTopAppBar(
@@ -165,7 +168,7 @@ fun ProfileScreen(
                 navigationIcon = {
                     IconButton(
                         onClick = onNavigateBack,
-                        modifier = Modifier.padding(8.dp).size(40.dp).background(White08, CircleShape)
+                        modifier = Modifier.testTag(TestTags.Profile.BACK).padding(8.dp).size(40.dp).background(White08, CircleShape)
                     ) {
                         Icon(Icons.Rounded.ArrowBackIosNew, "Back", tint = White90, modifier = Modifier.size(18.dp))
                     }
@@ -271,7 +274,7 @@ fun ProfileScreen(
                         Text(
                             "Delete Account",
                             color = White25, fontSize = 13.sp,
-                            modifier = Modifier.clickable { showDeleteAccountDialog = true }.padding(vertical = 8.dp, horizontal = 16.dp)
+                            modifier = Modifier.testTag(TestTags.Profile.DELETE_ACCOUNT).clickable { showDeleteAccountDialog = true }.padding(vertical = 8.dp, horizontal = 16.dp)
                         )
                     }
                     Spacer(Modifier.height(40.dp))
@@ -472,7 +475,7 @@ private fun ProfileHeaderCard(
             // word appears beside it at least somewhere on this screen.
             if (isSupporter) {
                 Spacer(Modifier.height(10.dp))
-                SupporterPill(label = supporterLabel)
+                SupporterPill(label = supporterLabel, modifier = Modifier.testTag(TestTags.Profile.SUPPORTER_PILL))
             }
             Spacer(Modifier.height(16.dp))
             if (loading) {
@@ -482,7 +485,10 @@ private fun ProfileHeaderCard(
                 SkeletonBar(width = 190.dp, height = 13.dp)
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name.ifBlank { "User" }, color = White90, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                    Text(
+                        name.ifBlank { "User" }, color = White90, fontWeight = FontWeight.Bold, fontSize = 22.sp,
+                        modifier = Modifier.testTag(TestTags.Profile.NAME),
+                    )
                     Spacer(Modifier.width(6.dp))
                     IconButton(onClick = onEditName, modifier = Modifier.size(28.dp)) {
                         Icon(Icons.Rounded.Edit, "Edit name", tint = White55, modifier = Modifier.size(16.dp))
@@ -649,7 +655,7 @@ private fun SignOutButton(label: String, isSigningOut: Boolean, onClick: () -> U
     Button(
         onClick = { if (!isSigningOut) onClick() },
         enabled = !isSigningOut,
-        modifier = Modifier.fillMaxWidth().height(54.dp),
+        modifier = Modifier.testTag(TestTags.Profile.SIGN_OUT).fillMaxWidth().height(54.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = Surface1, contentColor = White90,
             disabledContainerColor = Surface1, disabledContentColor = White90.copy(alpha = 0.5f)

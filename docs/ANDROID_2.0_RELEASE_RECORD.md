@@ -381,6 +381,15 @@ example, `ActivityEventEntity` exists) and stamp it as version 2
 device or build 1.1 and seed it), then upgrade to the new build: boards,
 settings and the activity queue must survive.
 
+**FIXED (2026-11-30, I12-01, branch `dev_ios_1_2`).** `IosV1Restamp`
+(`core/src/commonMain/kotlin/platform/IosV1Restamp.kt`) wraps the schema the
+iOS driver is given: a version 1 database that already holds every column of
+the version 2 shape migrates from 2. It probes columns, not just the activity
+table, because August 2026 TestFlight databases had the table but older
+columns. `IosV1RestampTest` upgrades a real 1.1 database built from the DDL
+1.1 shipped (`docs/ios-1.2/fixtures/schema-ios-1.1.sql`). The guard below is
+removed. Still to do: the same upgrade on a real iPhone (plan doc I12-01).
+
 **The guard (2026-11-26).** The owner chose to merge the branch into `master`
 now (no iOS release is planned) with a tripwire in front of every scripted iOS
 build: `scripts/ios-q5-guard.sh`, sourced by `scripts/ios-testflight.sh` and

@@ -79,6 +79,21 @@ data class SupportState(
      * existed decodes as "never asked".
      */
     val lastAskedMs: Long = 0L,
+    /**
+     * The server's own end of this account's badge, from its last successful
+     * answer (`SupportMoneyView.activeUntilMs`); 0 when that answer was "not a
+     * supporter", or when there has been none.
+     *
+     * What keeps a supporter's badge on screen when the profile request fails
+     * (a timeout, staging's 429 on the `/user` endpoints): until a fresh answer arrives the
+     * badge is shown while now < this, which the server itself decided. So it
+     * can be shown LATE (an answer from a previous session) but never LONGER
+     * than the server said, the same promise [SupportStore.OPTIMISTIC_WINDOW_MS]
+     * keeps on the other side. A fresh answer always replaces it, "no" included.
+     * Defaults to 0, so a record written before this field decodes as "nothing
+     * remembered".
+     */
+    val serverActiveUntilMs: Long = 0L,
 )
 
 @Serializable
@@ -278,6 +293,18 @@ object SupportStore {
     suspend fun recordAsked(nowMs: Long): SupportState = mutex.withLock {
         val current = load()
         val next = current.copy(lastAskedMs = nowMs)
+        save(next)
+        return next
+    }
+
+    /**
+     * Remember the server's latest answer for this account: the end of its
+     * badge, or 0 for "not a supporter". See [SupportState.serverActiveUntilMs].
+     */
+    suspend fun recordServerAnswer(activeUntilMs: Long): SupportState = mutex.withLock {
+        val current = load()
+        if (current.serverActiveUntilMs == activeUntilMs) return current
+        val next = current.copy(serverActiveUntilMs = activeUntilMs)
         save(next)
         return next
     }

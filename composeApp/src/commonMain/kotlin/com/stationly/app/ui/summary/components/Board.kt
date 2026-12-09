@@ -57,6 +57,14 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SyncProblem
+import androidx.compose.material.icons.rounded.WbTwilight
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -72,6 +80,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.stationly.app.ui.util.boardMarquee
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -94,6 +104,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,7 +118,9 @@ import com.stationly.app.ui.common.pressScale
 import com.stationly.app.ui.theme.TflAmber
 import com.stationly.app.ui.theme.isDarkTheme
 import com.stationly.core.util.BOARD_FALLBACK_ROW_COUNT
+import com.stationly.core.util.BoardFallbackCopy
 import com.stationly.core.util.BoardFallbackDefaults
+import com.stationly.core.util.BoardFallbackKind
 import com.stationly.core.util.BoardFallbackState
 import com.stationly.core.model.BoardNotice
 import com.stationly.core.model.StationNotice
@@ -711,6 +726,23 @@ fun StationBoard(
         val collapsedLegs = remember(rendered, isBus, boardPrefs) {
             MultiLineBoardProcessor.collapsedLegs(rendered.toFeeds(), isBus, boardPrefs)
         }
+        // With nothing departing, a collapsed card used to show only its name
+        // (owner, 2026-12-08). It now says why, in the open board's own words
+        // (the same per-line state and served copy as [DotMatrixPanel]). Lines
+        // closed by a notice already have their own row, so they are left out.
+        val collapsedMessage = remember(collapsedLegs, rendered, homeConfig) {
+            val open = rendered.filter { it.notice?.hides != true }
+            if (collapsedLegs.isNotEmpty() || open.isEmpty()) null
+            else {
+                // The most serious one across the station's lines, so a calm
+                // "service ended" on one never hides a disruption on another
+                // (review, 2026-12-08). Ties keep board order.
+                val states = open.mapNotNull { it.fallbackState }
+                    .ifEmpty { listOf(BoardFallbackState(BoardFallbackKind.NO_UPCOMING)) }
+                states.map { state -> CollapsedNote(state.kind, resolveBoardFallbackCopy(state, homeConfig)) }
+                    .maxBy { it.priority }
+            }
+        }
 
         StationHeader(
             stationName = stationName,
@@ -720,7 +752,9 @@ fun StationBoard(
             expanded = expanded,
             startsExpanded = startsExpanded,
             legs = collapsedLegs,
-            closed = rendered.mapNotNull { r -> r.notice?.takeIf { it.hides }?.title }.distinct(),
+            closed = rendered.mapNotNull { r -> r.notice?.takeIf { it.hides } }
+                .map { it.title to it.details.firstOrNull().orEmpty() }.distinct(),
+            message = collapsedMessage,
             legColor = { line -> lineColorForTheme(line, isDark) },
             onToggleExpanded = onToggleExpanded,
             onOpenSettings = onOpenSettings,
@@ -1280,6 +1314,110 @@ private val LEG_HEIGHT = 22.dp
 private val HEADER_HEIGHT = 44.dp
 
 /**
+ * How loud a collapsed card's alert is (owner, 2026-12-08: "an empty alert,
+ * a different colour or marker"). The marker's colour says how much it matters
+ * before the words are read:
+ *  - [CALM]: nothing is wrong, there is just nothing to catch (nothing due, the
+ *    night, first trains soon, offline). Grey, so a quiet station never looks
+ *    like a broken one.
+ *  - [NONE]: nothing departs from here right now. Red with a "no entry"
+ *    mark (owner, 2026-12-08: make it clear there are no departures here),
+ *    lighter than a closure: no warning sign.
+ *  - [WARN]: something is wrong with the service or the data (disrupted, live
+ *    updates paused). Amber, the colour a line pill uses for a minor status.
+ *  - [CLOSED]: the station or stop is closed. Red with the warning sign, the
+ *    collapsed twin of the open board's warning rows.
+ */
+internal enum class CollapsedAlertLevel { CALM, NONE, WARN, CLOSED }
+
+/** Why a collapsed card has no departures: the open board's state and its words. */
+internal data class CollapsedNote(val kind: BoardFallbackKind, val copy: BoardFallbackCopy) {
+    val level: CollapsedAlertLevel get() = when (kind) {
+        // A notice's own words (BoardNotice.asFallback) read as a closure.
+        BoardFallbackKind.DISRUPTED -> if (copy.notice?.hides == true) CollapsedAlertLevel.CLOSED else CollapsedAlertLevel.WARN
+        BoardFallbackKind.SIGNAL_LOST -> CollapsedAlertLevel.WARN
+        BoardFallbackKind.NO_UPCOMING -> CollapsedAlertLevel.NONE
+        else -> CollapsedAlertLevel.CALM
+    }
+    /**
+     * Which line's state the collapsed card shows when they differ: a closure,
+     * then disruption, then anything that means we do not KNOW (paused,
+     * offline, connecting), then "nothing departing", then the calm hours.
+     * Never claim "nothing departing" while another line's data is missing
+     * (review, 2026-12-08).
+     */
+    val priority: Int get() = when (kind) {
+        BoardFallbackKind.DISRUPTED -> if (level == CollapsedAlertLevel.CLOSED) 7 else 6
+        BoardFallbackKind.SIGNAL_LOST -> 5
+        BoardFallbackKind.OFFLINE -> 4
+        BoardFallbackKind.CONNECTING -> 3
+        BoardFallbackKind.NO_UPCOMING -> 2
+        BoardFallbackKind.LATE_NIGHT, BoardFallbackKind.EARLY_MORNING -> 1
+    }
+    val icon: ImageVector get() = when (kind) {
+        BoardFallbackKind.DISRUPTED -> if (level == CollapsedAlertLevel.CLOSED) Icons.Rounded.Warning else Icons.Rounded.WarningAmber
+        BoardFallbackKind.SIGNAL_LOST -> Icons.Rounded.SyncProblem
+        BoardFallbackKind.OFFLINE -> Icons.Rounded.WifiOff
+        BoardFallbackKind.LATE_NIGHT -> Icons.Rounded.Bedtime
+        BoardFallbackKind.EARLY_MORNING -> Icons.Rounded.WbTwilight
+        BoardFallbackKind.CONNECTING -> Icons.Rounded.Sync
+        BoardFallbackKind.NO_UPCOMING -> Icons.Rounded.DoNotDisturbOn
+    }
+}
+
+/**
+ * One alert row under a collapsed station's name, drawn as a leg is: the icon
+ * takes the dot's place (same centre), the words start where a leg's do, same
+ * size and weight. A tinted capsule was tried first and read as a foreign
+ * element on the card (owner, 2026-12-08). Exactly [LEG_HEIGHT] tall, so the
+ * home screen's height budget holds.
+ *
+ * Calm and "nothing departing" show their title only: the detail ("Watching for the next one")
+ * adds nothing a glance needs and was always cut short. A problem or a closure
+ * keeps its first detail, which is the advice ("Use the next or previous stop").
+ */
+@Composable
+private fun CollapsedAlert(
+    level: CollapsedAlertLevel,
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    modifier: Modifier = Modifier,
+) {
+    val onBg = MaterialTheme.colorScheme.onBackground
+    val muted = onBg.copy(alpha = 0.62f)
+    val (iconTint, titleColor) = when (level) {
+        CollapsedAlertLevel.CALM -> onBg.copy(alpha = 0.45f) to muted
+        CollapsedAlertLevel.NONE -> StationlyRed to StationlyRed
+        CollapsedAlertLevel.WARN -> StatusAmber to onBg.copy(alpha = 0.85f)
+        CollapsedAlertLevel.CLOSED -> StationlyRed to StationlyRed
+    }
+    Row(
+        // A leg's dot is 6dp at 6dp in, its words 8dp after: a 12dp icon at
+        // 3dp in has the same centre, and 5dp after it the words line up.
+        modifier = modifier.fillMaxWidth().height(LEG_HEIGHT).padding(start = 3.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(12.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            buildAnnotatedString {
+                withStyle(SpanStyle(
+                    color = titleColor,
+                    fontWeight = if (level == CollapsedAlertLevel.CALM) FontWeight.Medium else FontWeight.Bold,
+                )) { append(title) }
+                if ((level == CollapsedAlertLevel.WARN || level == CollapsedAlertLevel.CLOSED) && detail.isNotBlank()) { append(" · "); append(detail) }
+            },
+            color = muted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
  * The station's nameplate: roundel, name, settings — and, when the card is
  * collapsed, a leg per direction underneath.
  *
@@ -1309,7 +1447,9 @@ private fun StationHeader(
     /** Empty when expanded, or when nothing is departing. */
     legs: List<MultiLineBoardProcessor.Leg>,
     /** What is closed here, said where a closed card would show the next trains. */
-    closed: List<String> = emptyList(),
+    closed: List<Pair<String, String>> = emptyList(),
+    /** Why nothing is departing, when [legs] is empty. */
+    message: CollapsedNote? = null,
     legColor: (String) -> Color,
     onToggleExpanded: (() -> Unit)?,
     onOpenSettings: () -> Unit,
@@ -1351,7 +1491,7 @@ private fun StationHeader(
                 // `fill = false` next to a spacer that also weighted 1f, which
                 // splits the free space evenly between them: a long station name
                 // ellipsised at half the row with the other half left blank.
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).testTag(TestTags.Home.STATION_NAME),
             )
             // ── ONE chevron, carrying two facts ──
             //
@@ -1422,7 +1562,7 @@ private fun StationHeader(
                 }
                 Spacer(Modifier.width(2.dp))
             }
-            IconButton(onClick = hapticClick(onClick = onOpenSettings), modifier = Modifier.size(34.dp)) {
+            IconButton(onClick = hapticClick(onClick = onOpenSettings), modifier = Modifier.testTag(TestTags.Home.STATION_SETTINGS).size(34.dp)) {
                 Icon(
                     Icons.Rounded.Tune,
                     "$stationName settings",
@@ -1439,7 +1579,7 @@ private fun StationHeader(
         // change (see the call site) — animating on emptiness would play the
         // exit over no content at all, i.e. nothing.
         card.AnimatedVisibility(
-            visible = { !it && (legs.isNotEmpty() || closed.isNotEmpty()) },
+            visible = { !it && (legs.isNotEmpty() || closed.isNotEmpty() || message != null) },
             // The legs and the board are the two halves of the same swap, so
             // they run on the one clock and each takes the OTHER's duration:
             // the legs appear over a collapse (COLLAPSE_MS) and leave over an
@@ -1451,13 +1591,18 @@ private fun StationHeader(
                 shrinkVertically(tween(EXPAND_MS, easing = EaseInCubic)),
         ) {
         Column {
-        closed.forEach { text ->
-            Box(Modifier.fillMaxWidth().height(LEG_HEIGHT).padding(start = 6.dp, end = 8.dp), contentAlignment = Alignment.CenterStart) {
-                Text(
-                    text, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f),
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
+        // Closures first: they are the most important thing this card can say.
+        closed.forEach { (title, detail) ->
+            CollapsedAlert(CollapsedAlertLevel.CLOSED, Icons.Rounded.Warning, title, detail)
+        }
+        message?.let { note ->
+            CollapsedAlert(
+                level = note.level,
+                icon = note.icon,
+                title = note.copy.title,
+                detail = note.copy.detailLines.firstOrNull().orEmpty(),
+                modifier = Modifier.testTag(TestTags.Home.COLLAPSED_MESSAGE),
+            )
         }
         legs.forEach { leg ->
             Row(

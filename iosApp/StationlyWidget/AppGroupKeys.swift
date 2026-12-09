@@ -269,6 +269,13 @@ enum AppGroupKeys {
     static func page(_ stationId: String, _ section: String = "") -> String {
         section.isEmpty ? "widget_page_\(stationId)" : "widget_page_\(stationId)#\(section)"
     }
+    /// The KEY of the platform that page shows (platform name, or bus pole
+    /// naptan: `BoardGroup.key`), beside the index above. Blocks re-sort as
+    /// departures move, so an index alone can land on the other side of the road
+    /// after a refresh (I12-08; Android's `pagekey_<id>`).
+    static func pageGroupKey(_ stationId: String, _ section: String = "") -> String {
+        section.isEmpty ? "widget_page_key_\(stationId)" : "widget_page_key_\(stationId)#\(section)"
+    }
     /// Which way that station's last page move went, for the push transition.
     static func pageDirection(_ stationId: String) -> String { "widget_page_dir_\(stationId)" }
     /// When it moved, so a render can tell an arrow press from new data
