@@ -9,8 +9,23 @@ const trailingSlashRedirect = {
     name: 'trailing-slash-redirect',
     configureServer(server) {
         server.middlewares.use((req, res, next) => {
-            if (req.url === '/privacy' || req.url === '/terms' || req.url === '/support' || req.url === '/help' || req.url === '/developers' || req.url === '/lines' || req.url === '/mobile/app/android' || req.url === '/mobile/app/ios') {
+            if (req.url === '/privacy' || req.url === '/terms' || req.url === '/support' || req.url === '/help' || req.url === '/developers' || req.url === '/lines' || req.url === '/status' || req.url === '/strikes' || req.url === '/strikes/dates' || req.url === '/strikes/alternatives' || req.url === '/strikes/travel-advice' || req.url === '/mobile/app/android' || req.url === '/mobile/app/ios') {
                 res.writeHead(301, { Location: req.url + '/' });
+                res.end();
+                return;
+            }
+            if (req.url === '/tube-strikes' || req.url === '/tube-strikes/' || req.url === '/tfl-strikes' || req.url === '/tfl-strikes/') {
+                res.writeHead(301, { Location: '/strikes/' });
+                res.end();
+                return;
+            }
+            if (req.url === '/strike-dates' || req.url === '/strike-dates/') {
+                res.writeHead(301, { Location: '/strikes/dates/' });
+                res.end();
+                return;
+            }
+            if (req.url === '/disruptions' || req.url === '/disruptions/' || req.url === '/closures' || req.url === '/closures/') {
+                res.writeHead(301, { Location: '/status/' });
                 res.end();
                 return;
             }
@@ -37,6 +52,11 @@ export default defineConfig({
                 help: 'src/static/help/index.html',
                 developers: 'src/static/developers/index.html',
                 lines: 'src/static/lines/index.html',
+                status: 'src/static/status/index.html',
+                strikes: 'src/static/strikes/index.html',
+                strikesDates: 'src/static/strikes/dates/index.html',
+                strikesAlternatives: 'src/static/strikes/alternatives/index.html',
+                strikesTravelAdvice: 'src/static/strikes/travel-advice/index.html',
                 notFound: 'src/static/404.html',
                 ...linePages,
             },
@@ -59,6 +79,12 @@ export default defineConfig({
     },
     server: {
         port: 3000,
-        open: true
+        open: true,
+        proxy: {
+            '/api': {
+                target: process.env.VITE_API_TARGET || 'https://staging-api.stationly.co.uk',
+                changeOrigin: true,
+            }
+        }
     }
 });
