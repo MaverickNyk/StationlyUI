@@ -172,6 +172,22 @@ fun AppNavigation(
         navController.navigate(route)
     }
 
+    /**
+     * Go back from [route], only while [route] is the screen on top.
+     *
+     * The blank screen (owner, 2026-12-08, reproduced by the `navigation` UI
+     * suite): Back on Profile, then a second tap within about 0.2 s. The first
+     * pop starts Profile sliding away, but its Back arrow is still under the
+     * thumb, and the second tap popped again: home itself, the start
+     * destination, leaving the NavHost with nothing to draw. A pop from a
+     * screen that is no longer on top is now dropped, the same rule as
+     * [navigateFrom] for pushes.
+     */
+    fun popFrom(route: String) {
+        if (navController.currentBackStackEntry?.destination?.route != route) return
+        navController.popBackStack()
+    }
+
     /*
      * iOS push/pop, including the part that makes it read as iOS.
      *
@@ -242,7 +258,7 @@ fun AppNavigation(
                         popUpTo("auth/login") { inclusive = true }
                     }
                 },
-                onNavigateToLogin = { navController.popBackStack() },
+                onNavigateToLogin = { popFrom("auth/register") },
                 onNavigateToRegister = {},
                 onNavigateToForgotPassword = { navController.navigate("auth/forgot-password") }
             )
@@ -253,7 +269,7 @@ fun AppNavigation(
                 screenType = "forgot-password",
                 authProvider = authProvider,
                 onNavigateToSummary = {},
-                onNavigateToLogin = { navController.popBackStack() },
+                onNavigateToLogin = { popFrom("auth/forgot-password") },
                 onNavigateToRegister = { navController.navigate("auth/register") },
                 onNavigateToForgotPassword = {}
             )
@@ -302,28 +318,28 @@ fun AppNavigation(
                 onNavigateToSelection = {
                     pendingEditStation = null
                     pendingFocusLine = null
-                    navController.navigate("selection")
+                    navigateFrom("summary", "selection")
                 },
                 onOpenStationSettings = { stationId, mode, stationName ->
                     settingsStation = Triple(stationId, mode, stationName)
                     navigateFrom("summary", "station/settings")
                 },
-                onNavigateToProfile = { navController.navigate("profile") },
-                onOpenHomeSettings = { navController.navigate("home/settings") }
+                onNavigateToProfile = { navigateFrom("summary", "profile") },
+                onOpenHomeSettings = { navigateFrom("summary", "home/settings") }
             )
         }
 
         composable("home/settings") {
             HomeSettingsScreen(
-                onBack = { navController.popBackStack() },
+                onBack = { popFrom("home/settings") },
                 // Android's screensaver is a Daydream, bound by the OS and
                 // configured in system settings; the in-app screen would take
                 // the user's choices and drop them (EPIC-06). iOS has no system
                 // screensaver, answers false, and reaches the screen below.
                 onOpenScreensaver = {
-                    if (!openSystemScreensaverSettings()) navController.navigate("dream/settings")
+                    if (!openSystemScreensaverSettings()) navigateFrom("home/settings", "dream/settings")
                 },
-                onOpenWidgetGuide = { navController.navigate("widget-guide") },
+                onOpenWidgetGuide = { navigateFrom("home/settings", "widget-guide") },
                 // ── The row goes to the MANAGER where there is one ──
                 //
                 // This parameter was declared on this function and then never
@@ -356,7 +372,7 @@ fun AppNavigation(
         }
 
         composable("widget-guide") {
-            WidgetGuideScreen(onBack = { navController.popBackStack() })
+            WidgetGuideScreen(onBack = { popFrom("widget-guide") })
         }
 
         composable("station/settings") {
@@ -365,7 +381,7 @@ fun AppNavigation(
             // here with it cleared.
             val target = settingsStation
             if (target == null) {
-                LaunchedEffect(Unit) { navController.popBackStack() }
+                LaunchedEffect(Unit) { popFrom("station/settings") }
             } else {
                 val (stationId, mode, stationName) = target
                 StationSettingsScreen(
@@ -398,12 +414,12 @@ fun AppNavigation(
                     // request, which expands the card and scrolls it into view.
                     onBack = {
                         BoardFocus.restore(stationId)
-                        navController.popBackStack()
+                        popFrom("station/settings")
                     },
                     onEditLines = { line ->
                         pendingEditStation = target
                         pendingFocusLine = line
-                        navController.navigate("selection")
+                        navigateFrom("station/settings", "selection")
                     },
                 )
             }
@@ -434,14 +450,14 @@ fun AppNavigation(
                         popUpTo("summary") { inclusive = true }
                     }
                 },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { popFrom("selection") }
             )
         }
 
         composable("profile") {
             ProfileScreen(
                 authProvider = authProvider,
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = { popFrom("profile") },
                 onLoggedOut = {
                     navController.navigate("auth/login") {
                         popUpTo(0) { inclusive = true }
@@ -455,13 +471,13 @@ fun AppNavigation(
         // the actual screensaver with keep-awake while composed.
         composable("dream/settings") {
             DreamSettingsScreen(
-                onBack = { navController.popBackStack() },
-                onStartDream = { navController.navigate("dream") }
+                onBack = { popFrom("dream/settings") },
+                onStartDream = { navigateFrom("dream/settings", "dream") }
             )
         }
 
         composable("dream") {
-            DreamHost(onExit = { navController.popBackStack() })
+            DreamHost(onExit = { popFrom("dream") })
         }
     }
 }

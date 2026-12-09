@@ -1,5 +1,7 @@
 package com.stationly.core.service
 
+import com.stationly.core.model.StationNotices
+
 import com.stationly.core.model.*
 import com.stationly.core.platform.LiveStreamManager
 import com.stationly.core.platform.PushTrace
@@ -60,6 +62,9 @@ class StreamBackedTflApiService(private val rest: TflApiService) : TflApiService
     override suspend fun getLines(mode: String): List<LineInfo> = rest.getLines(mode)
     override suspend fun searchStations(searchKey: String): List<StationBrief> = rest.searchStations(searchKey)
     override suspend fun getRoute(lineId: String): LineRouteResponse = rest.getRoute(lineId)
+    // Closures are REST (plus the socket's `station_status` frame, handled in
+    // LiveStreamManager): nothing to hedge, so straight through.
+    override suspend fun getStationNotices(ids: List<String>): StationNotices = rest.getStationNotices(ids)
 
     override suspend fun getLineStatuses(lineId: String?, mode: String?): List<LineStatus> {
         // Both null-checks matter: a query missing either half is the

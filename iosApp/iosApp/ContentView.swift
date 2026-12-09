@@ -56,6 +56,9 @@ struct ContentView: View {
     /// Bumped when the session ENDS, and when one arrives under a login screen
     /// we should never have shown. See the `.id` on the body.
     @State private var signedOutGeneration: Int = 0
+    /// Bumped when the app comes back after a long time in the background, to
+    /// rebuild the Compose host with fresh graphics state. See `RenderRecovery`.
+    @State private var renderGeneration: Int = 0
 
     private var colorScheme: ColorScheme? {
         switch appTheme {
@@ -88,7 +91,10 @@ struct ContentView: View {
             //
             // A RESTORE is the opposite case and needs the opposite treatment —
             // see the guard below.
-            .id(signedOutGeneration)
+            //
+            // `renderGeneration` is the second reason to rebuild: see
+            // `RenderRecovery` below.
+            .id("\(signedOutGeneration)-\(renderGeneration)")
             .ignoresSafeArea()
             .preferredColorScheme(colorScheme)
             .onReceive(NotificationCenter.default.publisher(for: .authStateDidChange)) { _ in
@@ -116,6 +122,22 @@ struct ContentView: View {
                     signedOutGeneration += 1
                 }
                 isLoggedIn = nowLoggedIn
+            }
+            // ── Text missing after a night in the background (I12-17) ──
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                RenderRecovery.didEnterBackground()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                RenderRecovery.memoryWarning()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                guard RenderRecovery.shouldRebuildOnForeground(signedIn: isLoggedIn) else { return }
+                MainViewControllerKt.resetGraphicsCaches()
+                // A password-reset code was consumed long ago; the rebuilt host
+                // must not open that screen again. A new link arriving now sets
+                // it again after this.
+                deepLinkOobCode = nil
+                renderGeneration += 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .passwordResetLink)) { notification in
                 deepLinkOobCode = notification.object as? String
@@ -207,6 +229,7 @@ struct ComposeHostView: UIViewControllerRepresentable {
     let deepLinkOobCode: String?
 
     func makeUIViewController(context: Context) -> UIViewController {
+        RenderRecovery.hostBuilt()
         return MainViewControllerKt.MainViewController(
             startLoggedIn: startLoggedIn,
             deepLinkOobCode: deepLinkOobCode
@@ -214,4 +237,109 @@ struct ComposeHostView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+}
+
+/// I12-17: the app sometimes comes back from a night in the background with
+/// every piece of text invisible (icons, shapes and colours still drawn) until
+/// a force quit (owner, 2026-12-08). It is Compose Multiplatform's open
+/// CMP-5978 (iOS only, 1.7 to at least 1.13, cause unknown upstream; not the
+/// CMP-9488 background-draw bug, which 1.8.0 does not have). It could not be
+/// reproduced on demand: plain backgrounding, 25 s held awake in the
+/// background, and a corrupted Metal shader cache all came back with text.
+///
+/// Recovery: purge Skia's caches and rebuild the Compose host before the app
+/// is seen, which is what the force quit was doing, in two cases:
+///  - the host was built while the app was in the background (iOS relaunched
+///    it overnight for a refresh or a push). Nobody has seen it, so this is
+///    free, and a host built in the background is the prime suspect.
+///  - signed in, and away for [rebuildAfter] or more. The cost is landing on
+///    home rather than the screen left. Never signed out: a sign-up waiting
+///    on an email link must keep its screen.
+/// The data lives in repositories and SQLite, which outlive the host (the
+/// sign-out path rebuilds it the same way). Pending one-shot signals (widget
+/// focus, a purchase thank-you) are StateFlows held until consumed, so the
+/// new host still receives them. Home's asks are spaced by saved stamps, so a
+/// rebuild cannot make them ask again early.
+///
+/// Diagnosis: each step is written to the App Group key `render_trace`, so
+/// the next time it happens the conditions can be pulled off the phone:
+/// ```
+/// xcrun devicectl device copy from --device <UDID> \
+///   --domain-type appGroupDataContainer \
+///   --domain-identifier <app group> --source / --destination /tmp/pull
+/// ```
+/// `state` is `UIApplication.State` (0 active, 1 inactive, 2 background): a
+/// host built at 2 was built during a background launch.
+enum RenderRecovery {
+    static let rebuildAfter: TimeInterval = {
+        #if DEBUG
+        // Device check without waiting half an hour: launch with
+        // `-StationlyRebuildAfter 10` (argument domain of UserDefaults).
+        let override = UserDefaults.standard.double(forKey: "StationlyRebuildAfter")
+        if override > 0 { return override }
+        #endif
+        return 30 * 60
+    }()
+
+    private static let key = "render_trace"
+    private static let maxEntries = 60
+    private static var backgroundedAt: Date?
+    private static var memoryWarnings = 0
+    private static var builtInBackground = false
+    private static var builtAt = Date()
+    /// A host counts as background-built only once it has existed this long.
+    /// A real background launch (overnight refresh or push) is hours old by
+    /// the time it is opened; a cold launch whose state briefly reads
+    /// `.background` while the scene connects is seconds old, and must not be
+    /// rebuilt (review, 2026-12-08; device logs show state 1 at cold launch).
+    private static let backgroundBuildMinAge: TimeInterval = 60
+    /// Set between deciding a rebuild and the new host being built. That host
+    /// is built on the way to the front, possibly while the state still reads
+    /// `.background`; it must not count as a background build, or every
+    /// return to the app would rebuild again (review, 2026-12-08).
+    private static var rebuilding = false
+
+    static func log(_ msg: String) {
+        guard let d = UserDefaults(suiteName: AppGroupID.value) else { return }
+        var entries = (d.array(forKey: key) as? [String]) ?? []
+        entries.append("\(Int(Date().timeIntervalSince1970)) \(msg)")
+        if entries.count > maxEntries { entries = Array(entries.suffix(maxEntries)) }
+        d.set(entries, forKey: key)
+    }
+
+    static func hostBuilt() {
+        let state = UIApplication.shared.applicationState
+        builtInBackground = !rebuilding && state == .background
+        builtAt = Date()
+        rebuilding = false
+        log("host built state=\(state.rawValue)")
+    }
+
+    static func didEnterBackground() {
+        backgroundedAt = Date()
+        memoryWarnings = 0
+        // A rebuild decided on the way in but not yet built: the host that
+        // does get built now is a background build and must count as one.
+        rebuilding = false
+        log("background")
+    }
+
+    static func memoryWarning() {
+        memoryWarnings += 1
+        log("memory warning state=\(UIApplication.shared.applicationState.rawValue)")
+    }
+
+    /// Whether to rebuild the host now. Called on every return to the front.
+    static func shouldRebuildOnForeground(signedIn: Bool) -> Bool {
+        let away = backgroundedAt.map { Int(Date().timeIntervalSince($0)) }
+        backgroundedAt = nil
+        let backgroundBuilt = builtInBackground && Date().timeIntervalSince(builtAt) >= backgroundBuildMinAge
+        let rebuild = backgroundBuilt ||
+            (signedIn && away.map { TimeInterval($0) >= rebuildAfter } == true)
+        log("foreground away=\(away.map { "\($0)s" } ?? "none") builtInBackground=\(builtInBackground) signedIn=\(signedIn) memoryWarnings=\(memoryWarnings) rebuild=\(rebuild)")
+        // Once seen, a host is no longer "built in the background".
+        builtInBackground = false
+        rebuilding = rebuild
+        return rebuild
+    }
 }

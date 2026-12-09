@@ -101,6 +101,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
@@ -366,6 +368,7 @@ fun SelectionScreen(
 
     Box(
         Modifier.fillMaxSize()
+            .testTag(TestTags.Selection.SCREEN)
             // Subtle theme-aware fade: surface → background. (Originally a
             // hardcoded Surface0 → Black band — jarring in light mode.)
             .background(Brush.verticalGradient(listOf(Surface1, Surface0)))
@@ -564,7 +567,7 @@ private fun MinimalTopBar(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag(TestTags.Selection.BACK).size(40.dp)) {
                 Icon(Icons.Rounded.ArrowBackIosNew, "Back", tint = White55, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.weight(1f))
@@ -703,7 +706,7 @@ private fun ModeCard(mode: SduiDropdownOption, primary: Color, onClick: () -> Un
     Surface(
         onClick = onClick, color = Surface1, shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, White08),
-        modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
+        modifier = Modifier.testTag(TestTags.Selection.MODE).fillMaxWidth().layout { measurable, constraints ->
             // 0.92 wide to tall, as ever, up to the cap, and taller only for text.
             val height = (constraints.maxWidth / 0.92f).toInt().coerceAtMost(MODE_CARD_MAX_HEIGHT.roundToPx())
             val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = Constraints.Infinity))
@@ -827,7 +830,8 @@ private fun StationScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 10.dp)
-                .focusRequester(focusRequester),
+                .focusRequester(focusRequester)
+                .testTag(TestTags.Selection.SEARCH),
             placeholder = { Text(layout?.sdText("station_search_placeholder", vars) ?: "Search ${noun}s…", color = White25, fontSize = 15.sp) },
             leadingIcon  = { Icon(Icons.Rounded.Search, null, tint = primary.copy(0.6f), modifier = Modifier.size(20.dp)) },
             trailingIcon = {
@@ -1079,6 +1083,7 @@ private fun LineDirectionScreen(
                         OptRow(
                             line, isChecked, primary, null, mode,
                             multiSelect = true,
+                            testTag = TestTags.Selection.LINE_ROW,
                             // Rows already saved on this station's card are marked
                             // so a returning user can tell at a glance what the board
                             // holds, instead of reading a prefilled tick as
@@ -1195,7 +1200,7 @@ private fun LineDirectionScreen(
                                                     sel = dir.id in (linePicks[line.id] ?: emptySet()),
                                                     primary = primary,
                                                     layout = layout,
-                                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                    modifier = Modifier.weight(1f).fillMaxHeight().testTag(TestTags.Selection.DIRECTION),
                                                     filter = boardFilters[
                                                         SelectionViewModel.boardFilterKey(line.id, dir.id)
                                                     ] ?: BoardFilter(),
@@ -1230,6 +1235,8 @@ private fun OptRow(
     mode: String? = null,
     multiSelect: Boolean = false,
     onBoard: Boolean = false,
+    /** Which list this row is in, for the device UI tests ([TestTags]). */
+    testTag: String = TestTags.Selection.STATION_ROW,
     onClick: () -> Unit
 ) {
     val displayLabel = remember(opt.label, mode) {
@@ -1247,7 +1254,7 @@ private fun OptRow(
         color = if (sel) primary.copy(0.08f) else Surface1,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, if (sel) primary.copy(0.5f) else White08),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().testTag(testTag)
     ) {
         Row(Modifier.padding(end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (lineColor != null) {
@@ -1631,6 +1638,7 @@ private fun ModernCtaButton(label: String, primary: Color, onClick: () -> Unit) 
 
     Box(
         modifier = Modifier
+            .testTag(TestTags.Selection.SAVE)
             .fillMaxWidth().height(60.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape).background(primary)

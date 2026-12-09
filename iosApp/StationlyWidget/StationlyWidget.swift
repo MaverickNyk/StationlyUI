@@ -234,6 +234,7 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
         let refreshedAt = AppGroupDefaults.shared?.double(forKey: AppGroupKeys.lastRefreshOk) ?? 0
         let render = BoardRenderState(
             pages: WidgetBoardPage.storedPages(data.stationId),
+            pageKeys: WidgetBoardPage.storedPageKeys(data.stationId),
             // An arrow press wins only when it is more recent than both the last
             // refresh and the payload itself — compared as absolute times
             // because a page move does not rebuild the data, so "recent" cannot

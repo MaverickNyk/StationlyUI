@@ -229,6 +229,12 @@ data class WidgetBoard(
      */
     val groups: List<WidgetGroup> = emptyList(),
     /**
+     * A station closure, decided in shared code for the extension to draw
+     * (I12-13). Null when none applies or the feature flag is off. See
+     * [com.stationly.core.util.WidgetNotice].
+     */
+    val notice: com.stationly.core.util.WidgetNotice? = null,
+    /**
      * [groups] flattened, in the same order — IN MEMORY ONLY.
      *
      * `@Transient` because it is derived: writing it as well as [groups] put

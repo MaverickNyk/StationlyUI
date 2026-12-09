@@ -77,6 +77,9 @@ struct BoardRenderState {
     /// This section's stored page, or the first page for a section the board
     /// does not use.
     func page(_ section: BoardSection = .single) -> Int { pages[section.rawValue] ?? 0 }
+    /// Each section's remembered platform key (I12-08). See `WidgetBoardPage.resolve`.
+    var pageKeys: [String: String] = [:]
+    func pageKey(_ section: BoardSection = .single) -> String? { pageKeys[section.rawValue] }
     /// Whether an ARROW caused this render, rather than new departures landing.
     /// Decides push-vs-flip; see `boardTransition`.
     var isPageMove: Bool = false

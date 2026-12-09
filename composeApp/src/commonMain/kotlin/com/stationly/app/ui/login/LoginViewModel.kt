@@ -642,6 +642,7 @@ class LoginViewModel(
                 // Ignore reload error, we check verified flag directly next
             }
             if (authProvider.isEmailVerified()) {
+                freshTokenAfterVerify()
                 if (syncUserAndSetupData(provider = "email")) {
                     _uiState.value = _uiState.value.copy(isAuthenticating = false)
                     goTo(LoginStep.SIGNED_IN)
@@ -655,6 +656,22 @@ class LoginViewModel(
         }
     }
 
+    /**
+     * A new ID token before the post-verify sync (I12-12).
+     *
+     * `reloadUser` updates the local user, so the app sees "verified", but the
+     * cached token keeps saying `email_verified: false` for up to an hour, and the
+     * server trusts the token. Every email signup that verified with the button
+     * was therefore saved "Unverified" and never got its welcome email. The
+     * backend now double-checks too (`UserController.verifiedNow`); this makes
+     * the very first sync right on its own. A failure is harmless: the sync goes
+     * ahead with the token it has.
+     */
+    private suspend fun freshTokenAfterVerify() {
+        runCatching { com.stationly.core.platform.Platform.refreshAuthToken() }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
     fun silentlyCheckEmailVerified() {
         viewModelScope.launch {
             if (!authProvider.isLoggedIn()) return@launch
@@ -664,6 +681,7 @@ class LoginViewModel(
                 return@launch
             }
             if (authProvider.isEmailVerified()) {
+                freshTokenAfterVerify()
                 if (syncUserAndSetupData(provider = "email")) {
                     _uiState.value = _uiState.value.copy(isAuthenticating = false)
                     goTo(LoginStep.SIGNED_IN)

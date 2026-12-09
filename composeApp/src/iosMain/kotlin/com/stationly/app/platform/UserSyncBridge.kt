@@ -213,7 +213,12 @@ object UserSyncBridge {
                     // expected outcome of a push this device's own write caused
                     // to fan out to it anyway.
                     val profile = userSyncRepository.reconcileBoards(currentUid, lifecycle, observedRev)
-                        ?: return@runCatching false
+                    if (profile == null) {
+                        // Caught up: the account has not moved since this
+                        // device last applied it, so a full save loses nothing.
+                        publishOrderIfCaughtUp(applied = true)
+                        return@runCatching false
+                    }
                     // Two cases where `reconcileBoards` deliberately left local
                     // state alone rather than diffing, and both end the same
                     // way — this device claims the account:
@@ -238,6 +243,8 @@ object UserSyncBridge {
                     // device-local, so there is nothing on the wire to
                     // reconcile. See UserSettings.
                     ActivityLog.record(ActivityEvents.SYNC_RECONCILED, "reason", reason ?: "none")
+                    // Last, and only when the reconcile APPLIED the account.
+                    publishOrderIfCaughtUp(applied = userSyncRepository.lastReconcileApplied)
                     true
                 }.getOrElse { false }
             }
@@ -311,7 +318,9 @@ object UserSyncBridge {
                 // false — which is exactly the right answer for a foreground
                 // where the account had not moved. This is now the common path,
                 // and the read it avoids is the one P1 exists to remove.
-                userSyncRepository.reconcileBoards(uid, lifecycle)
+                val profile = userSyncRepository.reconcileBoards(uid, lifecycle)
+                // Null is the rev gate: caught up, so the save is safe too.
+                publishOrderIfCaughtUp(applied = profile == null || userSyncRepository.lastReconcileApplied)
                 val after = Platform.sqlStorage.getAllSelections().map { it.boardKey }.toSet()
                 val changed = before != after
                 if (changed) {
@@ -325,6 +334,25 @@ object UserSyncBridge {
                 false
             }
         }
+    }
+
+    /**
+     * Send a board order this iPhone could not send earlier (I12-07, AV2-11.51a).
+     *
+     * A reorder made while the device was behind the account is held, not
+     * pushed, because the push is a full replace and would delete boards it had
+     * not heard of yet. Android sends it after the next sync that leaves it
+     * caught up (`UserSyncCoordinator`); iOS never did, so an iPhone's reorder
+     * made while behind was lost for good. Same rule here, same two moments: the
+     * rev gate said nothing moved, or a reconcile [applied] the account. A
+     * reconcile that returned WITHOUT applying (a truncated list, an account with
+     * no list yet) must not publish: the full save would delete what this
+     * device does not have. Never fails the reconcile.
+     */
+    private suspend fun publishOrderIfCaughtUp(applied: Boolean) {
+        if (!applied) return
+        runCatching { UserStateSync.publishOrderIfPending() }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
     private var lastForegroundSyncAt: Long = 0
