@@ -140,7 +140,7 @@ fun DreamHost(onExit: () -> Unit) {
     var stationCount by remember { mutableStateOf<Int?>(null) }
     suspend fun countStations() {
         val n = withContext(Dispatchers.Default) {
-            runCatching { dreamStationOptions(Platform.sqlStorage.getAllSelections()).size }.getOrDefault(0)
+            runCatching { dreamStationOptions(dreamSelections()).size }.getOrDefault(0)
         }
         if (n != stationCount) stationCount = n
     }

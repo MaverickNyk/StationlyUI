@@ -148,6 +148,9 @@ class DepartureRepository(
             // the SQL table are keyed on; two directions of one line are one
             // status.
             val statusJobs = selections
+                // A rail board has no line and no line status; asking TfL for
+                // "national-rail" is a wasted round trip on every refresh.
+                .filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
                 .map { it.mode.lowercase() to it.line.lowercase() }
                 .distinct()
                 .map { (mode, line) ->

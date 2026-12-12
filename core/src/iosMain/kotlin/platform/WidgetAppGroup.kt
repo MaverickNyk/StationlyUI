@@ -334,6 +334,10 @@ data class WidgetFallbackTable(
     val freshMs: Long = 60_000L,
     /** Chronometer grey → red, in ms of payload age. */
     val staleMs: Long = 180_000L,
+    /** National Rail: payload age past which a row stops claiming a status ([com.stationly.core.util.RailBoard]). */
+    val railStatusMaxAgeMs: Long = 300_000L,
+    /** National Rail: grace past its time a train keeps once the data is stale. */
+    val railStaleDepartedGraceMs: Long = 120_000L,
 
     /**
      * What a widget says when it has no board to draw for a CONFIGURATION

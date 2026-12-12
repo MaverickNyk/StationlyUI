@@ -156,6 +156,7 @@ fun SummaryScreen(
     val stationNotices by viewModel.stationNotices.collectAsStateWithLifecycle()
     val failedLineStatusKeys by viewModel.failedLineStatusKeys.collectAsStateWithLifecycle()
     val stationUpdates by viewModel.stationUpdates.collectAsStateWithLifecycle()
+    val stationMessages by viewModel.stationMessages.collectAsStateWithLifecycle()
     val announcement by viewModel.announcement.collectAsStateWithLifecycle()
     val homeConfig by viewModel.homeConfig.collectAsStateWithLifecycle()
     val showNotificationDeniedBanner by viewModel.showNotificationDeniedBanner.collectAsStateWithLifecycle()
@@ -740,6 +741,7 @@ fun SummaryScreen(
                                             lineStatus = lineStatuses[statusKey],
                                             lineStatusFailed = failedLineStatusKeys.contains(statusKey),
                                             lastUpdated = stationUpdates[boardKey] ?: 0L,
+                                            messages = stationMessages[boardKey].orEmpty(),
                                         )
                                     }
                                     val primary = groupSelections.first()

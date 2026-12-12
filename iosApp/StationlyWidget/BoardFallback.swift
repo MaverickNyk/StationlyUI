@@ -94,6 +94,10 @@ struct BoardTickPolicy: Equatable {
     var departedGraceMs: Double = 30_000
     var retentionMinAgeMs: Double = 60_000
     var departedLabel: String = "Gone"
+    /// National Rail: payload age past which a row claims no status. Kotlin `BoardPolicy.railStatusMaxAgeMs`.
+    var railStatusMaxAgeMs: Double = 300_000
+    /// National Rail: grace a train keeps past its time once the data is stale.
+    var railStaleDepartedGraceMs: Double = 120_000
 
     /// What ships in the binary, and what an unpublished table falls back to.
     static let compiled = BoardTickPolicy()
@@ -140,6 +144,12 @@ struct BoardFallbackTable: Decodable {
     var departedLabel: String = "Gone"
     var freshMs: Double = 60_000
     var staleMs: Double = 180_000
+    // Optional, unlike the fields above. The synthesised decoder does not use
+    // property defaults: a missing non-optional key fails the WHOLE table (it
+    // then falls back to `BoardFallbackTable()`), and a table published by an
+    // app build from before National Rail lacks these two keys.
+    var railStatusMaxAgeMs: Double?
+    var railStaleDepartedGraceMs: Double?
 
     /// What a widget says when it has no board to draw for a CONFIGURATION
     /// reason, keyed by `WidgetData.EmptyReason`'s state name.
@@ -188,7 +198,10 @@ struct BoardFallbackTable: Decodable {
     var tickPolicy: BoardTickPolicy {
         BoardTickPolicy(departedGraceMs: departedGraceMs,
                         retentionMinAgeMs: retentionMinAgeMs,
-                        departedLabel: departedLabel)
+                        departedLabel: departedLabel,
+                        railStatusMaxAgeMs: railStatusMaxAgeMs ?? BoardTickPolicy.compiled.railStatusMaxAgeMs,
+                        railStaleDepartedGraceMs: railStaleDepartedGraceMs
+                            ?? BoardTickPolicy.compiled.railStaleDepartedGraceMs)
     }
 
     /// The freshness ladder alone, for the "ago" chronometer.

@@ -441,6 +441,25 @@ fun StationSettingsScreen(
                 Spacer(Modifier.height(28.dp))
             }
 
+            // National Rail: no countdown hero, no platform blocks and one board
+            // per station, so the layout, arrangement and line sections are TfL
+            // settings that would change nothing. The board's one choice is
+            // where you are going.
+            val isRail = com.stationly.core.model.RailMode.isRail(mode, boards.firstOrNull()?.line)
+            if (isRail) {
+                SettingsSectionLabel("Where you're going")
+                SettingsCard {
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Tune,
+                        title = boards.firstOrNull()?.let { com.stationly.app.ui.util.RailCopy.boardSubtitle(it) }
+                            ?: "All departures",
+                        subtitle = "Every train, or only the ones calling where you're going",
+                        onClick = { onEditLines(com.stationly.core.model.RailMode.ID) },
+                    )
+                }
+                Spacer(Modifier.height(28.dp))
+            }
+            if (!isRail) {
             SettingsSectionLabel("What the card shows")
             LayoutPicker(
                 view = config.view,
@@ -535,6 +554,7 @@ fun StationSettingsScreen(
             }
 
             Spacer(Modifier.height(28.dp))
+            } // !isRail
 
             // ── Danger ──
             // "Delete", matching the row inside it and the dialog it opens. It

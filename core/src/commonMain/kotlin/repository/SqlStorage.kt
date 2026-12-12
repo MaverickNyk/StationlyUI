@@ -5,6 +5,9 @@ import com.stationly.core.model.UserSelection
 import com.stationly.core.model.FilterMode
 import com.stationly.core.model.PredictionDisplay
 import com.stationly.core.model.LineStatus
+import com.stationly.core.model.RailInfo
+import com.stationly.core.model.StationMessage
+import com.stationly.core.util.RailFilter
 import kotlinx.datetime.Clock
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -224,6 +227,8 @@ class SqlStorage(private val database: StationlyDatabase) {
                     stopLetter = it.stopLetter,
                     timestamp = timestamp,
                     targetEpochMs = it.targetEpochMs,
+                    rail = it.rail?.encode(),
+                    serviceId = it.rail?.serviceId.orEmpty(),
                 )
             }
         }
@@ -272,6 +277,7 @@ class SqlStorage(private val database: StationlyDatabase) {
                 viaKey = it.viaKey,
                 matchesFilter = it.matchesFilter == 1L,
                 targetEpochMs = it.targetEpochMs,
+                rail = RailInfo.decode(it.rail),
             )
         }
     }
@@ -286,6 +292,12 @@ class SqlStorage(private val database: StationlyDatabase) {
         direction: String,
         allowedDestIds: Set<String>,
         allowedViaKeys: Set<String> = emptySet(),
+        /**
+         * Only read for National Rail rows, whose filter depends on the mode
+         * ("calling at" versus "terminating at"); see [RailFilter]. TfL encodes
+         * the mode in [allowedDestIds] itself, so its rows ignore this.
+         */
+        filterMode: FilterMode = FilterMode.VIA,
     ) {
         val normalizedLine = lineId.lowercase()
         val normalizedDir = direction.lowercase()
@@ -300,7 +312,11 @@ class SqlStorage(private val database: StationlyDatabase) {
                     destId = row.destId,
                     viaKey = row.viaKey,
                     matchesFilter = if (
-                        matchesFilter(row.destId, allowedDestIds, row.viaKey, allowedViaKeys)
+                        if (row.rail != null) {
+                            RailFilter.matches(row.destId, RailInfo.decode(row.rail), allowedDestIds, filterMode)
+                        } else {
+                            matchesFilter(row.destId, allowedDestIds, row.viaKey, allowedViaKeys)
+                        }
                     ) 1L else 0L,
                     platform = row.platform,
                     eta = row.eta,
@@ -308,6 +324,8 @@ class SqlStorage(private val database: StationlyDatabase) {
                     stopLetter = row.stopLetter,
                     timestamp = row.timestamp,
                     targetEpochMs = row.targetEpochMs,
+                    rail = row.rail,
+                    serviceId = row.serviceId,
                 )
             }
         }
@@ -421,9 +439,19 @@ class SqlStorage(private val database: StationlyDatabase) {
         lineId: String,
         direction: String,
         timestamp: Long = Clock.System.now().toEpochMilliseconds(),
+        /** National Rail station messages; replaced on every sync, so null clears them. */
+        messages: List<StationMessage> = emptyList(),
     ) {
-        queries.upsertSyncStatus(stationId, lineId.lowercase(), direction.lowercase(), timestamp)
+        queries.upsertSyncStatus(
+            stationId, lineId.lowercase(), direction.lowercase(), timestamp, RailInfo.encodeMessages(messages),
+        )
     }
+
+    /** The station messages the last sync carried for this board; empty for TfL. */
+    fun getStationMessages(stationId: String, lineId: String, direction: String): List<StationMessage> =
+        RailInfo.decodeMessages(
+            queries.getSyncMessages(stationId, lineId.lowercase(), direction.lowercase()).executeAsOneOrNull()?.messages,
+        )
 
     /**
      * Wall-clock millis of the last backend sync for this board, or null if

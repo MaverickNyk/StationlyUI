@@ -157,7 +157,7 @@ fun DreamSettingsScreen(onBack: () -> Unit, onStartDream: () -> Unit) {
 
     var stations by remember { mutableStateOf<List<UserSelection>>(emptyList()) }
     LaunchedEffect(Unit) {
-        stations = withContext(Dispatchers.Default) { Platform.sqlStorage.getAllSelections() }
+        stations = withContext(Dispatchers.Default) { dreamSelections() }
     }
 
     // ── The designer (`dream.designer`), docs/SCREENSAVER_DESIGNER_PLAN.md §8 ─

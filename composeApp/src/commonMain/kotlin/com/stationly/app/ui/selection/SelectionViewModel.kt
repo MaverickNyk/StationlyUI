@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
+import com.stationly.core.model.RailMode
 import kotlinx.serialization.json.Json
 import com.stationly.app.platform.performHaptic
 import com.stationly.app.platform.HapticType
@@ -190,6 +191,13 @@ class SelectionViewModel(
      */
     private val _expandedLine = MutableStateFlow<String?>(null)
     val expandedLine: StateFlow<String?> = _expandedLine.asStateFlow()
+
+    /** National Rail "Where are you going?" search results (any station, not only the chips). */
+    private val _railStopResults = MutableStateFlow<List<SduiDropdownOption>>(emptyList())
+    val railStopResults: StateFlow<List<SduiDropdownOption>> = _railStopResults.asStateFlow()
+    private var railStopQuery: String = ""
+
+    private fun isRailFlow(): Boolean = RailMode.isRail(_selections.value["mode"])
 
     /**
      * Open a line's directions, closing whichever was open.
@@ -618,6 +626,16 @@ class SelectionViewModel(
         if (componentId == "station") {
             components.find { it is SduiAppComponent.Dropdown && it.id == "line" }
                 ?.let { fetchDropdownData(it as SduiAppComponent.Dropdown, newSelections) }
+            if (RailMode.isRail(newSelections["mode"])) {
+                // A rail station has exactly one board: no line or direction to
+                // pick. Straight to "Where are you going?", whose chips are the
+                // direction's destinations. A saved board's filter is restored
+                // over this by the prefill below.
+                _railStopResults.value = emptyList()
+                railStopQuery = ""
+                _linePicks.value = RailSelection.PICKS
+                fetchDirectionsFor(RailMode.ID)
+            }
             prefillPicksForStation(value)
         }
 
@@ -1004,6 +1022,59 @@ class SelectionViewModel(
         }
     }
 
+    /* ── National Rail: "Where are you going?" ─────────────────────────── */
+
+    /** "All departures": the board shows every train. */
+    fun setRailAllDepartures() {
+        performHaptic(HapticType.TAP)
+        updateFilter(RailMode.ID, RailMode.DIRECTION) { BoardFilter() }
+    }
+
+    /**
+     * Add or remove a "calling at" station. Several may be chosen; a train
+     * matching any of them shows (CONTRACT §5). Unlike TfL's [toggleFilterVia]
+     * there is no branch logic: every rail train lists its own stops.
+     */
+    fun toggleRailStop(id: String, name: String) {
+        performHaptic(HapticType.TAP)
+        updateFilter(RailMode.ID, RailMode.DIRECTION) { current ->
+            val stops = if (current.viaStops.any { it.id == id }) current.viaStops.filterNot { it.id == id }
+                        else current.viaStops + SduiRouteStop(id, name)
+            if (stops.isEmpty()) BoardFilter() else BoardFilter(mode = FilterMode.VIA, viaStops = stops)
+        }
+    }
+
+    /** Any rail station, by name or code, as a "calling at" choice. */
+    fun searchRailStops(query: String) {
+        val q = query.trim()
+        railStopQuery = q
+        if (q.isEmpty()) { _railStopResults.value = emptyList(); return }
+        val origin = _selections.value["station"]
+        val originCrs = _dropdownData.value["station"]?.find { it.id == origin }?.crs
+        viewModelScope.launch {
+            try {
+                val results = sduiService.getDropdownData(
+                    "/stations/search?searchKey=${RailSelection.urlEncode(q)}&mode=${RailMode.ID}"
+                )
+                if (q != railStopQuery) return@launch
+                _railStopResults.value = RailSelection.destinationResults(results, origin, originCrs).take(8)
+            } catch (_: Exception) {
+                if (q == railStopQuery) _railStopResults.value = emptyList()
+            }
+        }
+    }
+
+    /**
+     * A station only TfL trains call at: switch to that TfL mode and look the
+     * station up there, rather than make a rail board that would duplicate a
+     * better TfL one (wireframe Station.dc.html, CONTRACT §3 `tflOnly`).
+     */
+    fun switchToTflBoard(tflMode: String, stationName: String) {
+        if (_modes.value.none { it.id == tflMode }) return
+        onDropdownSelected("mode", tflMode)
+        searchStations(stationName)
+    }
+
     fun clearFilter(lineId: String, directionId: String) {
         performHaptic(HapticType.TAP)
         updateFilter(lineId, directionId) { BoardFilter() }
@@ -1059,6 +1130,29 @@ class SelectionViewModel(
         }
         val filter = _boardFilters.value[boardFilterKey(line, direction)] ?: BoardFilter()
         val dirOption = _directionsByLine.value[line]?.find { it.id == direction }
+
+        // National Rail: the chosen stations ARE the allow-list (RailSelection.store).
+        // TfL's resolver would turn them into nothing (rail has no route graph)
+        // and the board would silently save as "All departures".
+        if (RailMode.isRail(mode, line)) {
+            val stored = RailSelection.store(filter)
+            return UserSelection(
+                mode = mode,
+                line = line,
+                station = resolvedStation,
+                parentStationId = stationId,
+                stationName = stationName,
+                direction = direction,
+                destinations = stored.names,
+                destinationIds = stored.ids,
+                filterMode = stored.filterMode,
+                viaStationIds = stored.ids,
+                viaStationNames = stored.names,
+                directionName = dirOption?.directionName ?: existing?.directionName.orEmpty(),
+                routeResolvedAt = existing?.routeResolvedAt
+                    ?: kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
+            )
+        }
 
         val resolution = if (filter.isActive && dirOption != null) {
             BoardFilterResolver.resolve(
@@ -1349,7 +1443,13 @@ class SelectionViewModel(
 
                     selectionRepository.updateSelectionInPlace(rebuilt)
                     Platform.sqlStorage.reapplyFilter(
-                        rebuilt.station, line, direction, rebuilt.destinationIds.toSet()
+                        rebuilt.station, line, direction,
+                        if (com.stationly.core.model.RailMode.isRail(rebuilt.mode, rebuilt.line)) {
+                            com.stationly.core.util.RailFilter.allowedFor(rebuilt)
+                        } else {
+                            rebuilt.destinationIds.toSet()
+                        },
+                        filterMode = rebuilt.filterMode,
                     )
                 }
 

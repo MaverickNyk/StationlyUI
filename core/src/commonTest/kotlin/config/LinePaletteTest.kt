@@ -19,8 +19,8 @@ class LinePaletteTest {
     fun `an empty config returns the compiled default palette`() {
         val resolved = LinePalette.resolve(emptyMap())
         assertEquals(LinePalette.DEFAULT, resolved)
-        assertEquals(21, resolved.brand.size)
-        assertEquals(9, resolved.dark.size)
+        assertEquals(22, resolved.brand.size)
+        assertEquals(10, resolved.dark.size)
         assertEquals(3, resolved.light.size)
         assertEquals(8, resolved.modes.size)
         assertEquals("#DC241F", resolved.modeDefault)
@@ -45,7 +45,7 @@ class LinePaletteTest {
         assertEquals(LinePalette.DEFAULT_BRAND["bakerloo"], resolved.hexFor("bakerloo"))
         assertEquals(LinePalette.DEFAULT_BRAND["northern"], resolved.hexFor("northern"))
         assertEquals(LinePalette.DEFAULT_BRAND["victoria"], resolved.hexFor("victoria"))
-        assertEquals(21, resolved.brand.size)
+        assertEquals(22, resolved.brand.size)
     }
 
     @Test

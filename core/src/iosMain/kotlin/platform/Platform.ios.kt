@@ -9,6 +9,8 @@ import com.stationly.core.config.LinePalette
 import com.stationly.core.config.RemoteConfig
 import com.stationly.core.model.PredictionsPayload
 import com.stationly.core.model.PredictionDisplay
+import com.stationly.core.model.RailMode
+import com.stationly.core.util.RailFilter
 import com.stationly.core.model.UserSelection
 import com.stationly.core.model.WidgetState
 import com.stationly.core.repository.DepartureRepository
@@ -687,7 +689,21 @@ class IosWidgetManager : WidgetManager {
                 predictions = predictionsByBoard[selection].orEmpty(),
             )
         }
-        val groups = MultiLineBoardProcessor.buildGroups(
+        // National Rail: one list in scheduled order, never platform blocks
+        // (see RailBoard). The extension's tick applies the time-dependent
+        // rules (stale status, clock shedding); this only orders and caps.
+        val rail = RailMode.isRail(first?.mode, first?.line)
+        val railGroup = if (!rail) null else WidgetGroup(
+            key = RailMode.DIRECTION,
+            header = "Departures",
+            label = "",
+            mixesLines = false,
+            isBus = false,
+            predictions = openBoards.flatMap { predictionsByBoard[it].orEmpty() }
+                .sortedWith(compareBy({ it.rail?.stdMs == null }, { it.rail?.stdMs ?: it.targetEpochMs }, { it.rail?.serviceId }))
+                .take(BoardPolicyStore.current.railRowCap),
+        )
+        val groups = if (rail) emptyList() else MultiLineBoardProcessor.buildGroups(
             feeds, isBus, prefs,
             rowCap = MultiLineBoardProcessor.rowReserve,
             // Block order is fixed HERE, at write time, and the extension never
@@ -739,7 +755,12 @@ class IosWidgetManager : WidgetManager {
                 )
             }
         ).firstOrNull()
-        val status = worst?.let { entry ->
+        // A rail board has no line status (there is no "National Rail line"),
+        // and "Good Service" from an absent one would be a claim nobody made.
+        // Its strip carries the station's first message instead, or nothing.
+        val status = if (rail) {
+            boards.firstNotNullOfOrNull { sql.getStationMessages(it.station, it.line, it.direction).firstOrNull()?.text }
+        } else worst?.let { entry ->
             val label = LineStatusRanker.label(entry)
             // "Northern Part Closure: reason" — the strip splits on the first
             // colon and renders what precedes it bold, exactly as the home
@@ -756,7 +777,7 @@ class IosWidgetManager : WidgetManager {
         )
         val lines = boards.map { it.line }.distinct()
 
-        val wireGroups = groups.map { group ->
+        val wireGroups = listOfNotNull(railGroup) + groups.map { group ->
             WidgetGroup(
                 key = group.key,
                 header = group.header,
@@ -797,7 +818,9 @@ class IosWidgetManager : WidgetManager {
                     // cannot resolve a filter (that needs route data) and must
                     // not try. This is what lets its own refresh narrow the
                     // board the same way the app already has.
-                    destinationIds = it.destinationIds,
+                    // A rail board's chosen stations, as RailFilter reads them, so
+                    // the widget's own refresh filters exactly as the app does.
+                    destinationIds = if (rail) RailFilter.allowedFor(it).toList() else it.destinationIds,
                     viaKeys = it.viaKeys,
                 )
             },
@@ -1084,6 +1107,8 @@ class IosWidgetManager : WidgetManager {
             departedLabel = policy.departedLabel,
             freshMs = policy.freshMs,
             staleMs = policy.staleMs,
+            railStatusMaxAgeMs = policy.railStatusMaxAgeMs,
+            railStaleDepartedGraceMs = policy.railStaleDepartedGraceMs,
 
             // The four "this widget has no board" states. Resolved here rather
             // than in the extension for the same reason as everything else in

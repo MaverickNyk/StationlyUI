@@ -42,10 +42,24 @@ object TestTags {
         const val STATION_NAME = "home.station.name"
         /** A collapsed station's "why nothing is departing" row. */
         const val COLLAPSED_MESSAGE = "home.station.collapsed_message"
+        /** A National Rail station card. */
+        const val RAIL_BOARD = "home.rail.board"
+        /** One per rail departure row; tapping opens [RAIL_DETAIL]. */
+        const val RAIL_ROW = "home.rail.row"
+        /** The train detail sheet. */
+        const val RAIL_DETAIL = "home.rail.detail"
     }
 
     object Selection {
         const val SCREEN = "selection.screen"
+        /** National Rail: the "only TfL trains call here" card on the station step. */
+        const val RAIL_TFL_ONLY = "selection.rail.tfl_only"
+        /** National Rail step 3, "Where are you going?". */
+        const val RAIL_DESTINATION = "selection.rail.destination"
+        const val RAIL_ALL = "selection.rail.all"
+        const val RAIL_STOP_SEARCH = "selection.rail.stop_search"
+        /** One per "calling at" choice (chip, chosen, or search result). */
+        const val RAIL_STOP = "selection.rail.stop"
         const val BACK = "selection.back"
         /** One per transport mode; the label is the mode's name. */
         const val MODE = "selection.mode"

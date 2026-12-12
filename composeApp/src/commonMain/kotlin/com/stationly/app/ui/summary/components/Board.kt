@@ -150,7 +150,7 @@ import com.stationly.app.ui.common.hapticClick
 
 // Fixed TfL dot-matrix amber — the signage board is locked to this regardless
 // of app theme (matches android `@color/tfl_amber` = #FFC819).
-private val BoardAmber = Color(0xFFFFC819)
+internal val BoardAmber = Color(0xFFFFC819)
 
 /**
  * The amber a retained already-departed row is drawn in — the widget's
@@ -158,10 +158,10 @@ private val BoardAmber = Color(0xFFFFC819)
  * the same row on the widget are the same fact and must not be two different
  * shades of it.
  */
-private val BoardAmberDim = Color(0xFFB88F1A)
-private val PanelBg = Color(0xFF0C0C0C)
-private val ActiveRowBg = Color(0xFF161616)
-private val StationlyRed = Color(0xFFE32017)
+internal val BoardAmberDim = Color(0xFFB88F1A)
+internal val PanelBg = Color(0xFF0C0C0C)
+internal val ActiveRowBg = Color(0xFF161616)
+internal val StationlyRed = Color(0xFFE32017)
 /** Status amber for the "delayed but running" pill dot — see LineStatusRanker.Tone. */
 private val StatusAmber = Color(0xFFFFA000)
 
@@ -218,7 +218,7 @@ private fun splitLineStatus(lineStatus: String?): Pair<String?, String?> {
  * out of the App Group — the strip and the widget draw the same roundel and must
  * not be two shades of it.
  */
-private fun modeRoundelColor(mode: String): Color =
+internal fun modeRoundelColor(mode: String): Color =
     parseLineHex(LinePaletteStore.current.modeHex(mode)) ?: StationlyRed
 
 /**
@@ -235,6 +235,8 @@ data class BoardSection(
     val lineStatus: String?,
     val lineStatusFailed: Boolean = false,
     val lastUpdated: Long = 0L,
+    /** National Rail station messages; always empty for a TfL board. */
+    val messages: List<com.stationly.core.model.StationMessage> = emptyList(),
 ) {
     /** This board's identity — see [UserSelection.boardKey], the one definition. */
     val key: String get() = selection.boardKey
@@ -409,6 +411,23 @@ fun StationBoard(
 ) {
     val tracked = sections
     if (tracked.isEmpty()) return
+
+    // National Rail: its own card (one chronological list, clock times,
+    // station messages), not the TfL pipeline below. See RailStationBoard.
+    if (com.stationly.core.model.RailMode.isRail(mode, tracked.first().selection.line)) {
+        RailStationBoard(
+            stationName = stationName,
+            mode = mode,
+            sections = tracked,
+            modifier = modifier,
+            maxHeight = maxHeight,
+            maxWidth = maxWidth,
+            expanded = expanded,
+            onToggleExpanded = onToggleExpanded,
+            onOpenSettings = onOpenSettings,
+        )
+        return
+    }
 
     val isDark = isDarkTheme()
     val isMulti = tracked.size > 1
@@ -1022,10 +1041,10 @@ fun StationBoard(
 }
 
 /** Corner radius of the station card container. */
-private val CARD_CORNER = 20.dp
+internal val CARD_CORNER = 20.dp
 
 /** The station-colour rail across the top of the card. */
-private val CARD_RAIL_HEIGHT = 3.dp
+internal val CARD_RAIL_HEIGHT = 3.dp
 
 /**
  * The card's open/close timing. One set of numbers for every moving part of a
@@ -1149,7 +1168,7 @@ private fun LinePill(
  * why a second drag scrolls the page.
  */
 @Composable
-private fun boardScrollOwnership(scroll: ScrollState): NestedScrollConnection {
+internal fun boardScrollOwnership(scroll: ScrollState): NestedScrollConnection {
     return remember(scroll) {
         object : NestedScrollConnection {
             /** null = not yet decided for this gesture. */
@@ -1311,7 +1330,7 @@ private fun HeroHint(onEnable: () -> Unit) {
 private val LEG_HEIGHT = 22.dp
 
 /** Height of the nameplate row itself, mirrored by `STATION_HEADER_HEIGHT` in SummaryScreen. */
-private val HEADER_HEIGHT = 44.dp
+internal val HEADER_HEIGHT = 44.dp
 
 /**
  * How loud a collapsed card's alert is (owner, 2026-12-08: "an empty alert,
@@ -1894,7 +1913,7 @@ private fun BoardFallbackRows(state: BoardFallbackState, homeConfig: Map<String,
 }
 
 @Composable
-private fun BoardMessageRow(text: String, bold: Boolean, warn: Boolean = false) {
+internal fun BoardMessageRow(text: String, bold: Boolean, warn: Boolean = false) {
     ActiveStrip {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp),
@@ -2069,7 +2088,7 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
  * phase only, never the rows.
  */
 @Composable
-private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
+internal fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
     val minOverflowPx = with(LocalDensity.current) { 13.dp.toPx() }
     if (scroll.maxValue == Int.MAX_VALUE || scroll.maxValue < minOverflowPx) return
 
@@ -2144,7 +2163,7 @@ private const val SCROLLBAR_END_ALPHA = 0.3f
  * LED matrix cells rather than flat chips.
  */
 @Composable
-private fun ActiveStrip(content: @Composable () -> Unit) {
+internal fun ActiveStrip(content: @Composable () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2210,7 +2229,7 @@ private fun rememberDotGridBrush(): ShaderBrush {
 
 /** TfL roundel: a coloured ring with a horizontal bar. */
 @Composable
-private fun TflRoundel(color: Color, size: androidx.compose.ui.unit.Dp) {
+internal fun TflRoundel(color: Color, size: androidx.compose.ui.unit.Dp) {
     Canvas(modifier = Modifier.size(size)) {
         val r = this.size.minDimension / 2f
         drawCircle(color = color, radius = r * 0.92f, style = Stroke(width = r * 0.34f))
@@ -2223,7 +2242,7 @@ private fun TflRoundel(color: Color, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun BoardFooter(lastUpdated: Long) {
+internal fun BoardFooter(lastUpdated: Long) {
     // Per-second tick for the live clock + "X ago" relative timer.
     var nowSec by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
     LaunchedEffect(Unit) {

@@ -97,6 +97,10 @@ class SummaryViewModel(
     private val _stationUpdates = MutableStateFlow<Map<String, Long>>(emptyMap())
     val stationUpdates: StateFlow<Map<String, Long>> = _stationUpdates.asStateFlow()
 
+    /** National Rail station messages, by board key. Empty for every TfL board. */
+    private val _stationMessages = MutableStateFlow<Map<String, List<com.stationly.core.model.StationMessage>>>(emptyMap())
+    val stationMessages: StateFlow<Map<String, List<com.stationly.core.model.StationMessage>>> = _stationMessages.asStateFlow()
+
     private val _announcement = MutableStateFlow<SduiAppComponent.Announcement?>(null)
     val announcement: StateFlow<SduiAppComponent.Announcement?> = _announcement.asStateFlow()
 
@@ -378,7 +382,24 @@ class SummaryViewModel(
                 // table comment in StationlyDatabase.sq) precisely so the timer
                 // can say when we last CHECKED. 0L now means only what it says:
                 // this stop has never synced, so there is no age to show.
+                val rail = com.stationly.core.model.RailMode.isRail(selection.mode, selection.line)
+                if (rail) {
+                    val messages = Platform.sqlStorage.getStationMessages(
+                        selection.station, selection.line, selection.direction
+                    )
+                    if (_stationMessages.value[selection.boardKey] != messages) {
+                        _stationMessages.value = _stationMessages.value + (selection.boardKey to messages)
+                    }
+                }
                 val predsTimestamp = when {
+                    // A rail board withdraws its statuses once the data is old
+                    // (RailBoard), so it needs the REAL sync time on every
+                    // platform. Android's "now" below would make every rail
+                    // board look fresh forever, the one thing that rule exists
+                    // to prevent.
+                    rail -> Platform.sqlStorage.getLastUpdatedTimestamp(
+                        selection.station, selection.line, selection.direction
+                    ) ?: 0L
                     Platform.getPlatformName() == "iOS" ->
                         Platform.sqlStorage.getLastUpdatedTimestamp(
                             selection.station, selection.line, selection.direction
