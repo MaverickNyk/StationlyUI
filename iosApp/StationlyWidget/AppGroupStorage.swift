@@ -130,9 +130,19 @@ struct DepartureRow: Codable, Identifiable {
     /// literal would silently stop dimming retained rows the day it did.
     let departed: Bool
 
+    /// National Rail detail; nil on every TfL row. Mirrors Kotlin `RailInfo`
+    /// (`PredictionDisplay.rail`). See `RailTick` for how a rail row is read.
+    let rail: RailDetail?
+
+    /// What a rail row's status column says at the tick's instant ("On time",
+    /// "Exp 07:58", "Cancelled", or "" when the data is too old to claim one).
+    /// Local-only, like `departed`: a conclusion of `RailTick`, never wire data.
+    let railLabel: String
+
     // Memberwise init (used for previews / placeholders)
     init(destination: String, platform: String, eta: String, isDue: Bool, stopLetter: String?,
-         targetEpochMs: Double? = nil, lineShort: String = "", departed: Bool = false) {
+         targetEpochMs: Double? = nil, lineShort: String = "", departed: Bool = false,
+         rail: RailDetail? = nil, railLabel: String = "") {
         self.id            = UUID()
         self.destination   = destination
         self.platform      = platform
@@ -142,12 +152,14 @@ struct DepartureRow: Codable, Identifiable {
         self.targetEpochMs = targetEpochMs
         self.lineShort     = lineShort
         self.departed      = departed
+        self.rail          = rail
+        self.railLabel     = railLabel
     }
 
     // Only JSON-encode the fields that actually appear in the KMP output.
     // `id` is synthesised locally and is not part of the wire format.
     private enum CodingKeys: String, CodingKey {
-        case destination, platform, eta, isDue, stopLetter, targetEpochMs, lineShort
+        case destination, platform, eta, isDue, stopLetter, targetEpochMs, lineShort, rail
     }
 
     init(from decoder: Decoder) throws {
@@ -165,6 +177,10 @@ struct DepartureRow: Codable, Identifiable {
         // A decoded row has not been ticked yet, so it cannot be holding a
         // departure — the tick is what decides that, and it runs after this.
         self.departed      = false
+        // Null or absent on every TfL row; a rail object this build cannot
+        // read is a plain row, never a failed board.
+        self.rail          = (try? container.decodeIfPresent(RailDetail.self, forKey: .rail)) ?? nil
+        self.railLabel     = ""
     }
 
     /// True when this row is a retained already-departed train, so the view
@@ -182,7 +198,120 @@ struct DepartureRow: Codable, Identifiable {
     func relabelled(eta: String, isDue: Bool, departed: Bool = false) -> DepartureRow {
         DepartureRow(destination: destination, platform: platform, eta: eta,
                      isDue: isDue, stopLetter: stopLetter, targetEpochMs: targetEpochMs,
-                     lineShort: lineShort, departed: departed)
+                     lineShort: lineShort, departed: departed, rail: rail, railLabel: railLabel)
+    }
+
+    /// Copy relabelled by `RailTick`: the clock time in the time column, the
+    /// status beside it.
+    func railRelabelled(clock: String, label: String) -> DepartureRow {
+        DepartureRow(destination: destination, platform: platform, eta: clock,
+                     isDue: false, stopLetter: stopLetter, targetEpochMs: targetEpochMs,
+                     lineShort: lineShort, departed: false, rail: rail, railLabel: label)
+    }
+}
+
+// MARK: - National Rail
+
+/// One station a splitting train ends at. Mirrors Kotlin `RailDestination`.
+struct RailDestination: Codable, Equatable {
+    let id: String
+    let name: String
+}
+
+/// The National Rail detail of a departure. Mirrors Kotlin `RailInfo` field for
+/// field (the app writes it with encodeDefaults, so every key is present; every
+/// one is still optional here so an older or newer app can never fail a board).
+struct RailDetail: Codable, Equatable {
+    var stdMs: Double?
+    var status: String?
+    var expectedMs: Double?
+    var uncertain: Bool?
+    var reason: String?
+    var `operator`: String?
+    var operatorCode: String?
+    var coaches: Int?
+    var serviceType: String?
+    var callsAt: [String]?
+    var destinations: [RailDestination]?
+    var lineHint: String?
+    var circular: Bool?
+    var serviceId: String?
+
+    var departsMs: Double? { expectedMs ?? stdMs }
+    var isCancelled: Bool { status?.uppercased() == "CANCELLED" }
+    var isBus: Bool { serviceType?.lowercased() == "bus" }
+}
+
+/// Swift twin of Kotlin `RailBoard` + `RailFilter` (core/util/RailBoard.kt).
+/// Change a rule in one, change it in the other, in the same change.
+enum RailTick {
+    static let modeId = "national-rail"
+    /// Kotlin `BoardPolicy.railRowCap`'s compiled value; only the refresh path
+    /// uses it (KMP caps what it writes with the served one).
+    static let rowCap = 20
+
+    static func isRail(mode: String? = nil, line: String? = nil) -> Bool {
+        mode?.lowercased() == modeId || line?.lowercased() == modeId
+    }
+
+    /// Rows at `nowMs`: scheduled order; while the data is fresh the feed
+    /// decides what has gone, once it is stale the clock does; a stale row
+    /// claims no status except "Cancelled".
+    static func tick(_ rows: [DepartureRow], nowMs: Double, syncedAtMs: Double?,
+                     policy: BoardTickPolicy) -> [DepartureRow] {
+        let stale = syncedAtMs.map { nowMs - $0 > policy.railStatusMaxAgeMs } ?? true
+        return rows
+            .filter { row in
+                guard stale, let rail = row.rail, !rail.isCancelled else { return true }
+                return (rail.departsMs ?? row.targetEpochMs ?? .greatestFiniteMagnitude)
+                    + policy.railStaleDepartedGraceMs >= nowMs
+            }
+            .sorted { a, b in
+                let x = a.rail?.stdMs ?? a.targetEpochMs ?? .greatestFiniteMagnitude
+                let y = b.rail?.stdMs ?? b.targetEpochMs ?? .greatestFiniteMagnitude
+                return x != y ? x < y : (a.rail?.serviceId ?? "") < (b.rail?.serviceId ?? "")
+            }
+            .map { row in
+                let rail = row.rail
+                let clockTime = (rail?.stdMs ?? row.targetEpochMs).map(clock) ?? row.eta
+                return row.railRelabelled(clock: clockTime, label: label(rail, stale: stale))
+            }
+    }
+
+    static func label(_ rail: RailDetail?, stale: Bool) -> String {
+        guard let rail else { return "" }
+        switch rail.status?.uppercased() {
+        case "CANCELLED": return "Cancelled"
+        case _ where stale: return ""
+        case "ON_TIME": return "On time"
+        case "EXPECTED": return rail.expectedMs.map { "Exp \(clock($0))" } ?? ""
+        case "DELAYED": return "Delayed"
+        default: return ""
+        }
+    }
+
+    /// The "calling at" filter (backend CONTRACT §5), as Kotlin `RailFilter.matches`
+    /// with VIA: any end or any later stop. Fails open with nothing to judge by.
+    static func admits(destId: String?, rail: RailDetail?, allowed: Set<String>) -> Bool {
+        if allowed.isEmpty { return true }
+        var ends = Set(rail?.destinations?.map(\.id) ?? [])
+        if let destId, !destId.isEmpty { ends.insert(destId) }
+        let calls = rail?.callsAt ?? []
+        if ends.isEmpty && calls.isEmpty { return true }
+        return !ends.isDisjoint(with: allowed) || calls.contains(where: allowed.contains)
+    }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/London") ?? .current
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    /// UK wall-clock "HH:mm".
+    static func clock(_ epochMs: Double) -> String {
+        formatter.string(from: Date(timeIntervalSince1970: epochMs / 1000.0))
     }
 }
 
@@ -978,6 +1107,22 @@ struct WidgetData {
                 policy: BoardTickPolicy = .compiled) -> WidgetData {
         guard !groups.isEmpty else { return self }
         let nowMs = date.timeIntervalSince1970 * 1000.0
+
+        // National Rail boards have their own rules (scheduled order, the feed
+        // decides when a train has gone, stale status withdrawn). See RailTick.
+        if RailTick.isRail(mode: mode) {
+            let syncedMs = lastUpdated.timeIntervalSince1970 * 1000.0
+            let railGroups = groups.compactMap { group -> BoardGroup? in
+                let rows = RailTick.tick(group.rows, nowMs: nowMs, syncedAtMs: syncedMs, policy: policy)
+                return rows.isEmpty ? nil : group.with(rows: rows)
+            }
+            return WidgetData(
+                stationName: stationName, lineName: lineName, lineDisplay: lineDisplay,
+                direction: direction, mode: mode, groups: railGroups, status: status,
+                lastUpdated: lastUpdated, isEmpty: isEmpty,
+                stationId: stationId, feeds: feeds, rowCap: rowCap
+            )
+        }
 
         // Decided once for the whole board, because it is a property of the
         // PAYLOAD rather than of any block: every block here was written by the

@@ -5,6 +5,7 @@ import com.stationly.core.platform.Platform
 import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
+import io.ktor.http.isSuccess
 
 /**
  * TFL API Service Interface
@@ -64,8 +65,22 @@ class TflApiServiceImpl(private val client: HttpClient) : TflApiService {
         }.body()
     }
     
+    /**
+     * Throws on anything but 2xx.
+     *
+     * The client runs with `expectSuccess = false`, so without this check a 503
+     * body (`{"error":"Upstream unavailable",…}`) decoded into an EMPTY
+     * [PredictionsPayload] (every field defaulted) and was synced as a real,
+     * empty board: "0:00 ago" over a TfL board's stale rows, "No departures"
+     * stamped "as of now" on a rail board. Found on a staging rail board
+     * (backend docs/national-rail/PROJECT_PLAN.md, Phase 5 findings). A throw is
+     * what `DepartureRepository.refreshBoards` already treats as "failed: keep
+     * the cached rows, stamp nothing".
+     */
     override suspend fun getPredictions(naptanId: String): PredictionsPayload {
-        return client.get("$baseUrl/stations/predictions/$naptanId").body()
+        val response = client.get("$baseUrl/stations/predictions/$naptanId")
+        if (!response.status.isSuccess()) throw PredictionsUnavailableException(naptanId, response.status.value)
+        return response.body()
     }
 
     override suspend fun getStationNotices(ids: List<String>): StationNotices {
@@ -78,3 +93,6 @@ class TflApiServiceImpl(private val client: HttpClient) : TflApiService {
 object TflApiServiceFactory {
     fun create(): TflApiService = NetworkModule.tflApi
 }
+/** The backend answered a predictions request with a non-2xx status: no board, not an empty board. */
+class PredictionsUnavailableException(val naptanId: String, val status: Int) :
+    Exception("predictions for $naptanId: HTTP $status")

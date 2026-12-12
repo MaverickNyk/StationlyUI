@@ -204,6 +204,11 @@ curl -sI $B/lines/status | grep -i -E "cache-control|ratelimit-limit"  # s-maxag
 
 ### 3. Production nginx for stationly.co.uk (server, by hand)
 
+**Done 2026-12-09.** `/etc/nginx/sites-enabled/stationly.co.uk` now has
+`try_files $uri $uri/ =404`, `error_page 404 /404.html` and the five short-link
+301s. Checked: unknown URLs return 404 with the site's 404 page, the short links
+redirect, and all 27 sitemap URLs return 200.
+
 The website's server block is not in any repo (see `Env/Prod/SERVER.md`). Two
 changes, made in one edit:
 
@@ -254,6 +259,11 @@ Check it:
 
 ### 5. Cloudflare Cache Rule for the API
 
+**Done 2026-12-09.** The rule is named "Cache public web status API". Checked:
+`lines/status`, `bus/status`, `strikes` and route lookups return HIT on repeat
+requests, while app routes (`/api/v1/modes`) and `/api/v1/webhooks/stripe` stay
+DYNAMIC (never cached).
+
 In Cloudflare, under Caching, then Cache Rules, add a rule:
 
 - If: hostname equals `api.stationly.co.uk` AND URI path starts with `/api/v1/web/`
@@ -266,6 +276,9 @@ Check with `curl -sI https://api.stationly.co.uk/api/v1/web/lines/status | grep
 cf-cache-status` twice: the first shows MISS, the second HIT.
 
 ### 6. Search engines
+
+**Done 2026-12-09:** indexing requested in Google Search Console. The prod nginx
+backup was deleted the same day.
 
 1. **Google Search Console** (search.google.com/search-console):
    - If the site is not a property yet, add `stationly.co.uk` as a Domain

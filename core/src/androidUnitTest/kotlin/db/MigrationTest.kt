@@ -216,6 +216,34 @@ class MigrationTest {
         assertEquals(2, driver.count("PredictionEntity"))
     }
 
+    // ── Version 3 → 4: National Rail ────────────────────────────────────────
+
+    @Test
+    fun `v3 to v4 keeps the sync stamps and adds a blank messages column`() {
+        val driver = v1DatabaseWithRows()
+        StationlyDatabase.Schema.migrate(driver, 1, 3).value
+        driver.exec("INSERT INTO SyncStatusEntity(stationId, lineId, direction, lastSyncMs) VALUES ('940GZZLUKSX','victoria','southbound',42)")
+        StationlyDatabase.Schema.migrate(driver, 3, 4).value
+
+        assertEquals(listOf("42", null), driver.query("SELECT lastSyncMs, messages FROM SyncStatusEntity").single().take(2))
+    }
+
+    @Test
+    fun `two rail trains alike in everything but their service id are two rows`() {
+        // Paddington: an Elizabeth line and a GWR train to Reading in the same
+        // minute, no platform announced. Before v4 INSERT OR REPLACE kept one.
+        val driver = v1DatabaseWithRows()
+        driver.migrateToLatest()
+        driver.exec(
+            """
+            INSERT OR REPLACE INTO PredictionEntity(stationId, lineId, direction, destination, platform, eta, timestamp, targetEpochMs, rail, serviceId)
+            VALUES ('9100PADTON','national-rail','all','Reading','','6 min',1,100,'{}','XR-1'),
+                   ('9100PADTON','national-rail','all','Reading','','6 min',1,100,'{}','GW-1')
+            """.trimIndent()
+        )
+        assertEquals(2, driver.count("PredictionEntity"))
+    }
+
     @Test
     fun `no scaffolding is left behind`() {
         val driver = v1DatabaseWithRows()

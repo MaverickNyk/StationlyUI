@@ -300,7 +300,9 @@ enum WidgetRefreshService {
             // and its block order. An EMPTY result is a legitimate board (a
             // station after the last train), not a failure — only a missing
             // payload is.
-            let groups = regroup(perNaptan, isBus: target.isBus, reusing: target.groups)
+            let groups = RailTick.isRail(mode: target.mode)
+                ? regroupRail(perNaptan, reusing: target.groups)
+                : regroup(perNaptan, isBus: target.isBus, reusing: target.groups)
             guard let encodedGroups = try? JSONEncoder().encode(groups),
                   let groupsString = String(data: encodedGroups, encoding: .utf8)
             else {
@@ -636,6 +638,35 @@ enum WidgetRefreshService {
             /// Which branch the train takes, when TfL labels one. ABSENT for
             /// nearly every service; absent means "cannot narrow, show it".
             let viaKey: String?
+            // National Rail (backend CONTRACT §4); absent on every TfL prediction.
+            let std: String?
+            let status: String?
+            let expected: String?
+            let uncertain: Bool?
+            let reason: String?
+            let `operator`: String?
+            let operatorCode: String?
+            let coaches: Int?
+            let serviceType: String?
+            let callsAt: [String]?
+            let destinations: [RailDestination]?
+            let lineHint: String?
+            let circular: Bool?
+            let serviceId: String?
+
+            /// The rail detail, or nil for a TfL prediction. Twin of Kotlin `RailInfo.from`.
+            var railDetail: RailDetail? {
+                guard std != nil || status != nil else { return nil }
+                return RailDetail(
+                    stdMs: WidgetRefreshService.parseTargetEpochMs(std).map(Double.init),
+                    status: status?.uppercased(),
+                    expectedMs: WidgetRefreshService.parseTargetEpochMs(expected).map(Double.init),
+                    uncertain: uncertain ?? false, reason: reason, operator: `operator`,
+                    operatorCode: operatorCode, coaches: coaches.flatMap { $0 > 0 ? $0 : nil },
+                    serviceType: serviceType?.lowercased(), callsAt: callsAt ?? [],
+                    destinations: (destinations ?? []).filter { !$0.id.isEmpty },
+                    lineHint: lineHint, circular: circular ?? false, serviceId: serviceId ?? "")
+            }
         }
         let lines: [String: Line]?
     }
@@ -682,6 +713,13 @@ enum WidgetRefreshService {
             // than an empty widget. A widget has no empty state to explain
             // itself with, so a filter matching nothing would read as "no trains
             // at all" — indistinguishable from a genuinely dead line.
+            if RailTick.isRail(line: feed.line) {
+                // "Calling at", not TfL's destination closure; fails open the same way.
+                let allowed = Set(feed.destinationIds)
+                let kept = preds.filter { RailTick.admits(destId: $0.destId, rail: $0.railDetail, allowed: allowed) }
+                mapRailRows(kept.isEmpty ? preds : kept, into: &mapped, seen: &seen)
+                continue
+            }
             let kept = preds.filter { feed.admits(destId: $0.destId, viaKey: $0.viaKey) }
             mapRows(kept.isEmpty ? preds : kept,
                     into: &mapped, seen: &seen, lineShort: feed.lineShort)
@@ -727,6 +765,43 @@ enum WidgetRefreshService {
                 lineShort: lineShort
             ))
         }
+    }
+
+    /// Rail rows: the full destination (no TfL 25-character trim; "Portsmouth
+    /// Harbour & Southampton Central" is one train), deduped on Darwin's
+    /// service id so two trains to Reading in the same minute stay two rows.
+    private static func mapRailRows(_ preds: [PredictionsResponse.Pred],
+                                    into mapped: inout [DepartureRow],
+                                    seen: inout Set<String>) {
+        for p in preds {
+            let detail = p.railDetail
+            let target = parseTargetEpochMs(p.eta)
+            let destination = (p.displayName ?? "").trimmingCharacters(in: .whitespaces)
+            let platform = (p.platform ?? "").trimmingCharacters(in: .whitespaces)
+            let key = detail?.serviceId.flatMap { $0.isEmpty ? nil : "rail_\($0)" }
+                ?? "rail_\(destination)_\(platform)_\(target.map(String.init) ?? (p.eta ?? ""))"
+            if !seen.insert(key).inserted { continue }
+            mapped.append(DepartureRow(
+                destination: destination, platform: platform, eta: "", isDue: false, stopLetter: nil,
+                targetEpochMs: target.map(Double.init), lineShort: "", rail: detail))
+        }
+    }
+
+    /// A rail board is one block in scheduled order (Kotlin `RailBoard`), so a
+    /// refresh rebuilds that one block, keeping KMP's header for it.
+    private static func regroupRail(_ perNaptan: [(naptan: String, rows: [DepartureRow])],
+                                    reusing previous: [BoardGroup]) -> [BoardGroup] {
+        let rows = perNaptan.flatMap(\.rows)
+        guard !rows.isEmpty else { return [] }
+        let sorted = rows.sorted {
+            ($0.rail?.stdMs ?? $0.targetEpochMs ?? .greatestFiniteMagnitude)
+                < ($1.rail?.stdMs ?? $1.targetEpochMs ?? .greatestFiniteMagnitude)
+        }.prefix(RailTick.rowCap)
+        let prior = previous.first
+        return [BoardGroup(
+            key: prior?.key ?? "all", header: prior?.header ?? "Departures",
+            headerVariants: prior?.headerVariants ?? [], label: prior?.label ?? "",
+            mixesLines: false, isBus: false, rows: Array(sorted))]
     }
 
     private static let isoFormatter: ISO8601DateFormatter = {

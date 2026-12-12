@@ -334,6 +334,9 @@ class WidgetConfigureActivity : ComponentActivity() {
      */
     private fun hubs(): List<Hub> =
         Platform.sqlStorage.getAllSelections()
+            // National Rail is not drawable here yet (railWidgetSupported is false
+            // on Android): this widget renders countdowns only.
+            .filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
             .groupBy { it.groupingId }
             .map { (groupingId, boards) ->
                 Hub(

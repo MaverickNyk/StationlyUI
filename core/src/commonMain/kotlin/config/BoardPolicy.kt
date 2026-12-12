@@ -153,6 +153,23 @@ data class BoardPolicy(
     val linesLimitTitle: String = "Line Limit Reached",
     /** Inline message when line limit is reached. */
     val linesLimitMessage: String = "Maximum of 4 lines reached for this station. Untick a line to select another.",
+    /**
+     * National Rail: how old the data may be before a row stops claiming a
+     * status. Past this, "On time" or "Exp 07:58" could be wrong in a way the
+     * rider acts on, so the row shows only its scheduled time. "Cancelled"
+     * survives it: hiding a cancellation sends someone to a train that is not
+     * coming. See [com.stationly.core.util.RailBoard].
+     */
+    val railStatusMaxAgeMs: Long = 5L * 60 * 1000,
+    /**
+     * National Rail: how long past its time a train may stay when the data is
+     * NOT fresh. With fresh data the feed decides (Darwin drops a train once it
+     * has gone, and a late one is still at the platform after its time); with
+     * stale data the clock is the only witness left.
+     */
+    val railStaleDepartedGraceMs: Long = 2L * 60 * 1000,
+    /** National Rail: most rows a rail board keeps (one list, not per platform). */
+    val railRowCap: Int = 20,
 ) {
     companion object {
         /**
@@ -227,6 +244,11 @@ data class BoardPolicy(
         const val KEY_LINES_PER_BOARD_MAX = "limits.lines_per_board.max"
         const val KEY_LINES_REACHED_TITLE = "limits.lines.reached.title"
         const val KEY_LINES_REACHED_MESSAGE = "limits.lines.reached.message"
+
+        // ── National Rail ──
+        const val KEY_RAIL_STATUS_MAX_AGE = "board.rail.statusMaxAgeMs"
+        const val KEY_RAIL_STALE_GRACE = "board.rail.staleDepartedGraceMs"
+        const val KEY_RAIL_ROW_CAP = "board.rail.rowCap"
         // `limits.rows_per_board.max` and `limits.rows.reached.message` are
         // still served, and are deliberately NOT read here — see
         // [maxLinesPerStation]. Left standing on the backend rather than

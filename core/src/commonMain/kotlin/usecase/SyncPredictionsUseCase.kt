@@ -2,7 +2,9 @@ package com.stationly.core.usecase
 
 import com.stationly.core.model.*
 import com.stationly.core.repository.SqlStorage
+import com.stationly.core.config.BoardPolicyStore
 import com.stationly.core.util.GlobalBoardProcessor
+import com.stationly.core.util.RailFilter
 import com.stationly.core.util.MultiLineBoardProcessor
 import com.stationly.core.util.StationlyFormatters
 import kotlinx.coroutines.withContext
@@ -34,6 +36,11 @@ class SyncPredictionsUseCase(
         // rows are saved: "0:00 ago" over rows a failure left behind is a lie.
         val syncMs = Clock.System.now().toEpochMilliseconds()
         fun stamp() = sqlStorage.saveSyncTimestamp(selection.station, selection.line, selection.direction, syncMs)
+
+        // National Rail boards share the storage, sync and stream, and nothing
+        // below: no platform grouping, no TfL destination closure, no
+        // per-platform cap. See [syncRail].
+        if (RailMode.isRail(selection.mode, selection.line)) return syncRail(payload, selection, syncMs)
 
         // 1. Extract line data (Loose matching for casing)
         val lineIdLower = selection.line.lowercase()
@@ -140,5 +147,53 @@ class SyncPredictionsUseCase(
         stamp()
 
         return processedPredictions
+    }
+
+    /**
+     * A National Rail payload for one board (backend CONTRACT.md §4, §5).
+     *
+     * Rows are kept in SCHEDULED order and capped as one list, matching rows
+     * and excluded rows separately (the same reason as the TfL path below: the
+     * excluded ones are the fail-open fallback and what a filter change is
+     * re-applied to on device). Deduped on Darwin's service id, which is unique
+     * per train per day; two trains to Reading in the same minute are two rows.
+     */
+    private fun syncRail(payload: PredictionsPayload, selection: UserSelection, syncMs: Long): List<PredictionDisplay> {
+        val line = payload.lines[RailMode.ID]
+            ?: payload.lines.entries.firstOrNull { it.key.equals(RailMode.ID, ignoreCase = true) }?.value
+        // No rail line at all is "nothing known", never "no trains": a real board
+        // with no trains still carries the line with an empty list (the shared
+        // transform always emits it). So no stamp, and the cached rows stand.
+        if (line == null) return sqlStorage.getPredictions(selection.station, selection.line, selection.direction)
+        val preds = (line.dirs[RailMode.DIRECTION] ?: line.dirs[selection.direction] ?: line.dirs.values.firstOrNull())
+            ?.preds.orEmpty()
+
+        val allowed = RailFilter.allowedFor(selection)
+
+        val rows = preds.map { pred ->
+            val eta = StationlyFormatters.formatETA(pred.eta)
+            val rail = RailInfo.from(pred)
+            PredictionDisplay(
+                // Not `formatDestination`: it trims at 25 characters for TfL's
+                // narrow column, and "Portsmouth Harbour & Southampton Central"
+                // is one train. The rail row truncates at render.
+                destination = pred.displayName.trim(),
+                platform = pred.platform.trim(),
+                eta = eta,
+                isDue = eta == "Due",
+                destId = pred.destId,
+                matchesFilter = RailFilter.matches(pred.destId, rail, allowed, selection.filterMode),
+                targetEpochMs = StationlyFormatters.parseTargetEpochMs(pred.eta),
+                rail = rail,
+            )
+        }.distinctBy { it.rail?.serviceId?.ifEmpty { null } ?: "${it.destination}_${it.platform}_${it.targetEpochMs ?: it.eta}" }
+            .sortedWith(compareBy({ (it.rail?.stdMs ?: it.targetEpochMs) == null }, { it.rail?.stdMs ?: it.targetEpochMs }))
+
+        val cap = BoardPolicyStore.current.railRowCap
+        val kept = rows.filter { it.matchesFilter }.take(cap) + rows.filterNot { it.matchesFilter }.take(cap)
+
+        sqlStorage.savePredictions(selection.station, selection.line, selection.direction, kept, syncMs)
+        sqlStorage.saveSyncTimestamp(selection.station, selection.line, selection.direction, syncMs, payload.messages)
+        return kept
     }
 }

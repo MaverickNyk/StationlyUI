@@ -390,8 +390,13 @@ fun AppNavigation(
                     mode = mode,
                     // Bound to THIS station: the row is on its screen, so the
                     // station never has to be chosen again.
-                    onAddWidget = onAddWidgetForStation?.let { add -> { add(stationId) } },
+                    // A rail board only where the widget can draw rail
+                    // (railWidgetSupported): Android's widget is countdown-only.
+                    onAddWidget = onAddWidgetForStation
+                        ?.takeIf { widgetCanShow(mode) }
+                        ?.let { add -> { add(stationId) } },
                     onOpenWidgetSettings = onOpenWidgetSettingsForStation
+                        ?.takeIf { widgetCanShow(mode) }
                         ?.let { open -> { open(stationId) } },
                     // Straight off the store the placement probe keeps current,
                     // so the row knows whether this station already has a widget
@@ -481,3 +486,7 @@ fun AppNavigation(
         }
     }
 }
+
+/** Whether this platform's widget can show a board of this mode (National Rail needs [railWidgetSupported]). */
+internal fun widgetCanShow(mode: String?): Boolean =
+    !com.stationly.core.model.RailMode.isRail(mode) || com.stationly.app.platform.railWidgetSupported

@@ -1,6 +1,8 @@
 package com.stationly.core.usecase
 
 import com.stationly.core.model.UserSelection
+import com.stationly.core.model.RailMode
+import com.stationly.core.util.RailFilter
 import com.stationly.core.repository.SelectionRepository
 import com.stationly.core.repository.DepartureRepository
 import com.stationly.core.platform.NotificationManager
@@ -118,12 +120,14 @@ class StationLifecycleUseCase(
      */
     suspend fun updateBoardFilter(selection: UserSelection) {
         selectionRepository.updateSelectionInPlace(selection)
+        val rail = RailMode.isRail(selection.mode, selection.line)
         sqlStorage.reapplyFilter(
             selection.station,
             selection.line,
             selection.direction,
-            selection.destinationIds.toSet(),
+            if (rail) RailFilter.allowedFor(selection) else selection.destinationIds.toSet(),
             selection.viaKeys.toSet(),
+            filterMode = selection.filterMode,
         )
     }
 

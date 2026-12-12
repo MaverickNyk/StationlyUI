@@ -292,6 +292,7 @@ fun SelectionScreen(
     val failedDirections by viewModel.failedDirections.collectAsStateWithLifecycle()
     val selectionComplete by viewModel.isSelectionComplete.collectAsStateWithLifecycle()
     val boardFilters by viewModel.boardFilters.collectAsStateWithLifecycle()
+    val railStopResults by viewModel.railStopResults.collectAsStateWithLifecycle()
     val expandedLine by viewModel.expandedLine.collectAsStateWithLifecycle()
 
     // (line, direction) whose filter sheet is open; null = closed.
@@ -426,11 +427,31 @@ fun SelectionScreen(
                         mode            = selMap["mode"],
                         modeLabel       = mode?.label,
                         onSelect        = { viewModel.onDropdownSelected("station", it.id) },
-                        onSearch        = { viewModel.searchStations(it) }
+                        onSearch        = { viewModel.searchStations(it) },
+                        onSwitchToTfl   = { tflMode, name -> viewModel.switchToTflBoard(tflMode, name) },
                     )
 
+                    // Screen 2, National Rail — "Where are you going?" (one board
+                    // per station: no line or direction to choose).
+                    2 -> if (com.stationly.core.model.RailMode.isRail(selMap["mode"])) RailDestinationScreen(
+                        primary = primary,
+                        modeIcon = mode?.iconUrl,
+                        stationName = stationName,
+                        direction = directionsByLine[com.stationly.core.model.RailMode.ID]
+                            ?.firstOrNull(),
+                        loading = com.stationly.core.model.RailMode.ID in loadingDirections,
+                        failed = com.stationly.core.model.RailMode.ID in failedDirections,
+                        filter = boardFilters[SelectionViewModel.boardFilterKey(
+                            com.stationly.core.model.RailMode.ID, com.stationly.core.model.RailMode.DIRECTION,
+                        )] ?: BoardFilter(),
+                        results = railStopResults,
+                        onAll = { viewModel.setRailAllDepartures() },
+                        onToggle = { id, name -> viewModel.toggleRailStop(id, name) },
+                        onSearch = { viewModel.searchRailStops(it) },
+                        onRetry = { viewModel.retryDirections(com.stationly.core.model.RailMode.ID) },
+                    )
                     // Screen 2 — Lines (multi-select) + a direction per line
-                    2 -> LineDirectionScreen(
+                    else LineDirectionScreen(
                         layout            = st.layout,
                         lines             = dropdownData["line"] ?: emptyList(),
                         linePicks         = linePicks,
@@ -756,9 +777,20 @@ private fun StationScreen(
     nearbyProblem: NearbyProblem? = null,
     primary: Color, modeIcon: String?, mode: String?, modeLabel: String?,
     onSelect: (SduiDropdownOption) -> Unit,
-    onSearch: (String) -> Unit
+    onSearch: (String) -> Unit,
+    /** National Rail: a station only TfL trains call at → that TfL mode's board. */
+    onSwitchToTfl: (tflMode: String, stationName: String) -> Unit = { _, _ -> },
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    // A tapped station that only TfL trains call at. Shown as a card offering
+    // the TfL board instead of being picked (CONTRACT §3 `tflOnly`).
+    var tflOnlyPick by remember(mode) { mutableStateOf<SduiDropdownOption?>(null) }
+    val isRail = com.stationly.core.model.RailMode.isRail(mode)
+    val pick: (SduiDropdownOption) -> Unit = { s ->
+        val tfl = s.tflOnly
+        if (isRail && tfl != null) tflOnlyPick = s else onSelect(s)
+    }
+    fun noteFor(s: SduiDropdownOption): String? = if (!isRail) null else RailSelection.alsoHere(s.alsoHere)
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -905,19 +937,33 @@ private fun StationScreen(
                     // Picking a station ADVANCES to the line step, so the
                     // keyboard has to go with it — otherwise it stays up over
                     // the line list, hiding most of it and the CTA below.
+                    tflOnlyPick?.let { s ->
+                        item(key = "tfl_only") {
+                            TflOnlyCard(
+                                station = s, primary = primary,
+                                onSwitch = {
+                                    val tfl = s.tflOnly ?: return@TflOnlyCard
+                                    tflOnlyPick = null
+                                    searchQuery = s.label
+                                    onSwitchToTfl(tfl, s.label)
+                                },
+                                onDismiss = { tflOnlyPick = null },
+                            )
+                        }
+                    }
                     if (showRecent) {
                         item { SectionHeader("Recent") }
                         items(recentStations, key = { "r_${it.id}" }) { s ->
-                            OptRow(s, s.id == selectedId, primary, modeIcon, mode) {
-                                dismissKeyboard(); onSelect(s)
+                            OptRow(s, s.id == selectedId, primary, modeIcon, mode, note = noteFor(s)) {
+                                dismissKeyboard(); pick(s)
                             }
                         }
                         item { Spacer(Modifier.height(4.dp)) }
                     }
                     item { SectionHeader(sectionLabel) }
                     items(stations, key = { it.id }) { s ->
-                        OptRow(s, s.id == selectedId, primary, modeIcon, mode) {
-                            dismissKeyboard(); onSelect(s)
+                        OptRow(s, s.id == selectedId, primary, modeIcon, mode, note = noteFor(s)) {
+                            dismissKeyboard(); pick(s)
                         }
                     }
                     item { Spacer(Modifier.height(20.dp)) }
@@ -1237,6 +1283,8 @@ private fun OptRow(
     onBoard: Boolean = false,
     /** Which list this row is in, for the device UI tests ([TestTags]). */
     testTag: String = TestTags.Selection.STATION_ROW,
+    /** A third line under the name, e.g. National Rail's "Also here: Elizabeth line". */
+    note: String? = null,
     onClick: () -> Unit
 ) {
     val displayLabel = remember(opt.label, mode) {
@@ -1310,6 +1358,11 @@ private fun OptRow(
                             }
                         }
                     }
+                }
+                if (note != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -2022,4 +2075,145 @@ internal fun directionSummaryLabel(opt: SduiDropdownOption): String {
     return opt.towards?.trim()?.takeIf { it.isNotBlank() }
         ?: opt.label.trim().takeIf { it.isNotBlank() }
         ?: compass
+}
+
+
+/* ═══════════════════════════════════════════════════════════════
+   National Rail
+   ═══════════════════════════════════════════════════════════════ */
+
+/** A station only TfL trains call at: offer that TfL board instead (wireframe Station.dc.html). */
+@Composable
+private fun TflOnlyCard(station: SduiDropdownOption, primary: Color, onSwitch: () -> Unit, onDismiss: () -> Unit) {
+    val tfl = station.tflOnly ?: return
+    Surface(
+        color = primary.copy(0.08f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, primary.copy(0.4f)),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp).testTag(TestTags.Selection.RAIL_TFL_ONLY),
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(station.label, color = White90, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(RailSelection.tflOnlyNote(tfl), color = White55, fontSize = 13.sp)
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(onClick = onSwitch, color = primary, shape = RoundedCornerShape(10.dp)) {
+                    Text(RailSelection.tflOnlyAction(tfl), color = MaterialTheme.colorScheme.onPrimary,
+                        fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Text("Not this one", color = White55, fontSize = 13.sp,
+                    modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp))
+            }
+        }
+    }
+}
+
+/**
+ * National Rail step 3 (wireframe Destination.dc.html). A rail station has one
+ * board, so this replaces the line and direction step: every train, or only
+ * the trains calling at the stations chosen here. The chips are the station's
+ * most frequent calling points (served on the direction's `destinations`);
+ * the search finds any other station.
+ */
+@Composable
+private fun RailDestinationScreen(
+    primary: Color,
+    modeIcon: String?,
+    stationName: String?,
+    direction: SduiDropdownOption?,
+    loading: Boolean,
+    failed: Boolean,
+    filter: BoardFilter,
+    results: List<SduiDropdownOption>,
+    onAll: () -> Unit,
+    onToggle: (id: String, name: String) -> Unit,
+    onSearch: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(query) { delay(300); onSearch(query) }
+    val chosen = filter.viaStops
+    val chosenIds = filter.viaStopIds
+    val chips = direction?.destinations.orEmpty()
+    val from = stationName?.takeIf { it.isNotBlank() } ?: "here"
+
+    LazyColumn(
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().testTag(TestTags.Selection.RAIL_DESTINATION),
+    ) {
+        item {
+            Spacer(Modifier.height(16.dp))
+            StepHeader(modeIcon, primary, "Where are you going?", "From $from. Every train, or only the ones that get you there.")
+            Spacer(Modifier.height(12.dp))
+        }
+        item(key = "all") {
+            OptRow(
+                SduiDropdownOption(id = "all", label = "All departures", secondaryLabel = "Every train from $from, like the station board"),
+                sel = !filter.isActive, primary = primary, modeIcon = null, multiSelect = false,
+                testTag = TestTags.Selection.RAIL_ALL, onClick = onAll,
+            )
+        }
+        item { SectionHeader("Trains calling at") }
+        item(key = "search") {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().testTag(TestTags.Selection.RAIL_STOP_SEARCH),
+                placeholder = { Text("Search any station or code", color = White25, fontSize = 15.sp) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = primary.copy(0.6f), modifier = Modifier.size(20.dp)) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) IconButton({ query = "" }) {
+                        Icon(Icons.Rounded.Clear, null, tint = White25, modifier = Modifier.size(18.dp))
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = primary.copy(0.5f), unfocusedBorderColor = White08,
+                    focusedContainerColor = Surface2, unfocusedContainerColor = Surface1,
+                    focusedTextColor = White90, unfocusedTextColor = White90,
+                ),
+            )
+        }
+        if (query.isNotBlank()) {
+            if (results.isEmpty()) item { Text("No stations found yet", color = White55, fontSize = 13.sp) }
+            items(results, key = { "q_${it.id}" }) { r ->
+                OptRow(r, r.id in chosenIds, primary, null, multiSelect = true,
+                    testTag = TestTags.Selection.RAIL_STOP) { onToggle(r.id, r.label) }
+            }
+        } else {
+            // Chosen stations the chips do not show (found by search), first, so
+            // they can be seen and taken off again.
+            val extra = chosen.filter { c -> chips.none { it.id == c.id } }
+            items(extra, key = { "c_${it.id}" }) { c ->
+                OptRow(SduiDropdownOption(id = c.id, label = c.name), true, primary, null, multiSelect = true,
+                    testTag = TestTags.Selection.RAIL_STOP) { onToggle(c.id, c.name) }
+            }
+            when {
+                loading && chips.isEmpty() -> item { Box(Modifier.fillMaxWidth().height(96.dp)) { Loader(primary) } }
+                failed && chips.isEmpty() -> item { InlineErr("Couldn't load suggestions", primary, onRetry) }
+                chips.isEmpty() && extra.isEmpty() -> item {
+                    Text("Search for the station you are going to.", color = White55, fontSize = 13.sp)
+                }
+                chips.isNotEmpty() -> {
+                    item { Text("Most frequent from here", color = White55, fontSize = 12.sp) }
+                    items(chips, key = { "f_${it.id}" }) { chip ->
+                        OptRow(chip, chip.id in chosenIds, primary, null, multiSelect = true,
+                            testTag = TestTags.Selection.RAIL_STOP) { onToggle(chip.id, chip.label) }
+                    }
+                }
+            }
+        }
+        if (chosen.isNotEmpty()) item {
+            Text(
+                "Board: $from, calling at ${chosen.joinToString(" or ") { it.name }}",
+                color = White55, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        item { Spacer(Modifier.height(110.dp)) }
+    }
 }

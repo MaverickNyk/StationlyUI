@@ -173,7 +173,22 @@ CREATE TABLE PredictionEntity (
     -- not collapse here. They never reach this table — `distinctBy` removes
     -- them first, and `savePredictions` clears the board's rows before every
     -- insert, so nothing accumulates across frames either.
-    PRIMARY KEY (stationId, lineId, direction, destination, platform, eta, targetEpochMs)
+    -- ## National Rail (schema v4)
+    --
+    -- `rail` is the departure's National Rail detail as JSON (`RailInfo`):
+    -- scheduled time, status, operator, coaches, calling points. Null on every
+    -- TfL row. One column rather than fourteen because nothing queries inside
+    -- it: the board reads it whole, and the filter answer is still the
+    -- precomputed `matchesFilter`.
+    --
+    -- `serviceId` is in the key because two rail services CAN share every
+    -- other column: at Paddington an Elizabeth line and a GWR train to Reading
+    -- leave in the same minute, and platforms are rarely announced early, so
+    -- both read ("Reading", "", "6 min", same epoch). INSERT OR REPLACE would
+    -- keep one. Blank on every TfL row, which leaves TfL keys exactly as v3.
+    rail TEXT,
+    serviceId TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (stationId, lineId, direction, destination, platform, eta, targetEpochMs, serviceId)
 );
 
 CREATE INDEX prediction_lookup ON PredictionEntity(stationId, lineId, direction);
@@ -203,6 +218,12 @@ CREATE TABLE SyncStatusEntity (
     -- directions of one line are independent boards with their own "X ago".
     direction TEXT NOT NULL DEFAULT '',
     lastSyncMs INTEGER NOT NULL,
+    -- National Rail station messages for this board as JSON
+    -- (`List<StationMessage>`), replaced on every sync. Null for TfL boards and
+    -- for a rail station with nothing to say. Here and not on a row because a
+    -- message belongs to the payload, and a board with no departures can
+    -- still have one ("No trains: engineering works") (schema v4).
+    messages TEXT,
     PRIMARY KEY (stationId, lineId, direction)
 );
 
@@ -264,8 +285,8 @@ deleteSelection:
 DELETE FROM UserSelectionEntity WHERE station = ? AND line = ? AND direction = ?;
 
 insertPrediction:
-INSERT OR REPLACE INTO PredictionEntity(stationId, lineId, direction, destination, destId, viaKey, matchesFilter, platform, eta, isDue, stopLetter, timestamp, targetEpochMs)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO PredictionEntity(stationId, lineId, direction, destination, destId, viaKey, matchesFilter, platform, eta, isDue, stopLetter, timestamp, targetEpochMs, rail, serviceId)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- Board reads. Filtered rows are excluded in SQL off the precomputed flag, and
 -- ordered here so the render path receives them ready to draw — it must do no
@@ -313,8 +334,11 @@ clearLineStatuses:
 DELETE FROM LineStatusEntity;
 
 upsertSyncStatus:
-INSERT OR REPLACE INTO SyncStatusEntity(stationId, lineId, direction, lastSyncMs)
-VALUES (?, ?, ?, ?);
+INSERT OR REPLACE INTO SyncStatusEntity(stationId, lineId, direction, lastSyncMs, messages)
+VALUES (?, ?, ?, ?, ?);
+
+getSyncMessages:
+SELECT messages FROM SyncStatusEntity WHERE stationId = ? AND lineId = ? AND direction = ?;
 
 getSyncStatus:
 SELECT lastSyncMs FROM SyncStatusEntity WHERE stationId = ? AND lineId = ? AND direction = ?;

@@ -187,6 +187,18 @@ object BoardPolicyStore {
                 strings, BoardPolicy.KEY_LINES_REACHED_MESSAGE,
                 default = BoardPolicy.DEFAULT.linesLimitMessage, maxLen = 300,
             ),
+            railStatusMaxAgeMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_STATUS_MAX_AGE,
+                default = BoardPolicy.DEFAULT.railStatusMaxAgeMs, min = 60_000L, max = 1_800_000L,
+            ),
+            railStaleDepartedGraceMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_STALE_GRACE,
+                default = BoardPolicy.DEFAULT.railStaleDepartedGraceMs, min = 0L, max = 900_000L,
+            ),
+            railRowCap = RemoteConfig.int(
+                strings, BoardPolicy.KEY_RAIL_ROW_CAP,
+                default = BoardPolicy.DEFAULT.railRowCap, min = 5, max = 40,
+            ),
         )
     }
 }
