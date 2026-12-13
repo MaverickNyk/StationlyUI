@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Night Tube &amp; Overground Times, Live Status | Stationly</title>
+    <meta name="description" content="Which Tube lines run 24 hours on Friday and Saturday nights? Live Night Tube and Windrush Night Overground status, branches covered, frequencies and night bus checker.">
+    <meta name="keywords" content="night tube times, is night tube running tonight, night tube lines, night overground windrush, london night bus checker, 24 hour tube london">
+    <link rel="canonical" href="https://stationly.co.uk/night-tube/">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#080D1A">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Stationly">
+    <meta property="og:locale" content="en_GB">
+    <meta property="og:url" content="https://stationly.co.uk/night-tube/">
+    <meta property="og:title" content="Night Tube &amp; Night Overground Times &amp; Live Status | Stationly">
+    <meta property="og:description" content="Live status for all five Night Tube lines and the Windrush Night Overground, plus branches covered and night bus route lookup.">
+    <meta property="og:image" content="https://stationly.co.uk/og-image.png">
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
+    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}, {"@type": "ListItem", "position": 3, "name": "Night Tube", "item": "https://stationly.co.uk/night-tube/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which London Underground lines run the Night Tube?", "acceptedAnswer": {"@type": "Answer", "text": "Five Tube lines run overnight on Friday and Saturday nights: Central, Jubilee, Northern (via Charing Cross), Piccadilly and Victoria. On London Overground, the Windrush line also runs overnight between Highbury & Islington and New Cross Gate."}}, {"@type": "Question", "name": "What hours does the Night Tube operate?", "acceptedAnswer": {"@type": "Answer", "text": "Night Tube services run continuously on Friday and Saturday nights from around 00:30 until regular daytime services resume around 05:30 to 06:00."}}, {"@type": "Question", "name": "Do Night Tube fares cost extra?", "acceptedAnswer": {"@type": "Answer", "text": "No. Standard off-peak Oyster and contactless pay-as-you-go fares apply on the Night Tube and Night Overground, and journeys count toward your daily cap (which runs until 04:29)."}}, {"@type": "Question", "name": "Is Night Tube affected by Tube strikes or Christmas?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Tube strikes and festive timetables can suspend Night Tube services. For example, TfL states there is no Night Tube on Saturday 19 December, Christmas Eve, Christmas Day or Boxing Day 2026."}}]}]}</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/layout.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/lines.css">
+    <link rel="stylesheet" href="/css/status.css">
+    <link rel="icon" type="image/png" href="/assets/stationly_logo_web.png">
+    <link rel="apple-touch-icon" href="/assets/stationly_logo_web.png">
+    <script>
+        (function () {
+            if (!/Android/i.test(navigator.userAgent || '')) return;
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('.store-badges').forEach(function (group) {
+                    var play = group.querySelector('.store-badge-play');
+                    if (play && play.previousElementSibling) group.insertBefore(play, group.firstElementChild);
+                });
+            });
+        })();
+    </script>
+</head>
+
+<body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="header">
+        <div class="container nav-container">
+            <a href="/" class="logo">
+                <img src="/assets/stationly_logo_web.png" alt="Stationly">
+                <span>Stationly</span>
+            </a>
+            <nav class="nav-links">
+                <a href="/" class="nav-btn">Home</a>
+                <a href="/status/" class="nav-btn">Line Status</a>
+                <a href="/strikes/" class="nav-btn">Strikes</a>
+                <a href="/developers/" class="nav-btn">Developers</a>
+                <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+                <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+            </nav>
+            <button class="hamburger" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu" onclick="var h=this.closest('.header');this.setAttribute('aria-expanded', h.classList.toggle('nav-open'));">
+                <span></span><span></span><span></span>
+            </button>
+        </div>
+        <div class="mobile-menu" id="mobile-menu">
+            <a href="/" class="nav-btn">Home</a>
+            <a href="/status/" class="nav-btn">Line Status</a>
+            <a href="/strikes/" class="nav-btn">Strikes</a>
+            <a href="/developers/" class="nav-btn">Developers</a>
+            <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+            <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+        </div>
+    </header>
+
+    <main id="main-content" class="status-page line-page">
+        <section class="status-hero">
+            <div class="container">
+                <nav class="line-breadcrumb" aria-label="Breadcrumb">
+                    <a href="/">Home</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <a href="/status/">Live Line Status</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <span class="line-breadcrumb-current" aria-current="page">Night Tube</span>
+                </nav>
+
+                <div class="status-hero-top">
+                    <div class="status-hero-copy">
+                        <h1>Night Tube &amp; Night Overground status</h1>
+                        <p>24-hour Friday and Saturday night services across five London Underground lines and the Windrush Overground route, plus live night bus route checks.</p>
+                    </div>
+                    <div class="status-hero-actions">
+                        <a href="/status/" class="btn-secondary">Full TfL status →</a>
+                        <a href="/strikes/" class="btn-secondary">Strike updates →</a>
+                    </div>
+                </div>
+
+                <div class="status-banner" id="hub-live-banner" data-hub-mode="night-tube" data-hub-name="Night Tube &amp; Night Overground" data-line-ids="central,jubilee,northern,piccadilly,victoria,windrush" role="status" aria-live="polite">
+                    <div class="status-banner-main">
+                        <span class="status-dot" id="hub-banner-dot" aria-hidden="true"></span>
+                        <div>
+                            <div class="status-banner-title" id="hub-banner-headline">Checking live Night Tube lines…</div>
+                            <div class="status-banner-sub" id="hub-banner-sub">Fetching Victoria, Jubilee, Central, Northern, Piccadilly and Windrush updates from TfL.</div>
+                        </div>
+                    </div>
+                    <div class="status-banner-controls">
+                        <span class="status-meta-time" id="hub-updated-time"></span>
+                    </div>
+                </div>
+
+                <div id="hub-line-cards" style="margin-top: 1.25rem;"></div>
+            </div>
+        </section>
+
+        <section class="line-section">
+            <div class="container">
+                <div class="bus-checker" id="hub-bus-checker" style="margin-bottom: 1.75rem;">
+                    <div class="bus-checker-head">
+                        <div class="bus-checker-title">
+                            <img src="/assets/modes/bus.png" alt="London Buses" class="mode-icon" width="22" height="18">
+                            <span>Check a London night bus route</span>
+                        </div>
+                        <span class="bus-checker-sub">Search any N-prefix or 24-hour TfL bus route (e.g. N29, N15, N207, 25)</span>
+                    </div>
+                    <form class="bus-checker-form" role="search">
+                        <input type="text" class="bus-checker-input" placeholder="Enter night bus route (e.g. N29, N15)…" aria-label="Night bus route number">
+                        <button type="submit" class="bus-checker-btn">Check route</button>
+                    </form>
+                    <div class="bus-quick-picks">
+                        <span>Popular night routes:</span>
+                        <button type="button" class="bus-quick-chip" data-route="N29">N29</button>
+                        <button type="button" class="bus-quick-chip" data-route="N15">N15</button>
+                        <button type="button" class="bus-quick-chip" data-route="N207">N207</button>
+                        <button type="button" class="bus-quick-chip" data-route="N8">N8</button>
+                    </div>
+                    <div class="bus-checker-results" aria-live="polite"></div>
+                </div>
+
+                <div class="strikes-grid">
+                    <article class="strikes-card">
+                        <h2>Night Tube lines and branches</h2>
+                        <div class="strikes-section">
+                            <h3><a href="/lines/victoria-line/" style="color:#0098D4;">Victoria line</a></h3>
+                            <p>Runs across the entire line (Walthamstow Central to Brixton) roughly every 10 minutes on Friday and Saturday nights.</p>
+                        </div>
+                        <div class="strikes-section">
+                            <h3><a href="/lines/jubilee-line/" style="color:#A0A5A9;">Jubilee line</a></h3>
+                            <p>Runs across the entire line (Stanmore to Stratford) roughly every 10 minutes on Friday and Saturday nights.</p>
+                        </div>
+                        <div class="strikes-section">
+                            <h3><a href="/lines/central-line/" style="color:#E32017;">Central line</a></h3>
+                            <p>Runs roughly every 10 minutes between White City and Leytonstone, and every 20 minutes to Ealing Broadway, Loughton and Hainault. No Night Tube to West Ruislip, past Loughton or via the Hainault loop from Woodford.</p>
+                        </div>
+                        <div class="strikes-section">
+                            <h3><a href="/lines/northern-line/" style="color:#9CA3AF;">Northern line</a></h3>
+                            <p>Runs roughly every 10 minutes between Morden and High Barnet or Edgware via Charing Cross only. No Night Tube via the Bank branch, to Mill Hill East, or to Battersea Power Station.</p>
+                        </div>
+                        <div class="strikes-section">
+                            <h3><a href="/lines/piccadilly-line/" style="color:#3B7AE0;">Piccadilly line</a></h3>
+                            <p>Runs roughly every 10 minutes between Cockfosters and Heathrow Terminals 2, 3 and 5. No Night Tube service to Heathrow Terminal 4.</p>
+                        </div>
+                        <div class="strikes-section">
+                            <h3><a href="/lines/london-overground/" style="color:#EE7C0E;">Windrush line (Night Overground)</a></h3>
+                            <p>Runs roughly every 15 minutes between Highbury &amp; Islington and New Cross Gate on Friday and Saturday nights.</p>
+                        </div>
+                    </article>
+
+                    <div style="display:flex; flex-direction:column; gap:1.25rem;">
+                        <section class="strikes-card">
+                            <h2>Fares, strikes and holiday changes</h2>
+                            <ul class="strikes-list">
+                                <li><strong>Fares:</strong> Standard off-peak Oyster and contactless fares apply (<a href="/fares/" style="color:var(--amber);">TfL fares &amp; daily caps</a>). Daily caps run until 04:29.</li>
+                                <li><strong>December 2026 strikes:</strong> Night Tube is expected on Friday 18 December, while there is <strong>no Night Tube on Saturday 19 December</strong>. Check <a href="/strikes/" style="color:var(--amber);">live strike status</a>.</li>
+                                <li><strong>Christmas &amp; New Year:</strong> No Night Tube on 24, 25 or 26 December; all-night running on New Year's Eve (31 December). See <a href="/christmas/" style="color:var(--amber);">festive travel updates</a>.</li>
+                            </ul>
+                        </section>
+
+                        <aside class="strikes-card">
+                            <h2>Check the last train or night bus on your home screen</h2>
+                            <p>Pin your nearest Tube station or night bus stop to your iPhone or Android home screen so you never miss a 10-minute Night Tube or night bus.</p>
+                            <div class="store-badges" style="margin-top: 1.25rem;">
+                                <a href="/mobile/app/ios/" class="store-badge store-badge-ios" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on the Apple App Store">
+                                    <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+                                    <div class="store-badge-text"><span class="store-badge-label">Download on the</span><span class="store-badge-name">App Store</span></div>
+                                </a>
+                                <a href="/mobile/app/android/" class="store-badge store-badge-play" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on Google Play">
+                                    <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.18 23.76c.37.2.8.22 1.2.06l11.4-6.58-2.5-2.5-10.1 9.02zM.5 1.5C.19 1.88 0 2.42 0 3.1v17.8c0 .68.19 1.22.5 1.6l.08.08 9.97-9.97v-.24L.58 1.42.5 1.5zM20.3 10.37l-2.65-1.53-2.8 2.8 2.8 2.8 2.67-1.54c.76-.44.76-1.09-.02-1.53zM4.38.18L15.78 6.76l-2.5 2.5L3.18.24C3.58.08 4.01.1 4.38.18z"/></svg>
+                                    <div class="store-badge-text"><span class="store-badge-label">GET IT ON</span><span class="store-badge-name">Google Play</span></div>
+                                </a>
+                            </div>
+                            <p class="hero-support-note">Free for everyone, thanks to the people who <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="line-section" aria-labelledby="night-faq-heading">
+            <div class="container">
+                <div class="faq-section" style="margin-top: 0;">
+                    <h2 id="night-faq-heading" style="text-align:center; margin-bottom: 2rem;">Night Tube questions</h2>
+                    <div class="faq-list">
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Which London Underground lines run the Night Tube?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Five Tube lines run overnight on Friday and Saturday nights: Central, Jubilee, Northern (via Charing Cross), Piccadilly and Victoria. On London Overground, the Windrush line also runs overnight between Highbury &amp; Islington and New Cross Gate.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>What hours does the Night Tube operate?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Night Tube services run continuously on Friday and Saturday nights from around 00:30 until regular daytime services resume around 05:30 to 06:00.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Do Night Tube fares cost extra?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>No. Standard off-peak Oyster and contactless pay-as-you-go fares apply on the Night Tube and Night Overground, and journeys count toward your daily cap (which runs until 04:29).</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Is Night Tube affected by Tube strikes or Christmas?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Yes. Tube strikes and festive timetables can suspend Night Tube services. For example, TfL states there is no Night Tube on Saturday 19 December, Christmas Eve, Christmas Day or Boxing Day 2026.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
+            <div class="footer-content">
+                <div class="footer-brand">
+                    <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
+                    <div style="opacity: 0.45; margin-top: 0.4rem; font-size: 0.82rem; line-height: 1.6;">Powered by TfL Open Data.<br>Contains OS data &copy; Crown copyright 2026.</div>
+                </div>
+                <div class="footer-links">
+                    <a href="/help/">Contact Us</a>
+                    <a href="/support/">Support Stationly</a>
+                    <a href="/privacy/">Privacy Policy</a>
+                    <a href="/terms/">Terms of Service</a>
+                    <a href="/developers/">Developers</a>
+                    <a href="/lines/">Lines we cover</a>
+                    <a href="/status/">Live line status</a>
+                    <a href="/strikes/">Strike updates</a>
+                    <a href="/stations/">Stations</a>
+                    <a href="#" onclick="manageCookies(event)">Cookie Settings</a>
+                </div>
+            </div>
+            <p class="footer-kept">Made in London. Kept free by the people who <span class="keep-together">use it. <a href="/support/">Thank you</a></span></p>
+            <div style="margin-top: 0.75rem; text-align: center; opacity: 0.3; font-size: 0.82rem;">
+                &copy; 2026 STATIONLY LTD. All rights reserved.
+            </div>
+        </div>
+    </footer>
+
+    <script src="/js/staging-banner.js" defer></script>
+    <script>
+        function toggleFaq(btn) {
+            var item = btn.parentElement, isOpen = item.classList.contains('open');
+            document.querySelectorAll('.faq-item.open').forEach(function (el) {
+                el.classList.remove('open');
+                el.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
+            });
+            if (!isOpen) { item.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+        }
+    </script>
+    <script type="module" src="/js/live-hub.js"></script>
+    <script src="/js/cookie-consent.js?v=2"></script>
+</body>
+
+</html>

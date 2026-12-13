@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>London Airport Trains &amp; Tube Status | Stationly</title>
+    <meta name="description" content="Live TfL status and transport links for Heathrow, Gatwick, London City, Stansted and Luton airports: Elizabeth line, Piccadilly line, DLR and rail connections.">
+    <meta name="keywords" content="heathrow tube status, elizabeth line to heathrow, piccadilly line heathrow, london city airport dlr, gatwick thameslink, stansted express liverpool street, luton airport thameslink">
+    <link rel="canonical" href="https://stationly.co.uk/airports/">
+    <meta name="robots" content="index, follow, max-image-preview:large">
+    <meta name="theme-color" content="#080D1A">
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Stationly">
+    <meta property="og:locale" content="en_GB">
+    <meta property="og:url" content="https://stationly.co.uk/airports/">
+    <meta property="og:title" content="London Airport Trains &amp; Tube Status | Stationly">
+    <meta property="og:description" content="Live Elizabeth line, Piccadilly line and DLR status for Heathrow and London City Airport, plus rail links to Gatwick, Stansted and Luton.">
+    <meta property="og:image" content="https://stationly.co.uk/og-image.png">
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
+    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}, {"@type": "ListItem", "position": 3, "name": "London Airports", "item": "https://stationly.co.uk/airports/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which TfL lines go to Heathrow Airport?", "acceptedAnswer": {"@type": "Answer", "text": "Both the Elizabeth line and the Piccadilly line serve Heathrow Terminals 2 & 3, Terminal 4 and Terminal 5. Heathrow Express also runs non-stop between Paddington and Heathrow."}}, {"@type": "Question", "name": "How do I reach London City Airport on TfL?", "acceptedAnswer": {"@type": "Answer", "text": "London City Airport has its own DLR station connected directly to the terminal, with regular trains to Bank, Canning Town and Woolwich Arsenal."}}, {"@type": "Question", "name": "Can I reach Heathrow during a Tube strike?", "acceptedAnswer": {"@type": "Answer", "text": "During Tube-drivers-only strikes, the Piccadilly line is affected while the Elizabeth line normally continues operating to Heathrow Terminals 2 & 3, Terminal 4 and Terminal 5."}}, {"@type": "Question", "name": "Which London stations connect to Gatwick, Stansted and Luton airports?", "acceptedAnswer": {"@type": "Answer", "text": "Gatwick is served by Thameslink from St Pancras, Farringdon and London Bridge, and by Gatwick Express and Southern from Victoria. Stansted Express runs from Liverpool Street and Tottenham Hale. Luton Airport Parkway connects via Thameslink and East Midlands Railway from St Pancras International."}}]}]}</script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/layout.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/lines.css">
+    <link rel="stylesheet" href="/css/status.css">
+    <link rel="icon" type="image/png" href="/assets/stationly_logo_web.png">
+    <link rel="apple-touch-icon" href="/assets/stationly_logo_web.png">
+    <script>
+        (function () {
+            if (!/Android/i.test(navigator.userAgent || '')) return;
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('.store-badges').forEach(function (group) {
+                    var play = group.querySelector('.store-badge-play');
+                    if (play && play.previousElementSibling) group.insertBefore(play, group.firstElementChild);
+                });
+            });
+        })();
+    </script>
+</head>
+
+<body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+
+    <header class="header">
+        <div class="container nav-container">
+            <a href="/" class="logo">
+                <img src="/assets/stationly_logo_web.png" alt="Stationly">
+                <span>Stationly</span>
+            </a>
+            <nav class="nav-links">
+                <a href="/" class="nav-btn">Home</a>
+                <a href="/status/" class="nav-btn">Line Status</a>
+                <a href="/strikes/" class="nav-btn">Strikes</a>
+                <a href="/developers/" class="nav-btn">Developers</a>
+                <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+                <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+            </nav>
+            <button class="hamburger" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu" onclick="var h=this.closest('.header');this.setAttribute('aria-expanded', h.classList.toggle('nav-open'));">
+                <span></span><span></span><span></span>
+            </button>
+        </div>
+        <div class="mobile-menu" id="mobile-menu">
+            <a href="/" class="nav-btn">Home</a>
+            <a href="/status/" class="nav-btn">Line Status</a>
+            <a href="/strikes/" class="nav-btn">Strikes</a>
+            <a href="/developers/" class="nav-btn">Developers</a>
+            <a href="/help/" class="nav-btn">Help &amp; FAQ</a>
+            <a href="/support/" class="nav-btn nav-support-pill"><svg class="nav-heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2z"/></svg>Support Stationly</a>
+        </div>
+    </header>
+
+    <main id="main-content" class="status-page line-page">
+        <section class="status-hero">
+            <div class="container">
+                <nav class="line-breadcrumb" aria-label="Breadcrumb">
+                    <a href="/">Home</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <a href="/status/">Live Line Status</a>
+                    <span class="line-breadcrumb-sep" aria-hidden="true">/</span>
+                    <span class="line-breadcrumb-current" aria-current="page">London Airports</span>
+                </nav>
+
+                <div class="status-hero-top">
+                    <div class="status-hero-copy">
+                        <h1>London airport rail and Tube status</h1>
+                        <p>Live status for TfL airport routes (Elizabeth line, Piccadilly line and DLR) plus London interchange links for Heathrow, Gatwick, London City, Stansted and Luton.</p>
+                    </div>
+                    <div class="status-hero-actions">
+                        <a href="/status/" class="btn-secondary">Full TfL status →</a>
+                        <a href="/strikes/" class="btn-secondary">Strike updates →</a>
+                    </div>
+                </div>
+
+                <div class="status-banner" id="hub-live-banner" data-hub-mode="lines" data-hub-name="TfL airport" data-line-ids="elizabeth,piccadilly,dlr,victoria" role="status" aria-live="polite">
+                    <div class="status-banner-main">
+                        <span class="status-dot" id="hub-banner-dot" aria-hidden="true"></span>
+                        <div>
+                            <div class="status-banner-title" id="hub-banner-headline">Checking live airport line status…</div>
+                            <div class="status-banner-sub" id="hub-banner-sub">Fetching Elizabeth line, Piccadilly line, DLR and Victoria line updates from TfL.</div>
+                        </div>
+                    </div>
+                    <div class="status-banner-controls">
+                        <span class="status-meta-time" id="hub-updated-time"></span>
+                    </div>
+                </div>
+
+                <div id="hub-line-cards" style="margin-top: 1.25rem;"></div>
+            </div>
+        </section>
+
+        <section class="line-section">
+            <div class="container">
+                <div class="strikes-grid">
+                    <article class="strikes-card">
+                        <h2>Routes to London's five airports</h2>
+
+                        <div class="strikes-section">
+                            <h3>Heathrow Airport (LHR)</h3>
+                            <ul class="strikes-list">
+                                <li><strong><a href="/lines/elizabeth-line/" style="color:var(--amber);">Elizabeth line</a>:</strong> Direct trains between Heathrow Terminals 2 &amp; 3, Terminal 4 and Terminal 5 and <a href="/stations/paddington/" style="color:var(--amber);">Paddington</a> (around 28 minutes), Bond Street, Tottenham Court Road, Farringdon and <a href="/stations/liverpool-street/" style="color:var(--amber);">Liverpool Street</a>.</li>
+                                <li><strong><a href="/lines/piccadilly-line/" style="color:var(--amber);">Piccadilly line</a>:</strong> Direct Underground service serving Terminals 2 &amp; 3, Terminal 4 and Terminal 5 into central London (around 50 to 60 minutes).</li>
+                                <li><strong>Heathrow Express:</strong> Non-stop National Rail link between Heathrow and Paddington in around 15 minutes.</li>
+                            </ul>
+                        </div>
+
+                        <div class="strikes-section">
+                            <h3>London City Airport (LCY)</h3>
+                            <p>Served directly by the <a href="/lines/dlr/" style="color:var(--amber);">DLR</a> from its integrated terminal station to <a href="/stations/bank/" style="color:var(--amber);">Bank</a>, Canning Town and <a href="/stations/stratford/" style="color:var(--amber);">Stratford</a>.</p>
+                        </div>
+
+                        <div class="strikes-section">
+                            <h3>Gatwick Airport (LGW)</h3>
+                            <p>Served by Thameslink through <a href="/stations/london-bridge/" style="color:var(--amber);">London Bridge</a>, Farringdon and <a href="/stations/kings-cross-st-pancras/" style="color:var(--amber);">St Pancras International</a>, and by Gatwick Express and Southern services into <a href="/stations/victoria/" style="color:var(--amber);">Victoria</a> (around 30 minutes non-stop).</p>
+                        </div>
+
+                        <div class="strikes-section">
+                            <h3>Stansted Airport (STN)</h3>
+                            <p>Stansted Express connects the terminal to <a href="/stations/liverpool-street/" style="color:var(--amber);">Liverpool Street</a> (around 47 to 50 minutes) with a call at Tottenham Hale for the <a href="/lines/victoria-line/" style="color:var(--amber);">Victoria line</a>.</p>
+                        </div>
+
+                        <div class="strikes-section">
+                            <h3>Luton Airport (LTN)</h3>
+                            <p>The Luton DART shuttle connects the terminal to Luton Airport Parkway in under 4 minutes for Thameslink and East Midlands Railway trains to <a href="/stations/kings-cross-st-pancras/" style="color:var(--amber);">St Pancras International</a>, Farringdon and <a href="/stations/london-bridge/" style="color:var(--amber);">London Bridge</a>.</p>
+                        </div>
+
+                        <div class="strikes-source">
+                            <span>Live TfL line status synced every minute</span>
+                            <a href="/christmas/">Christmas &amp; New Year airport closures →</a>
+                        </div>
+                    </article>
+
+                    <div style="display:flex; flex-direction:column; gap:1.25rem;">
+                        <section class="strikes-card">
+                            <h2>Key airport interchange stations</h2>
+                            <ul class="line-grid" style="grid-template-columns: 1fr; margin-top: 1rem;">
+                                <li><a href="/stations/paddington/" class="line-card-link" style="--card-line: #9482D0;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><span class="line-card-title">Paddington (Heathrow)</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                                <li><a href="/stations/victoria/" class="line-card-link" style="--card-line: #0098D4;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><span class="line-card-title">Victoria (Gatwick)</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                                <li><a href="/stations/liverpool-street/" class="line-card-link" style="--card-line: #9482D0;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><span class="line-card-title">Liverpool Street (Stansted &amp; Heathrow)</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                                <li><a href="/stations/kings-cross-st-pancras/" class="line-card-link" style="--card-line: #3B7AE0;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><span class="line-card-title">King's Cross St Pancras (Gatwick &amp; Luton)</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                                <li><a href="/stations/bank/" class="line-card-link" style="--card-line: #00A4A7;"><span class="line-card-main"><span class="line-card-bar" aria-hidden="true"></span><span class="line-card-title">Bank (London City DLR)</span></span><span class="line-card-arrow" aria-hidden="true">→</span></a></li>
+                            </ul>
+                        </section>
+
+                        <aside class="strikes-card">
+                            <h2>Pin your airport station to your home screen</h2>
+                            <p>Keep Paddington, Victoria, Liverpool Street, Bank or Heathrow Terminal departures on your phone home screen before heading to the airport.</p>
+                            <div class="store-badges" style="margin-top: 1.25rem;">
+                                <a href="/mobile/app/ios/" class="store-badge store-badge-ios" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on the Apple App Store">
+                                    <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.8-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/></svg>
+                                    <div class="store-badge-text"><span class="store-badge-label">Download on the</span><span class="store-badge-name">App Store</span></div>
+                                </a>
+                                <a href="/mobile/app/android/" class="store-badge store-badge-play" target="_blank" rel="noopener noreferrer" aria-label="Download Stationly on Google Play">
+                                    <svg class="store-badge-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.18 23.76c.37.2.8.22 1.2.06l11.4-6.58-2.5-2.5-10.1 9.02zM.5 1.5C.19 1.88 0 2.42 0 3.1v17.8c0 .68.19 1.22.5 1.6l.08.08 9.97-9.97v-.24L.58 1.42.5 1.5zM20.3 10.37l-2.65-1.53-2.8 2.8 2.8 2.8 2.67-1.54c.76-.44.76-1.09-.02-1.53zM4.38.18L15.78 6.76l-2.5 2.5L3.18.24C3.58.08 4.01.1 4.38.18z"/></svg>
+                                    <div class="store-badge-text"><span class="store-badge-label">GET IT ON</span><span class="store-badge-name">Google Play</span></div>
+                                </a>
+                            </div>
+                            <p class="hero-support-note">Free for everyone, thanks to the people who <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
+                        </aside>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="line-section" aria-labelledby="airports-faq-heading">
+            <div class="container">
+                <div class="faq-section" style="margin-top: 0;">
+                    <h2 id="airports-faq-heading" style="text-align:center; margin-bottom: 2rem;">Airport travel questions</h2>
+                    <div class="faq-list">
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Which TfL lines go to Heathrow Airport?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Both the Elizabeth line and the Piccadilly line serve Heathrow Terminals 2 &amp; 3, Terminal 4 and Terminal 5. Heathrow Express also runs non-stop between Paddington and Heathrow.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>How do I reach London City Airport on TfL?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>London City Airport has its own DLR station connected directly to the terminal, with regular trains to Bank, Canning Town and Woolwich Arsenal.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Can I reach Heathrow during a Tube strike?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>During Tube-drivers-only strikes, the Piccadilly line is affected while the Elizabeth line normally continues operating to Heathrow Terminals 2 &amp; 3, Terminal 4 and Terminal 5.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Which London stations connect to Gatwick, Stansted and Luton airports?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Gatwick is served by Thameslink from St Pancras, Farringdon and London Bridge, and by Gatwick Express and Southern from Victoria. Stansted Express runs from Liverpool Street and Tottenham Hale. Luton Airport Parkway connects via Thameslink and East Midlands Railway from St Pancras International.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <div class="container">
+            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
+            <div class="footer-content">
+                <div class="footer-brand">
+                    <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
+                    <div style="opacity: 0.45; margin-top: 0.4rem; font-size: 0.82rem; line-height: 1.6;">Powered by TfL Open Data.<br>Contains OS data &copy; Crown copyright 2026.</div>
+                </div>
+                <div class="footer-links">
+                    <a href="/help/">Contact Us</a>
+                    <a href="/support/">Support Stationly</a>
+                    <a href="/privacy/">Privacy Policy</a>
+                    <a href="/terms/">Terms of Service</a>
+                    <a href="/developers/">Developers</a>
+                    <a href="/lines/">Lines we cover</a>
+                    <a href="/status/">Live line status</a>
+                    <a href="/strikes/">Strike updates</a>
+                    <a href="/stations/">Stations</a>
+                    <a href="#" onclick="manageCookies(event)">Cookie Settings</a>
+                </div>
+            </div>
+            <p class="footer-kept">Made in London. Kept free by the people who <span class="keep-together">use it. <a href="/support/">Thank you</a></span></p>
+            <div style="margin-top: 0.75rem; text-align: center; opacity: 0.3; font-size: 0.82rem;">
+                &copy; 2026 STATIONLY LTD. All rights reserved.
+            </div>
+        </div>
+    </footer>
+
+    <script src="/js/staging-banner.js" defer></script>
+    <script>
+        function toggleFaq(btn) {
+            var item = btn.parentElement, isOpen = item.classList.contains('open');
+            document.querySelectorAll('.faq-item.open').forEach(function (el) {
+                el.classList.remove('open');
+                el.querySelector('.faq-question').setAttribute('aria-expanded', 'false');
+            });
+            if (!isOpen) { item.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+        }
+    </script>
+    <script type="module" src="/js/live-hub.js"></script>
+    <script src="/js/cookie-consent.js?v=2"></script>
+</body>
+
+</html>

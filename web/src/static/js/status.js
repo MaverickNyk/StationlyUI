@@ -1,4 +1,4 @@
-import { fetchPublicJson, escapeHtml, formatClockTime, modeIconHtml, wireBusChecker } from './web-status-api.js';
+import { fetchPublicJson, escapeHtml, formatClockTime, modeIconHtml, lineWebHref, wireBusChecker } from './web-status-api.js';
 
 const MODE_ORDER = ['tube', 'elizabeth-line', 'overground', 'dlr', 'tram'];
 
@@ -40,8 +40,9 @@ function toneClass(tone) {
 
 function renderCard(line, { grouped = false } = {}) {
     const tone = toneClass(line.tone);
-    const titleHtml = line.webSlug && line.mode !== 'bus'
-        ? `<a href="/lines/${escapeHtml(line.webSlug)}/" class="status-card-name">${escapeHtml(line.name)}</a>`
+    const href = lineWebHref(line);
+    const titleHtml = href && line.mode !== 'bus'
+        ? `<a href="${href}" class="status-card-name">${escapeHtml(line.name)}</a>`
         : `<span class="status-card-name">${escapeHtml(line.mode === 'bus' ? `Bus ${line.name}` : line.name)}</span>`;
 
     const reasonHtml = line.reason
@@ -50,10 +51,10 @@ function renderCard(line, { grouped = false } = {}) {
 
     // Inside a mode group the heading already names the mode, so the card does not repeat it.
     const modeLabel = grouped ? '' : `<span>${escapeHtml(line.modeLabel)}</span>`;
-    const footHtml = line.webSlug
+    const footHtml = href
         ? `<div class="status-card-foot">
                ${modeLabel}
-               <a href="/lines/${escapeHtml(line.webSlug)}/" class="status-card-link">${line.mode === 'bus' ? 'Bus departures' : 'Departures'}</a>
+               <a href="${href}" class="status-card-link">${line.mode === 'bus' ? 'Bus departures' : 'Departures'}</a>
            </div>`
         : (modeLabel ? `<div class="status-card-foot">${modeLabel}</div>` : '');
 
