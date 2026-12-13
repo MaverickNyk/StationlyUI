@@ -49,6 +49,11 @@ export async function fetchPublicJson(path, timeoutMs = 10_000) {
     }
 }
 
+export function lineWebHref(line) {
+    const slug = line?.webSlug || (line?.id === 'tram' ? 'london-trams' : null);
+    return slug ? `/lines/${escapeHtml(slug)}/` : null;
+}
+
 export function escapeHtml(str) {
     return String(str ?? '')
         .replace(/&/g, '&amp;')

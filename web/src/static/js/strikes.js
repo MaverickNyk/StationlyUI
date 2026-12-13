@@ -4,6 +4,7 @@ import {
     formatClockTime,
     formatDateTime,
     modeIconHtml,
+    lineWebHref,
     wireBusChecker,
 } from './web-status-api.js';
 
@@ -138,9 +139,12 @@ function renderLiveDisruptions(statusData, strikesData) {
                         <div class="status-card-id">
                             <span class="status-card-bar" aria-hidden="true"></span>
                             ${modeIconHtml(l.mode, 'mode-icon-sm')}
-                            ${l.webSlug
-                                ? `<a href="/lines/${escapeHtml(l.webSlug)}/" class="status-card-name">${escapeHtml(l.name)}</a>`
-                                : `<span class="status-card-name">${escapeHtml(l.name)}</span>`}
+                            ${(() => {
+                                const href = lineWebHref(l);
+                                return href
+                                    ? `<a href="${href}" class="status-card-name">${escapeHtml(l.name)}</a>`
+                                    : `<span class="status-card-name">${escapeHtml(l.name)}</span>`;
+                            })()}
                         </div>
                         <span class="status-pill status-pill-${escapeHtml(l.tone)}">
                             <span class="status-pill-dot" aria-hidden="true"></span>
