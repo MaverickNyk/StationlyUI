@@ -15,6 +15,7 @@ const SLUG_TO_LINE_IDS = {
     'elizabeth-line': ['elizabeth'],
     'dlr': ['dlr'],
     'london-overground': ['lioness', 'mildmay', 'windrush', 'weaver', 'suffragette', 'liberty'],
+    'london-trams': ['tram'],
 };
 
 const TONE_PRIORITY = { red: 2, amber: 1, green: 0 };
@@ -95,11 +96,17 @@ function updateHeroStatusPanel(main, lines, updatedAt) {
     if (body && worst) {
         // Chosen by tone, never by whether TfL sent a reason: a disrupted line with
         // no reason must not read "no delays".
-        const lineName = /\bline$/i.test(worst.name) || worst.name === 'DLR' ? worst.name : `${worst.name} line`;
-        if (worst.tone === 'green') {
-            body.textContent = `No delays or closures reported on the ${lineName} right now.`;
+        if (worst.id === 'tram') {
+            body.textContent = worst.tone === 'green'
+                ? 'No delays or closures reported on London Trams right now.'
+                : (worst.reason || `${worst.displayStatus} on London Trams. See TfL for details.`);
         } else {
-            body.textContent = worst.reason || `${worst.displayStatus} on the ${lineName}. See TfL for details.`;
+            const lineName = /\bline$/i.test(worst.name) || worst.name === 'DLR' ? worst.name : `${worst.name} line`;
+            if (worst.tone === 'green') {
+                body.textContent = `No delays or closures reported on the ${lineName} right now.`;
+            } else {
+                body.textContent = worst.reason || `${worst.displayStatus} on the ${lineName}. See TfL for details.`;
+            }
         }
     }
 }

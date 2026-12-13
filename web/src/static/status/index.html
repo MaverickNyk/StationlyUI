@@ -19,7 +19,7 @@
     <meta property="og:image" content="https://stationly.co.uk/og-image.png">
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
-    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How often is the TfL line status updated?", "acceptedAnswer": {"@type": "Answer", "text": "Stationly updates live TfL status continuously from TfL Open Data, showing active suspensions, planned closures, severe delays, minor delays and reduced services across Tube, Elizabeth line, Overground, DLR and Tram."}}, {"@type": "Question", "name": "Where can I see Tube strike dates and industrial action updates?", "acceptedAnswer": {"@type": "Answer", "text": "Visit Stationly's TfL strike updates page for planned Tube drivers' strike dates, affected lines, travel advice and live service impact."}}, {"@type": "Question", "name": "Can I get Tube and rail disruption alerts on my phone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Stationly app puts live station departure boards on your home screen on iOS and Android, and sends disruption alerts on Android when lines you follow have severe delays or closures."}}]}]}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "How often is the TfL line status updated?", "acceptedAnswer": {"@type": "Answer", "text": "Stationly updates live TfL status continuously from TfL Open Data, showing active suspensions, planned closures, severe delays, minor delays and reduced services across Tube, Elizabeth line, Overground, DLR and Tram."}}, {"@type": "Question", "name": "Where can I see Tube strike dates and industrial action updates?", "acceptedAnswer": {"@type": "Answer", "text": "Visit Stationly's TfL strike updates page for planned Tube drivers' strike dates, affected lines, travel advice and live service impact."}}, {"@type": "Question", "name": "Where can I check TfL Christmas and New Year 2026 travel times?", "acceptedAnswer": {"@type": "Answer", "text": "Visit Stationly's Christmas and New Year travel page for Christmas Eve wind-down times, the Christmas Day shutdown, Boxing Day closures, New Year's Eve all-night services and Elizabeth line works."}}, {"@type": "Question", "name": "Can I get Tube and rail disruption alerts on my phone?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. The free Stationly app puts live station departure boards on your home screen on iOS and Android, and sends disruption alerts on Android when lines you follow have severe delays or closures."}}]}]}</script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/variables.css">
     <link rel="stylesheet" href="/css/base.css">
@@ -89,6 +89,10 @@
                     </div>
                     <div class="status-hero-actions">
                         <a href="/strikes/" class="btn-secondary">TfL strike updates →</a>
+                        <a href="/christmas/" class="btn-secondary">Christmas &amp; New Year →</a>
+                        <a href="/weekend/" class="btn-secondary">Weekend closures →</a>
+                        <a href="/airports/" class="btn-secondary">Airports →</a>
+                        <a href="/stations/" class="btn-secondary">Major stations →</a>
                     </div>
                 </div>
 
@@ -208,6 +212,7 @@
                             </div>
                         </a>
                     </div>
+                    <p class="hero-support-note">Free for everyone, thanks to the people who <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
                 </div>
             </div>
         </section>
@@ -233,6 +238,15 @@
                             </button>
                             <div class="faq-answer">
                                 <p>Visit our <a href="/strikes/">TfL strike updates page</a> for planned Tube drivers' strike dates, affected lines, travel advice and live service impact.</p>
+                            </div>
+                        </div>
+                        <div class="faq-item">
+                            <button class="faq-question" onclick="toggleFaq(this)" aria-expanded="false">
+                                <span>Where can I check TfL Christmas and New Year 2026 travel times?</span>
+                                <span class="faq-chevron">+</span>
+                            </button>
+                            <div class="faq-answer">
+                                <p>Visit our <a href="/christmas/">Christmas and New Year travel page</a> for Christmas Eve wind-down times, the Christmas Day shutdown, Boxing Day closures, New Year's Eve all-night services and Elizabeth line works.</p>
                             </div>
                         </div>
                         <div class="faq-item">
