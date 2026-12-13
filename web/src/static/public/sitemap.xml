@@ -2,32 +2,122 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://stationly.co.uk/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <priority>1.0</priority>
   </url>
   <url>
     <loc>https://stationly.co.uk/status/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://stationly.co.uk/strikes/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://stationly.co.uk/strikes/dates/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://stationly.co.uk/strikes/alternatives/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
     <loc>https://stationly.co.uk/strikes/travel-advice/</loc>
-    <lastmod>2026-12-09</lastmod>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/christmas/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/airports/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/night-tube/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/weekend/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.9</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/fares/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/kings-cross-st-pancras/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/waterloo/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/victoria/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/liverpool-street/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/london-bridge/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/oxford-circus/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/paddington/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/stratford/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/bank/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/canary-wharf/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/euston/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/stations/highbury-and-islington/</loc>
+    <lastmod>2026-12-13</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
@@ -108,6 +198,11 @@
   <url>
     <loc>https://stationly.co.uk/lines/london-buses/</loc>
     <lastmod>2026-12-09</lastmod>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://stationly.co.uk/lines/london-trams/</loc>
+    <lastmod>2026-12-13</lastmod>
     <priority>0.8</priority>
   </url>
   <url>
