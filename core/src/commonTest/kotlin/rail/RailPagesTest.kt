@@ -193,6 +193,18 @@ class RailPagesTest {
         assertEquals("co:TL", keys(RailPages.inOrderSeen(later, listOf("co:TL"))).first())
     }
 
+    @Test
+    fun `other trains stay on the last page when pages are put back in order`() {
+        // PR #126 review: the unnamed page shares All trains' key and was sorted first.
+        fun pages(rows: List<RailRow>) = PlatformPages.split(RailPages.paged(rows))
+        val p = pages(stPancras() + train("Bedford", null, "BDM"))
+        assertEquals(RailPages.OTHER_TITLE, PlatformPages.title(p.last()), "built last")
+        val seen = p.map { PlatformPages.key(it) }
+        val ordered = RailPages.inOrderSeen(p, seen)
+        assertEquals(RailPages.OTHER_TITLE, PlatformPages.title(ordered.last()))
+        assertEquals(p.dropLast(1).map { PlatformPages.key(it) }, ordered.dropLast(1).map { PlatformPages.key(it) })
+    }
+
     // ── Columns ─────────────────────────────────────────────────────────────
 
     /** The phone's font, near enough: 0.54 of its size a character, bold a little wider. */

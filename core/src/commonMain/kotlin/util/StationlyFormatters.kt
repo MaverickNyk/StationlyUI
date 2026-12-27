@@ -216,7 +216,11 @@ object StationlyFormatters {
         val raw = label.trim().lowercase()
         if (raw.isEmpty()) return null
         if (raw == "due") return 0
-        HOURS.matchEntire(raw)?.let { m -> return m.groupValues[1].toInt() * 60 + (m.groupValues[2].toIntOrNull() ?: 0) }
+        // Null, as documented, for hours too big to be minutes, never a throw (PR #126 review).
+        HOURS.matchEntire(raw)?.let { m ->
+            val h = m.groupValues[1].toIntOrNull()?.takeIf { it <= Int.MAX_VALUE / 60 - 60 } ?: return null
+            return h * 60 + (m.groupValues[2].toIntOrNull() ?: 0)
+        }
         return raw.removeSuffix("min").trim().toIntOrNull()
     }
 

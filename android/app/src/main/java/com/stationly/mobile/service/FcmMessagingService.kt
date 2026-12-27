@@ -365,8 +365,11 @@ class FcmMessagingService : FirebaseMessagingService() {
      * this push leaves runs short ([com.stationly.core.util.RailPush.topUpDue]),
      * fetch the whole board, for every board at the station at once. It comes
      * from the backend's cache, so it costs no National Rail call. At most once
-     * per station per cooldown, claimed before the fetch so two boards at one
-     * station, or two quick pushes, fetch once.
+     * per station per cooldown. While one is under way, another push for the
+     * station waits for it (in memory, [railTopUpInFlight]); the cooldown is
+     * written only once the board came, so a fetch the system cut short does
+     * not hold off the next one for the whole cooldown, and the surfaces are
+     * told only when there is something new to draw (PR #126 review).
      */
     private suspend fun topUpRail(payload: PredictionsPayload, selection: UserSelection, atStation: List<UserSelection>) {
         if (!com.stationly.core.model.RailMode.isRail(selection.mode, selection.line)) return
@@ -375,14 +378,22 @@ class FcmMessagingService : FirebaseMessagingService() {
         val prefs = getSharedPreferences(RAIL_TOP_UP_PREFS, MODE_PRIVATE)
         val key = selection.station.lowercase()
         val claimed = synchronized(railTopUpLock) {
+            if (key in railTopUpInFlight) return@synchronized false
             val last = prefs.getLong(key, 0L).takeIf { it > 0L }
             syncPredictionsUseCase.railTopUpDue(payload, selection, last, now)
-                .also { due -> if (due) prefs.edit().putLong(key, now).apply() }
+                .also { due -> if (due) railTopUpInFlight += key }
         }
         if (!claimed) return
         val boards = atStation.filter { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
-        val result = railRepository.refreshBoards(boards)
+        val result = try {
+            railRepository.refreshBoards(boards).also {
+                if (it.succeeded > 0) prefs.edit().putLong(key, now).apply()
+            }
+        } finally {
+            synchronized(railTopUpLock) { railTopUpInFlight -= key }
+        }
         Log.d("FCM", "🚆 Rail top-up at ${selection.stationName}: ${if (result.succeeded > 0) "full board fetched" else "fetch failed"}")
+        if (result.succeeded == 0) return
         withContext(Dispatchers.Main) {
             com.stationly.mobile.util.FreshDataNotifier.notifyPredictions(this@FcmMessagingService, stationId = selection.station)
         }
@@ -453,3 +464,6 @@ private const val RAIL_TOP_UP_PREFS = "rail_top_up"
 
 /** Claims a top-up atomically across the concurrent per-board syncs of one push. */
 private val railTopUpLock = Any()
+
+/** Stations with a top-up under way in this process. Guarded by [railTopUpLock]. */
+private val railTopUpInFlight = mutableSetOf<String>()

@@ -169,7 +169,9 @@ private fun loadDreamSnapshot(preferredStationId: String?, selections: List<User
     RailStation.of(boards)?.let { rail ->
         return DreamSnapshot(
             selection, rail.predictions, lineStatus = null,
-            lastUpdatedMs = rail.syncedAtMs ?: Clock.System.now().toEpochMilliseconds(),
+            // 0 when never synced: the board shows no "ago" at all rather than
+            // "0:00 ago" for a station that has not heard yet (PR #126 review).
+            lastUpdatedMs = rail.syncedAtMs ?: 0L,
             rail = rail,
         )
     }

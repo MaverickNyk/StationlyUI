@@ -65,7 +65,7 @@ internal object WidgetPreviews {
  * could only be judged by going back to look.
  */
 @Composable
-internal fun WidgetPreview(appWidgetId: Int, stationName: String, modifier: Modifier = Modifier) {
+internal fun WidgetPreview(appWidgetId: Int, stationName: String, modifier: Modifier = Modifier, isRail: Boolean = false) {
     val context = LocalContext.current
     DisposableEffect(appWidgetId) {
         WidgetPreviews.watch(appWidgetId)
@@ -75,9 +75,13 @@ internal fun WidgetPreview(appWidgetId: Int, stationName: String, modifier: Modi
         withContext(Dispatchers.IO) { runCatching { DepartureWidgetProvider.updateOne(context, appWidgetId) } }
     }
     val views by WidgetPreviews.shown.collectAsState()
-    val (width, height) = remember(appWidgetId) {
+    val (width, height) = remember(appWidgetId, isRail) {
         val manager = AppWidgetManager.getInstance(context)
-        val (w, h) = WidgetSize.measured(context, manager.getAppWidgetOptions(appWidgetId))
+        // Sized as the widget sizes itself: a rail one measures upright on a
+        // phone whose home screen never turns, so turned sideways here the frame
+        // was the wrong shape for its drawing (PR #126 review).
+        val upright = isRail && WidgetSize.homeStaysUpright(context)
+        val (w, h) = WidgetSize.measured(context, manager.getAppWidgetOptions(appWidgetId), upright)
         (if (w > 0) w else FALLBACK_WIDTH_DP).dp to (if (h > 0) h else FALLBACK_HEIGHT_DP).dp
     }
     WidgetFrame(views, width, height, "Preview of the $stationName widget", modifier, appWidgetId)

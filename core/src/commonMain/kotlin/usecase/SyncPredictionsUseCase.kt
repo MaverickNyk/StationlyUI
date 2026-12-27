@@ -229,8 +229,8 @@ class SyncPredictionsUseCase(
         val merged = if (isPush && lastNew != null) {
             val ids = rows.mapNotNull { it.rail?.serviceId?.ifEmpty { null } }.toSet()
             rows + held.filter { h ->
-                val t = h.rail?.stdMs ?: h.targetEpochMs
-                t != null && t > lastNew && h.rail?.serviceId !in ids
+                RailPush.keepsHeld(h.rail?.stdMs ?: h.targetEpochMs, h.rail?.serviceId, lastNew, syncMs) &&
+                    h.rail?.serviceId !in ids
             }
         } else rows
 
@@ -242,7 +242,11 @@ class SyncPredictionsUseCase(
         // the board it was merged into still goes as far as it did.
         val covers = payload.coversUntil?.let(StationlyFormatters::parseTargetEpochMs)
             ?: if (isPush) sqlStorage.getRailCoverage(selection.station, selection.line, selection.direction) else null
-        sqlStorage.saveSyncTimestamp(selection.station, selection.line, selection.direction, syncMs, payload.messages, covers)
+        // A push cut the notices down to its first one; keep the full ones held.
+        val notices = if (isPush) {
+            RailPush.noticesAfterPush(payload.messages, sqlStorage.getStationMessages(selection.station, selection.line, selection.direction))
+        } else payload.messages
+        sqlStorage.saveSyncTimestamp(selection.station, selection.line, selection.direction, syncMs, notices, covers)
         return kept
     }
 

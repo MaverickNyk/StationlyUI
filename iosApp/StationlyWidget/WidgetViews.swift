@@ -1063,6 +1063,11 @@ struct PlatformPagerHeader: View {
     /// at all — there is no second platform to reach, and a live control that
     /// changes nothing is worse than no control.
     private var pageable: Bool { groupCount > 1 }
+    @Environment(\.widgetFamily) private var family
+    /// The small widget's header has about 87 pt between its arrows: past four
+    /// dots, or a mark at full width, the title had none left (PR #126 review).
+    private var small: Bool { family == .systemSmall }
+    private var dotsFit: Bool { groupCount <= (small ? 4 : PageDots.most) }
 
     var body: some View {
         // A single-platform board keeps the section header's original inset —
@@ -1089,7 +1094,8 @@ struct PlatformPagerHeader: View {
                                 .resizable()
                                 .scaledToFit()
                                 .foregroundColor(WidgetTheme.amber)
-                                .frame(width: mark.width(for: m.platform), height: mark.height(for: m.platform))
+                                .frame(width: min(mark.width(for: m.platform), small ? 64 : RailMarkProvider.mostWidth),
+                                       height: mark.height(for: m.platform))
                                 .accessibilityLabel(variants.first ?? "")
                         } else {
                             HeaderLadder(variants: variants, size: m.platform)
@@ -1097,7 +1103,7 @@ struct PlatformPagerHeader: View {
                     }
                     .id(page)
                     .transition(slide)
-                    if pageable && groupCount <= PageDots.most {
+                    if pageable && dotsFit {
                         PageDots(page: page, count: groupCount, size: max(4, m.platform * 0.3))
                     } else if pageable {
                         // Position, and now the ONLY thing saying it: with a

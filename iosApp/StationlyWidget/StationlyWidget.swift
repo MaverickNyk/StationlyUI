@@ -480,6 +480,11 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
     /// 8 s. Not the whole timeline, which runs 15 to 45 minutes between builds
     /// and an hour long; a tap's own build adds none (see `turning`'s caller).
     static let TURN_WINDOW: TimeInterval = 600
+    /// The most turn entries one build adds, whatever the served turn time: 75
+    /// is the window at the 8 s default, and a 4 s turn (the served floor) would
+    /// otherwise double it inside WidgetKit's memory (PR #126 review). A faster
+    /// turn turns for a shorter time instead.
+    static let MAX_TURN_ENTRIES = 75
     /// How long an arrow press holds the pages still before they turn again.
     static let TURN_HOLD: TimeInterval = 30
 
@@ -495,6 +500,7 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
     static func turning(_ entries: [DepartureEntry], now: Date, anchor: TimeInterval, every: TimeInterval,
                         window: TimeInterval, make: (Date) -> DepartureEntry) -> [DepartureEntry] {
         guard every > 0 else { return entries }
+        let window = min(window, Double(MAX_TURN_ENTRIES) * every)
         func made(by t: Date) -> Int {
             let s = t.timeIntervalSince1970
             return s < anchor ? 0 : Int((s - anchor) / every)
@@ -508,6 +514,11 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
             }
         }
         all.sort { $0.date < $1.date }
+        // One entry a moment: a turn that lands on a minute entry's second
+        // (8 s and 60 s meet every 2 minutes) was a second, identical one
+        // (PR #126 review). Both are drawn by `make` for that date.
+        var seen = Set<Date>()
+        all = all.filter { seen.insert($0.date).inserted }
         var previous = current
         return all.map { e in
             var e = e

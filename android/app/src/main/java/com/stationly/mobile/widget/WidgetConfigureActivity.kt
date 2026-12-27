@@ -426,9 +426,13 @@ class WidgetConfigureActivity : ComponentActivity() {
             // than the station, so it stays, except between TfL and National
             // Rail, which start on different ones.
             val hubs = hubs()
+            // A station no longer saved (deleted) has no kind to compare, and a
+            // rail one would leave a TfL widget on rail's turning pages: start
+            // it on the new station's own defaults (PR #126 review).
+            val wasGone = wasBoundTo != null && hubs.none { it.groupingId == wasBoundTo }
             WidgetSettings.resetForRebind(
                 this, targetId,
-                toOtherKind = hubs.isRail(wasBoundTo) != hubs.isRail(groupingId),
+                toOtherKind = wasGone || hubs.isRail(wasBoundTo) != hubs.isRail(groupingId),
             )
         }
         redraw(targetId)
@@ -937,7 +941,7 @@ private fun ConfigureScreen(
     }
 
     // ── The widget itself, then the station it is for ───────────────────────
-    WidgetPreview(appWidgetId, hub.name)
+    WidgetPreview(appWidgetId, hub.name, isRail = hub.isRail)
     Spacer(Modifier.height(20.dp))
     StationHeaderCard(hub = hub, onChange = { choosing = true })
 

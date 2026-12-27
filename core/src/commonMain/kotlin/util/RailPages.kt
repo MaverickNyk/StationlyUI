@@ -118,12 +118,17 @@ object RailPages {
      * [pages] in the order their headings were first [seen]. The order by
      * busiest changes as trains leave, which on a screensaver would swap the
      * company on show for another halfway through its turn. "All trains"
-     * (trains with no company to page by) is always first; a heading not seen
-     * yet goes last.
+     * (trains with no company to page by) is always first. "Other trains", the
+     * company-less trains after the companies' pages, shares that key but is
+     * always last (PR #126 review). A heading not seen yet goes after the rest.
      */
     fun inOrderSeen(pages: List<List<Row>>, seen: List<String>): List<List<Row>> = pages.sortedBy { page ->
         val key = PlatformPages.key(page)
-        if (key == ALL_KEY) -1 else seen.indexOf(key).takeIf { it >= 0 } ?: Int.MAX_VALUE
+        when {
+            key == ALL_KEY && PlatformPages.title(page) == OTHER_TITLE -> Int.MAX_VALUE
+            key == ALL_KEY -> -1
+            else -> seen.indexOf(key).takeIf { it >= 0 } ?: (Int.MAX_VALUE - 1)
+        }
     }
 
     /** The company a page is for, from its heading's key; null on "All trains" and on a direction. */

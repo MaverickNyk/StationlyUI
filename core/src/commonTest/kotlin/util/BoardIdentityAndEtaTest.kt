@@ -132,6 +132,9 @@ class BoardIdentityAndEtaTest {
         assertEquals(5, StationlyFormatters.parseMinutes("5"))
         assertEquals(null, StationlyFormatters.parseMinutes("soon"))
         assertEquals(null, StationlyFormatters.parseMinutes(""))
+        // PR #126 review: hours past what fits in minutes are nothing, never a throw.
+        assertEquals(null, StationlyFormatters.parseMinutes("99999999999h"))
+        assertEquals(null, StationlyFormatters.parseMinutes("40000000h 5m"))
     }
 
     @Test

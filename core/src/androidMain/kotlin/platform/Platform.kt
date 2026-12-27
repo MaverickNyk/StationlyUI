@@ -247,7 +247,19 @@ class AndroidNotificationManager(
         request: (String) -> Task<Void>,
     ): Pair<List<String>, List<String>> {
         if (topics.isEmpty()) return emptyList<String>() to emptyList()
-        val asked = topics.distinct().map { it to request(it) }
+        // Each asked on its own: one topic whose request throws at once (a bad
+        // name, Firebase not ready) counts as failed for that topic, and the
+        // rest still go and get their ledger entries (PR #126 review).
+        val asked = topics.distinct().mapNotNull { topic ->
+            try {
+                topic to request(topic)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Failed to $failed $topic", e)
+                null
+            }
+        }
         withTimeoutOrNull(TOPIC_WAIT_MS) {
             for ((_, task) in asked) {
                 try {

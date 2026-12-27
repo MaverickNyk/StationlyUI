@@ -225,17 +225,19 @@ class SelectionViewModel(
         // The setup reads what the station does in general; only the live board
         // reads the moment (owner, 2026-12-24). Each answers on its own.
         viewModelScope.launch {
-            val reach = runCatching { api.getRailStationReach(station) }.getOrNull()
+            // Not runCatching: leaving the screen cancels this, and that must
+            // stop it rather than be caught as a failure (PR #126 review).
+            val reach = try { api.getRailStationReach(station) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
             if (_selections.value["station"] == station) _railReach.value = reach
         }
         viewModelScope.launch {
-            val ops = runCatching { api.getRailStationOperators(station) }.getOrDefault(emptyList())
+            val ops = try { api.getRailStationOperators(station) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() }
             if (_selections.value["station"] != station) return@launch
             railOperatorsKnown = ops.size
             _railInsight.value?.let { _railInsight.value = it.copy(operators = maxOf(it.operators, ops.size)) }
         }
         viewModelScope.launch {
-            val board = runCatching { api.getPredictions(station) }
+            val board = try { Result.success(api.getPredictions(station)) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
             if (_selections.value["station"] != station) return@launch
             board.onSuccess {
                 val seen = RailInsight.of(it, station)

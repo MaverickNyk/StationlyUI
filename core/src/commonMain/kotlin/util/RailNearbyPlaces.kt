@@ -48,19 +48,31 @@ object RailNearbyPlaces {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /**
+     * A cell's text, or null when it is not a string or number (an array, an
+     * object, JSON null). Per cell, so one bad row is skipped rather than
+     * failing the whole list, and JSON null is never the text "null"
+     * (PR #126 review).
+     */
+    private fun text(cell: kotlinx.serialization.json.JsonElement?): String? =
+        (cell as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+
+    private fun number(cell: kotlinx.serialization.json.JsonElement?): Double? =
+        (cell as? JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.doubleOrNull
+
     /** The index's stations; rows that are not [id, name, crs, lat, lon] are skipped, never fatal. */
     fun parse(body: String): List<Place> = runCatching {
         val rows = json.parseToJsonElement(body).jsonObject["stations"]?.jsonArray ?: return emptyList()
         rows.mapNotNull { row ->
             val cells = (row as? JsonArray)?.takeIf { it.size >= 5 } ?: return@mapNotNull null
-            val id = cells[0].jsonPrimitive.content.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val name = cells[1].jsonPrimitive.content.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val lat = cells[3].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
-            val lon = cells[4].jsonPrimitive.doubleOrNull ?: return@mapNotNull null
+            val id = text(cells[0])?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val name = text(cells[1])?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val lat = number(cells[3]) ?: return@mapNotNull null
+            val lon = number(cells[4]) ?: return@mapNotNull null
             if (lat !in -90.0..90.0 || lon !in -180.0..180.0) return@mapNotNull null
             // A sixth cell since 2026-12-26; a row without one (or a bad one) has no TfL stops.
-            val tfl = (cells.getOrNull(5) as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.takeIf { id -> id.isNotBlank() } }.orEmpty()
-            Place(id, name, cells[2].jsonPrimitive.content, lat, lon, tfl)
+            val tfl = (cells.getOrNull(5) as? JsonArray)?.mapNotNull { text(it)?.takeIf { id -> id.isNotBlank() } }.orEmpty()
+            Place(id, name, text(cells[2]).orEmpty(), lat, lon, tfl)
         }
     }.getOrDefault(emptyList())
 
@@ -174,7 +186,10 @@ object RailNearbyPlaces {
         val at = all.firstOrNull()?.jsonPrimitive?.longOrNull ?: return null
         Found(at, all.drop(1).mapNotNull { cell ->
             val c = (cell as? JsonArray)?.takeIf { it.size >= 4 } ?: return@mapNotNull null
-            Near(c[0].jsonPrimitive.content, c[1].jsonPrimitive.content, c[2].jsonPrimitive.content, c[3].jsonPrimitive.doubleOrNull ?: return@mapNotNull null)
+            Near(
+                text(c[0]) ?: return@mapNotNull null, text(c[1]) ?: return@mapNotNull null,
+                text(c[2]).orEmpty(), number(c[3]) ?: return@mapNotNull null,
+            )
         })
     }.getOrNull()
 

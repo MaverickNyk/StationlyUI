@@ -112,5 +112,18 @@ class RailNoticeTest {
         val newYear = "Engineering works close the line from 20 December until 4 January."
         assertEquals(newYear, RailNotice.service(listOf(newYear), christmas))
         assertNull(RailNotice.service(listOf(newYear), LocalDate(2027, 1, 5)))
+        val between = "No trains between Saturday 26 December and Monday 28 December."
+        assertEquals(between, RailNotice.service(listOf(between), LocalDate(2026, 12, 27)))
+    }
+
+    @Test
+    fun twoDaysNamedAreNotTheDaysBetweenThem() {
+        // PR #126 review: any two dates read as a span that held today.
+        val sunday = LocalDate(2026, 12, 27)
+        val gap = "No trains on Saturday 26 December and Monday 28 December."
+        assertNull(RailNotice.service(listOf(gap), sunday))
+        assertEquals(gap, RailNotice.service(listOf(gap), LocalDate(2026, 12, 26)))
+        val resume = "No service on Friday 25 December; services resume on Sunday 27 December."
+        assertNull(RailNotice.service(listOf(resume), sunday))
     }
 }

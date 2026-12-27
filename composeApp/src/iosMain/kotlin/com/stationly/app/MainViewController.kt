@@ -10,6 +10,9 @@ fun MainViewController(
     deepLinkOobCode: String? = null
 ): UIViewController {
     val authProvider = IosPlatformAuthProvider()
+    // Who is signed in, before warmStartApp's config load can read the flags
+    // (as on Android, StationlyApplication; PR #126 review). App sets the same.
+    com.stationly.core.config.FeatureFlags.signedInUid = { authProvider.currentUserUid() }
     warmStartApp()
     return ComposeUIViewController {
         App(

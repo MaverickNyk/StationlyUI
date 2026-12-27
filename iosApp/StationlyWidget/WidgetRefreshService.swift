@@ -316,12 +316,18 @@ enum WidgetRefreshService {
             // the group key and it exists nowhere else — merge first and two
             // poles reporting a blank platform are one indistinguishable block.
             var perNaptan: [(naptan: String, rows: [DepartureRow])] = []
+            // Each naptan's `coversUntil`, read from the same decode as its rows:
+            // a rail board of 40 trains with their stops was decoded twice
+            // (PR #126 review).
+            var coversByNaptan: [String: Double?] = [:]
             var ok = !mine.isEmpty
             for naptan in mine {
                 guard let data = payloads[naptan],
-                      let mapped = mapPayload(data, feeds: target.feeds.filter { $0.station == naptan })
+                      let payload = try? JSONDecoder().decode(PredictionsResponse.self, from: data),
+                      let mapped = mapPayload(payload, feeds: target.feeds.filter { $0.station == naptan })
                 else { ok = false; break }
                 perNaptan.append((naptan, mapped))
+                coversByNaptan[naptan] = parseTargetEpochMs(payload.coversUntil).map { Double($0) }
             }
             guard ok else {
                 trace("skip \(target.label) incomplete")
@@ -377,7 +383,7 @@ enum WidgetRefreshService {
                 // naptans', and unknown if any one of them did not say, as the
                 // app works it out (`RailStation.of`).
                 let covers: Double? = rail ? {
-                    let all = mine.map { payloads[$0].flatMap(coversUntilMs) }
+                    let all = mine.map { coversByNaptan[$0] ?? nil }
                     return all.contains(where: { $0 == nil }) ? nil : all.compactMap { $0 }.min()
                 }() : nil
                 guard writeBack(d, stationId: target.stationId, groups: groupsString, at: now, rail: rail,
@@ -796,12 +802,6 @@ enum WidgetRefreshService {
         let coversUntil: String?
     }
 
-    /// The `coversUntil` of a rail payload, in epoch ms, or nil where it has none.
-    static func coversUntilMs(_ data: Data) -> Double? {
-        guard let payload = try? JSONDecoder().decode(PredictionsResponse.self, from: data),
-              let ms = parseTargetEpochMs(payload.coversUntil) else { return nil }
-        return Double(ms)
-    }
 
     /// Every tracked (line, direction) at ONE naptan, merged — ungrouped and
     /// unsorted, in payload order.
@@ -814,9 +814,8 @@ enum WidgetRefreshService {
     /// Grouping and ordering deliberately do NOT happen here: they need the
     /// naptan these rows came from (the bus group key) and the blocks KMP
     /// already built, neither of which is in scope. See [regroup].
-    static func mapPayload(_ data: Data, feeds: [BoardFeed]) -> [DepartureRow]? {
-        guard let payload = try? JSONDecoder().decode(PredictionsResponse.self, from: data),
-              let lines = payload.lines else { return nil }
+    private static func mapPayload(_ payload: PredictionsResponse, feeds: [BoardFeed]) -> [DepartureRow]? {
+        guard let lines = payload.lines else { return nil }
 
         var seen = Set<String>()
         var mapped: [DepartureRow] = []

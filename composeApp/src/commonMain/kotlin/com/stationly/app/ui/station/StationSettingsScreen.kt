@@ -722,7 +722,10 @@ fun StationSettingsScreen(
                 SettingsSectionLabel(railText("group.board", "The board"))
                 // Only where the board splits by direction: on a board that is
                 // one list the slider would change nothing.
-                val splits = remember(preview, config.railCompanies, config.railWalkMin) {
+                // Keyed on the flags too: walk time and the rail switch change the
+                // trains shown, and can flip while this screen is open (PR #126 review).
+                // [flagsOn] is read above, for the walk time row.
+                val splits = remember(preview, config.railCompanies, config.railWalkMin, flagsOn) {
                     preview?.let { railBoardSplits(it, config) } ?: false
                 }
                 SettingsCard {
@@ -2076,7 +2079,8 @@ private fun railBoardSplits(
         messages = emptyList(),
         syncedAtMs = sections.maxOf { it.lastUpdated }.takeIf { it > 0L },
         coversUntilMs = null,
-        paused = false,
+        // As the board itself: a switched-off board shows no trains to split.
+        paused = com.stationly.core.repository.RailStation.isPaused(),
         walkMin = com.stationly.core.util.RailBoard.walkMin(config),
     )
     // As the board decides it: more than one section (two directions, or one

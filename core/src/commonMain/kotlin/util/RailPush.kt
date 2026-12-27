@@ -2,6 +2,7 @@ package com.stationly.core.util
 
 import com.stationly.core.model.PredictionItem
 import com.stationly.core.model.PredictionsPayload
+import com.stationly.core.model.StationMessage
 
 /**
  * What a National Rail push is, and when the board it lands on needs the whole
@@ -50,5 +51,36 @@ object RailPush {
         if (lastTopUpMs != null && nowMs - lastTopUpMs in 0 until COOLDOWN_MS) return false
         val end = boardEndMs ?: return true
         return end - pushEndMs < MARGIN_MS
+    }
+
+    /**
+     * Whether a held train leaving at [heldMs] (service [heldId]) stays after a
+     * push whose last train leaves at [lastNewMs], merged at [syncMs]. Later
+     * trains stay. So does one in the push's last minute that the push did not
+     * carry: the Syncer drops tail trains one by one, not by the minute, so a
+     * second 18:20 can fall off while the first stays, and it must not vanish
+     * every 30 seconds until a full fetch (PR #126 review). Not once that minute
+     * has gone, nor a row without a service id, which cannot be told apart from
+     * the train the push did carry.
+     */
+    fun keepsHeld(heldMs: Long?, heldId: String?, lastNewMs: Long, syncMs: Long): Boolean {
+        val t = heldMs ?: return false
+        return t > lastNewMs || (t == lastNewMs && lastNewMs > syncMs && !heldId.isNullOrEmpty())
+    }
+
+    /**
+     * The station notices to keep after a push carrying [pushed], when the board
+     * held [stored]. A push too big for FCM keeps only the first notice, cut to
+     * 200 characters with "…" (Syncer RailFcmTrim), so a lone notice that is the
+     * start of the stored first one is that cut, and the stored notices stand:
+     * otherwise notices 2 to N vanished and the first lost its dates
+     * (PR #126 review). Anything else is news and replaces them.
+     */
+    fun noticesAfterPush(pushed: List<StationMessage>, stored: List<StationMessage>): List<StationMessage> {
+        val one = pushed.singleOrNull()?.text ?: return pushed
+        val first = stored.firstOrNull()?.text ?: return pushed
+        if (stored.size == 1 && first == one) return pushed
+        val stem = one.removeSuffix("…").trimEnd()
+        return if (stem.isNotEmpty() && first.startsWith(stem)) stored else pushed
     }
 }

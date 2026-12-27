@@ -125,11 +125,19 @@ object RailOperatorLogos {
 
     /**
      * Only what this device already holds, and never the network: for the
-     * Android widget, which draws with no screen open. Not behind [lock], so a
-     * slow download in the app never holds up a widget's redraw.
+     * Android widget, which draws with no screen open. Never waits on [lock], so
+     * a slow download in the app never holds up a widget's redraw; but takes it
+     * when free, so it cannot overwrite a newer list that [ensureLoaded] is
+     * applying (PR #126 review). When the app holds the lock it has already put
+     * the held logos up itself, before going to the network.
      */
     suspend fun loadHeld() {
-        if (_logos.value.isEmpty()) heldList()?.let { apply(it, download = false) }
+        if (_logos.value.isNotEmpty() || !lock.tryLock()) return
+        try {
+            if (_logos.value.isEmpty()) heldList()?.let { apply(it, download = false) }
+        } finally {
+            lock.unlock()
+        }
     }
 
     @OptIn(ExperimentalResourceApi::class)
@@ -138,7 +146,11 @@ object RailOperatorLogos {
         // What this device already holds: instant, and offline.
         val held = heldList()
         if (held != null && _logos.value.isEmpty()) apply(held, download = false)
-        val live = runCatching { NetworkModule.tflApi.getRailOperators() }.getOrNull()
+        // National Rail switched off: the backend would only say so, and the
+        // board would ask again on every screen (PR #126 review). The held
+        // logos are enough; the list is fetched once rail is back.
+        if (com.stationly.core.repository.RailStation.isPaused()) return@withLock
+        val live = try { NetworkModule.tflApi.getRailOperators() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         if (live == null || live.operators.isEmpty()) return@withLock // try again next time a rail board shows
         if (live != held) {
             withContext(Dispatchers.Default) {

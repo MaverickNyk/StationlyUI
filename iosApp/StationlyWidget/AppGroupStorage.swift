@@ -111,8 +111,33 @@ enum RailMarkProvider {
         }
     }
 
-    private final class Box { let mark: Mark; init(_ m: Mark) { mark = m } }
-    private static let cache = NSCache<NSString, Box>()
+    private final class Box { let mark: Mark?; init(_ m: Mark?) { mark = m } }
+    /// Each code and size's mark, and a code with none (no lettering, or the
+    /// app has not shared it yet) as an empty box: every entry's view asks, and
+    /// a miss read and parsed marks.json each time (PR #126 review). Emptied
+    /// when the list changes, below.
+    private static let cache: NSCache<NSString, Box> = {
+        let c = NSCache<NSString, Box>()
+        c.countLimit = 64
+        return c
+    }()
+    /// marks.json as last read, and its date, so the list is parsed once a change.
+    private static var list: [String: [String: Any]] = [:]
+    private static var listDate: Date?
+    private static let lock = NSLock()
+
+    /// The list the app shared, read again only when its file is newer. Nil with no App Group.
+    private static func currentList(in dir: URL) -> [String: [String: Any]] {
+        let url = dir.appendingPathComponent("marks.json")
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+        lock.lock(); defer { lock.unlock() }
+        if date == listDate { return list }
+        listDate = date
+        cache.removeAllObjects()
+        list = (try? Data(contentsOf: url))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [String: Any]] } ?? [:]
+        return list
+    }
 
     private static var dir: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroupID.value)?
@@ -131,15 +156,19 @@ enum RailMarkProvider {
     /// widget embeds every picture in every entry's archive, so it should carry
     /// no more pixels than it draws (see `ModeIconProvider.rerendered`).
     static func mark(_ code: String, size: CGFloat) -> Mark? {
+        // A served code becomes a file name: plain letters and digits only.
+        guard !code.isEmpty, code.count <= 6, code.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              let dir else { return nil }
+        let list = currentList(in: dir)
         let key = "\(code)@\(size)" as NSString
         if let held = cache.object(forKey: key) { return held.mark }
-        guard let dir,
-              let data = try? Data(contentsOf: dir.appendingPathComponent("marks.json")),
-              let list = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]],
-              let entry = list[code],
+        guard let entry = list[code],
               let raw = UIImage(contentsOfFile: dir.appendingPathComponent("\(code).png").path),
               raw.size.width > 0, raw.size.height > 0
-        else { return nil }
+        else {
+            cache.setObject(Box(nil), forKey: key)
+            return nil
+        }
         let letters = CGFloat((entry["letters"] as? NSNumber)?.doubleValue ?? 1)
         let probe = Mark(image: raw, letters: letters)
         let h = probe.height(for: size)

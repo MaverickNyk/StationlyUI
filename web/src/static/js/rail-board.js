@@ -9,7 +9,7 @@
  * The page's static text stays if anything here fails.
  */
 import { fetchPublicJson, escapeHtml } from './web-status-api.js';
-import { statusOf, quietNote, minutesUntil, inOrderSeen, foldPlan, stillToLeave } from './rail-format.js?v=2';
+import { statusOf, quietNote, minutesUntil, inOrderSeen, foldPlan, stillToLeave, coachCount, countByCompany, clockOf } from './rail-format.js?v=3';
 
 const POLL_MS = 60_000;
 const FIRST_ROWS = 10;
@@ -49,7 +49,10 @@ function start() {
         state.allStops.add(fold.dataset.fold);
         const list = fold.closest('.rr-route');
         const train = fold.closest('details[data-id]');
-        if (list && train) list.outerHTML = routeOf(state.data.departures.find((t) => trainId(t) === train.dataset.id));
+        // The train can have left in a refresh between drawing and the click:
+        // then leave the list as it is rather than wiping it.
+        const found = train && state.data.departures.find((t) => trainId(t) === train.dataset.id);
+        if (list && found) list.outerHTML = routeOf(found);
         // Focus the first stop that was folded, so a keyboard user lands where they were.
         const landed = train?.querySelector(`.rr-route li:nth-child(${Number(fold.dataset.first) + 1})`);
         if (landed) {
@@ -66,7 +69,8 @@ function start() {
 
     tickClock();
     setInterval(tickClock, 1000);
-    setInterval(() => { if (state.data && !document.hidden) keepFocus(renderRows); }, 30_000);
+    // The tabs too: their counts follow the trains that leave on this tick.
+    setInterval(() => { if (state.data && !document.hidden) keepFocus(() => { renderTabs(); renderRows(); }); }, 30_000);
     setInterval(() => { if (!document.hidden) load(); }, POLL_MS);
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden && Date.now() - state.lastLoad > POLL_MS / 2) load();
@@ -131,7 +135,9 @@ function start() {
         if (!d) return;
         const at = clockOf(d.asOf);
         const paused = d.stale || state.failed;
-        el.asOf.textContent = paused ? `Live times paused · last updated ${at}` : `Updated ${at}`;
+        el.asOf.textContent = paused
+            ? (at ? `Live times paused · last updated ${at}` : 'Live times paused')
+            : (at ? `Updated ${at}` : '');
         el.asOf.classList.toggle('is-paused', paused);
     }
 
@@ -151,11 +157,15 @@ function start() {
         for (const c of state.data.companies || []) if (!state.seen.includes(c.code)) state.seen.push(c.code);
         const companies = inOrderSeen(state.data.companies || [], state.seen);
         if (companies.length < 2) { el.tabs.hidden = true; el.tabs.innerHTML = ''; return; }
-        const total = stillToLeave(state.data.departures, londonMinutes(new Date()), Date.now() - (state.dataAt || Date.now())).length;
-        const tab = (code, name, n) => `<button type="button" class="rb-tab" data-company="${escapeHtml(code)}" aria-pressed="${state.company === code}">${escapeHtml(name)}<span class="rb-tab-count">${n}</span></button>`;
+        // Counted from the trains still to leave, so a train that leaves offline
+        // leaves its tab's count too (PR #126 review).
+        const left = stillToLeave(state.data.departures, londonMinutes(new Date()), Date.now() - (state.dataAt || Date.now()));
+        const counts = countByCompany(left);
+        const count = (code) => counts[code] || 0;
+        const tab = (code, name, n) => `<button type="button" class="rb-tab" data-company="${escapeHtml(code)}" aria-pressed="${state.company === code}">${escapeHtml(name)}<span class="rb-tab-count">${Number(n) || 0}</span></button>`;
         el.tabs.hidden = false;
         el.tabs.setAttribute('aria-label', 'Show trains by company');
-        el.tabs.innerHTML = tab('all', 'All trains', total) + companies.map((c) => tab(c.code, c.name, c.trains)).join('');
+        el.tabs.innerHTML = tab('all', 'All trains', left.length) + companies.map((c) => tab(c.code, c.name, count(c.code))).join('');
     }
 
     function renderRows() {
@@ -213,17 +223,20 @@ function start() {
      */
     function more(t) {
         const cancelled = t.status === 'CANCELLED';
+        // A whole, positive number or nothing: anything else is not drawn, and a
+        // negative count would throw in repeat() (PR #126 review).
+        const n = coachCount(t.coaches);
         const parts = [];
         if (t.reason) parts.push(`<p class="rr-reason">${INFO_ICON}<span>${escapeHtml(t.reason)}</span></p>`);
         const facts = [];
         if (t.type === 'bus') facts.push('Replacement bus');
         if (t.type === 'ferry') facts.push('Ferry');
-        if (t.coaches) facts.push(t.coaches === 1 ? '1 coach' : `${t.coaches} coaches`);
+        if (n) facts.push(n === 1 ? '1 coach' : `${n} coaches`);
         if (t.operator) facts.push(escapeHtml(t.operator));
         if (t.uncertain) facts.push('Time is an estimate');
-        if (facts.length || t.coaches) {
-            const coaches = t.coaches && t.coaches <= 16 && !cancelled
-                ? `<span class="rr-formation" role="img" aria-label="${t.coaches === 1 ? '1 coach' : `${t.coaches} coaches`}">${'<i></i>'.repeat(t.coaches)}</span>` : '';
+        if (facts.length || n) {
+            const coaches = n && n <= 16 && !cancelled
+                ? `<span class="rr-formation" role="img" aria-label="${n === 1 ? '1 coach' : `${n} coaches`}">${'<i></i>'.repeat(n)}</span>` : '';
             parts.push(`<div class="rr-facts">${facts.map((f) => `<span>${f}</span>`).join('')}${coaches}</div>`);
         }
         const route = routeOf(t);
@@ -234,10 +247,10 @@ function start() {
 
     /** The calling points as an ordered list, or '' when the board carried none. */
     function routeOf(t) {
-        if (!t || !(t.stops || []).length) return '';
+        if (!t || !Array.isArray(t.stops) || !t.stops.length) return '';
         const cancelled = t.status === 'CANCELLED';
         const route = [
-            { name: state.data.station.name, time: t.time, expected: t.status === 'EXPECTED' ? t.expected : null, cancelled, note: 'Departs here' },
+            { name: state.data.station?.name || '', time: t.time, expected: t.status === 'EXPECTED' ? t.expected : null, cancelled, note: 'Departs here' },
             ...t.stops.map((s) => ({ name: s.name, time: s.time, expected: s.expected, cancelled: cancelled || !!s.cancelled, dropped: !cancelled && !!s.cancelled })),
         ];
         const id = trainId(t);
@@ -291,12 +304,6 @@ function londonMinutes(date) {
     return Number(p.hh) * 60 + Number(p.mm);
 }
 
-function clockOf(iso) {
-    const d = new Date(iso);
-    if (Number.isNaN(d.getTime())) return '';
-    const p = londonParts(d);
-    return `${p.hh}:${p.mm}`;
-}
 
 function unlit(n) {
     return Array.from({ length: Math.max(0, n) }, () =>

@@ -39,6 +39,16 @@ class StationlyApplication : Application() {
         super.onCreate()
         val env = if (BuildConfig.FLAVOR == "staging") AppEnvironment.STAGING else AppEnvironment.PRODUCTION
         Platform.initialize(this, BuildConfig.STATIONLY_API_KEY, env)
+        // Who is signed in, for the flags on for an account before everyone
+        // (backend FEATURE_FLAGS.md, "Some people first"). Here, not only in
+        // App.kt: a widget update or a push can start this process and adopt a
+        // config with no screen ever made. Firebase answers synchronously.
+        // Before warmStartApp, whose config load can read the flags: set
+        // after it, that first read could not tell whose answer it was
+        // (PR #126 review).
+        com.stationly.core.config.FeatureFlags.signedInUid = {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        }
         // Off the main thread, so home's first frame has what it needs (the
         // National Rail banner's memory); see warmStartApp.
         com.stationly.app.warmStartApp()
@@ -50,13 +60,6 @@ class StationlyApplication : Application() {
         // the shared UI reads, so every Android device drew "?" for its avatar
         // and registered an anonymous device session. See AuthIdentityPublisher.
         AuthIdentityPublisher.start()
-        // Who is signed in, for the flags on for an account before everyone
-        // (backend FEATURE_FLAGS.md, "Some people first"). Here, not only in
-        // App.kt: a widget update or a push can start this process and adopt a
-        // config with no screen ever made. Firebase answers synchronously.
-        com.stationly.core.config.FeatureFlags.signedInUid = {
-            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
-        }
         com.stationly.mobile.ui.util.NetworkState.init(this)
         // Register every Stationly notification channel up front so the
         // first FCM-driven status change has a channel to land in

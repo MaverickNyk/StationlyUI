@@ -64,9 +64,12 @@ object FeatureFlags {
     // apply at once, and so does the kill switch. A flag whose server side is
     // off is off for every account (`flag._off`, backend homeConfigKeys), so it
     // is never kept (code review, 2026-12-25).
-    private var theirsFor: String? = null
-    private var theirs: Set<String> = emptySet()
-    private var theirsAt: Long = 0L
+    //
+    // One value, swapped whole, so two refreshes on different threads can never
+    // leave one account's flags paired with another's time (PR #126 review).
+    private data class Carried(val uid: String, val flags: Set<String>, val atMs: Long)
+    @kotlin.concurrent.Volatile
+    private var carried: Carried? = null
 
     /** Adopt a served config. Called by [SduiConfig] only. */
     fun refresh(strings: Map<String, String>, nowMs: Long = Clock.System.now().toEpochMilliseconds()) {
@@ -78,18 +81,22 @@ object FeatureFlags {
         // Absent from an older backend's answer: nothing is known to be off then.
         val serverOff = strings[OFF].orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
         val me = runCatching { signedInUid() }.getOrNull()?.takeIf { it.isNotBlank() }
+        // An answer with no flags at all is from a backend from before flags
+        // (a rollback): nothing it says about the account, so nothing is kept
+        // for it either (PR #126 review).
+        val knowsFlags = strings.keys.any { it.startsWith(PREFIX) }
+        val kept = carried
         _on.value = when {
             // Worked out for another account: a cached answer from before a
             // sign-in change. Its own flags are not this account's.
             forUid != null && me != null && forUid != me -> served - userOnly
             forUid != null -> {
-                theirsFor = forUid
-                theirs = userOnly
-                theirsAt = nowMs
+                carried = Carried(forUid, userOnly, nowMs)
                 served
             }
             // For nobody while this account is signed in: its token did not arrive.
-            me != null && me == theirsFor && nowMs - theirsAt in 0 until CARRY_MS -> served + (theirs - serverOff)
+            knowsFlags && me != null && kept != null && me == kept.uid && nowMs - kept.atMs in 0 until CARRY_MS ->
+                served + (kept.flags - serverOff)
             else -> served
         }
     }
@@ -97,9 +104,7 @@ object FeatureFlags {
     fun resetForTest() {
         _on.value = emptySet()
         signedInUid = { null }
-        theirsFor = null
-        theirs = emptySet()
-        theirsAt = 0L
+        carried = null
     }
 
     private const val PREFIX = "flag."

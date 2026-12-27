@@ -70,6 +70,15 @@ class FeatureFlagsTest {
         assertFalse(FeatureFlags.isOn("_off"), "a marker is never a flag")
     }
 
+    @Test fun nothingIsKeptThroughAnAnswerWithNoFlagsAtAll() {
+        // PR #126 review: a backend rolled back to before flags sends none, and
+        // the account's own flags were kept on for up to a day.
+        FeatureFlags.signedInUid = { me }
+        FeatureFlags.refresh(answer("nationalRail.mode", forUid = me, userOnly = listOf("nationalRail.mode")), t0)
+        FeatureFlags.refresh(mapOf("home.title" to "Stationly"), t0 + 60_000)
+        assertFalse(FeatureFlags.isOn("nationalRail.mode"))
+    }
+
     @Test fun keptForADayAtMost() {
         FeatureFlags.signedInUid = { me }
         FeatureFlags.refresh(answer("nationalRail.mode", forUid = me, userOnly = listOf("nationalRail.mode")), t0)

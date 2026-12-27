@@ -101,3 +101,26 @@ export function foldPlan(size, keep = () => false) {
     }
     return out;
 }
+
+/** A train's coach count when it is a whole, positive number, else 0 (nothing drawn). */
+export function coachCount(coaches) {
+    return Number.isInteger(coaches) && coaches > 0 ? coaches : 0;
+}
+
+/** How many of [trains] each company runs, by code: the tabs' counts. */
+export function countByCompany(trains) {
+    const n = {};
+    for (const t of trains) if (t.operatorCode) n[t.operatorCode] = (n[t.operatorCode] || 0) + 1;
+    return n;
+}
+
+const LONDON_HM = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** "21:07" in London for an ISO time; '' for a missing or bad one (never 1970's "01:00"). */
+export function clockOf(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    const p = Object.fromEntries(LONDON_HM.formatToParts(d).map((x) => [x.type, x.value]));
+    return `${p.hour}:${p.minute}`;
+}

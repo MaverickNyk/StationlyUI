@@ -11,7 +11,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { andList, distance, esc, fill, hubPage, lineName, sitemap, stationFields, stationPage } from './train-pages-lib.mjs';
-import { foldPlan, formatWait, inOrderSeen, minutesUntil, quietNote, statusOf, stillToLeave } from '../src/static/js/rail-format.js';
+import { clockOf, coachCount, countByCompany, foldPlan, formatWait, inOrderSeen, minutesUntil, quietNote, statusOf, stillToLeave } from '../src/static/js/rail-format.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const data = JSON.parse(readFileSync(join(root, 'src', 'data', 'rail-stations.json'), 'utf8'));
@@ -33,6 +33,15 @@ test('board: passed trains leave once the data is old, as on the apps (PR #126 r
     assert.deepEqual(kept, ['21:05 CANCELLED', '21:05 DELAYED', '21:04 DELAYED', '21:20'], 'the 21:05 has gone; a cancellation, an untimed delay and a later expected time stay');
     assert.equal(stillToLeave([t('21:06')], now, 10 * 60_000).length, 1, 'one minute gone: inside the grace');
     assert.equal(stillToLeave([t('23:59')], 1, 10 * 60_000).length, 0, 'across midnight');
+});
+
+test('board: coach counts, tab counts and the clock take bad data quietly (PR #126 review)', () => {
+    assert.equal(coachCount(8), 8);
+    for (const bad of [0, -3, 2.5, '8', null, undefined, NaN]) assert.equal(coachCount(bad), 0, String(bad));
+    assert.deepEqual(countByCompany([{ operatorCode: 'TL' }, { operatorCode: 'TL' }, { operatorCode: 'SN' }, {}]), { TL: 2, SN: 1 });
+    for (const bad of [null, undefined, '', 0, 'not a time']) assert.equal(clockOf(bad), '', String(bad));
+    assert.equal(clockOf('2026-12-27T21:07:30Z'), '21:07');
+    assert.equal(clockOf('2026-07-01T20:07:00Z'), '21:07', 'British Summer Time');
 });
 
 test('data: one station per code, unique slugs, every near station exists', () => {

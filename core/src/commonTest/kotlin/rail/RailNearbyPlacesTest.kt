@@ -68,6 +68,23 @@ class RailNearbyPlacesTest {
         assertNull(RailNearbyPlaces.decode(null))
     }
 
+    @Test fun `one odd cell skips its row only, and JSON null is never the word null`() {
+        // PR #126 review: an object or array cell threw and lost the whole list.
+        val odd = """
+            {"stations":[
+              ["9100WATRLMN","London Waterloo","WAT",51.50322,-0.11328],
+              [{"x":1},"Object id","OBJ",51.5,-0.1],
+              ["9100NULL",null,"NUL",51.5,-0.1],
+              ["9100CHRX","London Charing Cross",null,51.50799,-0.12470]
+            ]}
+        """.trimIndent()
+        val places = RailNearbyPlaces.parse(odd)
+        assertEquals(listOf("London Waterloo", "London Charing Cross"), places.map { it.name })
+        assertEquals("", places.last().crs)
+        val kept = RailNearbyPlaces.decode("""[1797000000000,["9100WATRLMN","London Waterloo","WAT",412],[[1],"x","y",5],["9100CHRX",null,"CHX",900]]""")!!
+        assertEquals(listOf("London Waterloo"), kept.stations.map { it.name })
+    }
+
     // ── "National Rail at Paddington" (owner, 2026-12-26) ──────────────────
 
     private val paired = """

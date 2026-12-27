@@ -176,7 +176,11 @@ class DepartureRepository(
                 }
 
             // ── Closures at them ── one request, beside the rest, never failing it.
-            val noticeJob = async { StationNoticeStore.refresh(selections) { apiService.getStationNotices(it) } }
+            // TfL stations only: the closures service files anything it does not
+            // know as a bus stop, so a rail id was a wasted bus check (PR #126 review).
+            val noticeJob = async {
+                StationNoticeStore.refresh(selections.filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }) { apiService.getStationNotices(it) }
+            }
 
             // ── Unique stops ──
             // National Rail switched off (FeatureFlags.NATIONAL_RAIL): its boards

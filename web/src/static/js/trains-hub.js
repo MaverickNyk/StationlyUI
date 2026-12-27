@@ -41,6 +41,8 @@ if (form && input && list) {
     input.addEventListener('input', apply);
     form.addEventListener('submit', (e) => {
         e.preventDefault();
+        // An empty search matches every station; Enter must not open the first.
+        if (!fold(input.value)) return;
         const best = apply();
         if (best?.a) window.location.href = best.a.href;
     });

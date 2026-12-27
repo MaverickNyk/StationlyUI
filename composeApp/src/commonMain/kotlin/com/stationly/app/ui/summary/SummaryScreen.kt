@@ -66,6 +66,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -1166,6 +1167,12 @@ fun SummaryScreen(
                                     }
                                 } else {
                                     stationGroups.forEach { (stationId, groupSelections) ->
+                                      // Keyed by the station, so a reorder or a
+                                      // delete moves each board's own state with
+                                      // it (open train, company tab, height)
+                                      // instead of handing it to the next
+                                      // station in that slot (PR #126 review).
+                                      key(stationId) {
                                       // Just above its board, the two as one item of the list.
                                       Column {
                                         railByBoard[stationId]?.let { railBannerBlock(false, it) }
@@ -1186,6 +1193,7 @@ fun SummaryScreen(
                                             if (stationId == primaryStationId) primaryBoardMaxHeight
                                             else boardFloor,
                                         )
+                                      }
                                       }
                                     }
                                 }

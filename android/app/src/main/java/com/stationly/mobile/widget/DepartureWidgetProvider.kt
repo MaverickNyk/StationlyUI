@@ -1508,6 +1508,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             WidgetPageStore.setPage(
                 context, appWidgetId, next,
                 blockKey = PlatformPages.key(PlatformPages.page(rows, next)),
+                steppedAtMs = System.currentTimeMillis(),
             )
 
             // ── A FULL redraw, carrying the direction it was pressed in ──────
@@ -1698,7 +1699,13 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // a widget that only has arrows; the turning starts again, with a
             // whole turn for the page they chose, once the slide is over.
             val slides = motion == WidgetMotion.NEXT || motion == WidgetMotion.PREV
-            val turning = stepping && turnMs != null && !slides
+            // Within [MAX_TURNING_PAGES]: every page crosses to the launcher in
+            // one parcel, which Android refuses past 1 MB (PR #126 review). A
+            // bigger board keeps its arrows, as a widget with turning off does.
+            val turning = stepping && turnMs != null && !slides && pageCount <= MAX_TURNING_PAGES
+            // The company marks in that parcel, in bytes: past [MARK_BUDGET_BYTES]
+            // the rest of the pages spell the name, as one with no logo does.
+            var markBytes = 0
             val safePage = PlatformPages.clamp(platformPage, pageCount)
             val pagedRows = PlatformPages.page(boardRows.orEmpty(), safePage)
             // Says what it DREW, not just how many rows it had.
@@ -1888,7 +1895,10 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 // count. A format with no %s is shown as it is, stopped.
                 views.setChronometer(R.id.last_updated_timer, SystemClock.elapsedRealtime(), com.stationly.app.ui.util.RailCopy.PAUSED_FOOTER, false)
                 views.setTextColor(R.id.last_updated_timer, com.stationly.core.util.StaleColor.GREY)
-                scheduleEtaTickWatchdog(context)
+                // No tick alarm: nothing on a paused board counts down, and the
+                // flag coming back redraws every widget (FreshDataNotifier.notifyAll).
+                // The alarm is shared, so a TfL widget's own render still sets it
+                // (PR #126 review).
             } else if (showsBoard) {
                 // "X ago" = time since the backend gave us this data, NOT
                 // since this widget redraw fired. Anchor the chronometer
@@ -2143,11 +2153,11 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 )
                 // A train company's page wears its wordmark in the board's amber
                 // (as the home board's tabs do), or its name where it has none.
-                val mark = if (rail == null) null else WidgetRail.mark(
+                val mark = (if (rail == null) null else WidgetRail.mark(
                     context, com.stationly.core.util.RailPages.companyOf(PlatformPages.key(page)),
                     titleSp = widgetSize.platform,
                     maxWidthDp = titleRoomDp.takeIf { it > 0f }?.coerceAtMost(WidgetRail.MARK_MAX_DP) ?: WidgetRail.MARK_MAX_DP,
-                )
+                ))?.takeIf { markFits(markBytes, it.allocationByteCount) }?.also { markBytes += it.allocationByteCount }
                 if (mark != null) {
                     bar.setImageViewBitmap(R.id.platform_pager_logo, mark)
                     bar.setContentDescription(R.id.platform_pager_logo, PlatformPages.title(page))
@@ -2537,7 +2547,10 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 applyTurningPages(
                     context, views,
                     pages = PlatformPages.split(boardRows.orEmpty()),
-                    startAt = if (canKeepPages) safePage else turnAt(System.currentTimeMillis(), turnMs ?: 0L, pageCount),
+                    startAt = if (canKeepPages) safePage else turnFrom(
+                        System.currentTimeMillis(), turnMs ?: 0L, pageCount,
+                        anchorPage = safePage, anchorMs = WidgetPageStore.steppedAtOf(context, appWidgetId),
+                    ),
                     turnMs = turnMs ?: 0L,
                 ) { page, index ->
                     val from = PlatformPages.key(page)
@@ -2707,6 +2720,20 @@ class DepartureWidgetProvider : AppWidgetProvider() {
         private const val TURNING_PAGES_ID = 1
 
         /**
+         * The most pages a widget turns by itself; a board with more keeps its
+         * arrows. Every turning page goes to the launcher in one parcel, and
+         * Android refuses a parcel over 1 MB (PR #126 review). Twelve rows of
+         * text a page is a few KB; the marks are counted on their own.
+         */
+        internal const val MAX_TURNING_PAGES = 8
+
+        /** The company marks one drawing may carry, in bytes: well under the 1 MB parcel. */
+        internal const val MARK_BUDGET_BYTES = 400 * 1024
+
+        /** Whether a mark of [bytes] still fits beside the [used] bytes of the marks before it. Pure. */
+        internal fun markFits(used: Int, bytes: Int): Boolean = used + bytes <= MARK_BUDGET_BYTES
+
+        /**
          * Every page of the board in one flipper that the launcher turns
          * (widget_turning_pages), starting from [startAt].
          *
@@ -2758,6 +2785,19 @@ class DepartureWidgetProvider : AppWidgetProvider() {
         /** Which of [count] pages is up at [nowMs], when each has [turnMs]. Pure; see the test. */
         internal fun turnAt(nowMs: Long, turnMs: Long, count: Int): Int =
             if (count <= 0 || turnMs <= 0L) 0 else ((nowMs / turnMs) % count).toInt()
+
+        /**
+         * Which page is up at [nowMs] for a widget that rebuilds its pages on
+         * every redraw (Android 8 to 11): by the clock ([turnAt]) until an arrow
+         * moves it, then on from [anchorPage], tapped to at [anchorMs]. By the
+         * clock alone it snapped back 0.9 s after the tap (PR #126 review). Pure.
+         */
+        internal fun turnFrom(nowMs: Long, turnMs: Long, count: Int, anchorPage: Int, anchorMs: Long?): Int {
+            if (anchorMs == null) return turnAt(nowMs, turnMs, count)
+            if (count <= 0) return 0
+            val turns = if (turnMs <= 0L) 0L else (nowMs - anchorMs).coerceAtLeast(0L) / turnMs
+            return ((anchorPage.coerceIn(0, count - 1) + turns) % count).toInt()
+        }
 
         /** A turning page's bar and arrow zones at the heights [applyProportions] gives the still ones. */
         private fun sizePage(page: RemoteViews, heights: BoardProportions.Heights?, size: WidgetSize) {

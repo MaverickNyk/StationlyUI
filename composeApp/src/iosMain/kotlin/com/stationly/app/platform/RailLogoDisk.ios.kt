@@ -33,8 +33,17 @@ actual object RailLogoDisk {
         }
     }
 
+    /**
+     * Only a plain file name in this folder: a name is built from a served
+     * company code and version, and one with a "/" or ".." would reach outside
+     * it (PR #126 review). The codes are filtered upstream too.
+     */
+    private fun pathOf(name: String): String? =
+        if (name.isEmpty() || name.startsWith('.') || !name.all { it.isLetterOrDigit() || it in "._-" }) null
+        else dir?.let { "$it/$name" }
+
     actual fun read(name: String): ByteArray? = runCatching {
-        val path = dir?.let { "$it/$name" } ?: return null
+        val path = pathOf(name) ?: return null
         val data = NSData.dataWithContentsOfFile(path) ?: return null
         val size = data.length.toInt()
         if (size == 0) return null
@@ -43,7 +52,7 @@ actual object RailLogoDisk {
 
     actual fun write(name: String, bytes: ByteArray) {
         runCatching {
-            val path = dir?.let { "$it/$name" } ?: return
+            val path = pathOf(name) ?: return
             if (bytes.isEmpty()) return
             val data = bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
             data.writeToFile(path, atomically = true)
@@ -82,7 +91,10 @@ actual object RailLogoDisk {
             val ready = marks.mapNotNull { (code, mark) -> read(mark.first)?.let { code to (mark to it) } }.toMap()
             val manifest = ready.entries.sortedBy { it.key }.joinToString(",", "{", "}") { (code, entry) ->
                 val mark = entry.first
-                "\"${code.filter { it.isLetterOrDigit() }}\":{\"letters\":${mark.second},\"file\":\"${mark.first.filter { it.isLetterOrDigit() || it in "._-" }}\"}"
+                // A number JSON can hold: NaN or Infinity would break the
+                // widget's whole list (PR #126 review). 1 is the lettering as drawn.
+                val letters = mark.second.takeIf { it.isFinite() } ?: 1f
+                "\"${code.filter { it.isLetterOrDigit() }}\":{\"letters\":$letters,\"file\":\"${mark.first.filter { it.isLetterOrDigit() || it in "._-" }}\"}"
             }
             val listPath = "$to/marks.json"
             val held = NSData.dataWithContentsOfFile(listPath)?.let { d ->

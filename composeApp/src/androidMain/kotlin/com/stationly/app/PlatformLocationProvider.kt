@@ -55,7 +55,7 @@ object AndroidLocationProvider : LocationProvider {
         if (!hasPermission() && !requestPermission()) return null
 
         val client = LocationServices.getFusedLocationProviderClient(AndroidAppContext.context)
-        return runCatching {
+        return try {
             // BALANCED_POWER_ACCURACY, matching v1: this positions a station
             // list, and ~100m is well inside the gap between two stations. HIGH
             // would light up GPS for a precision nothing here spends.
@@ -64,11 +64,12 @@ object AndroidLocationProvider : LocationProvider {
             // device that has not fixed recently — a fresh install being set up
             // indoors is exactly that device — and this is the one call the
             // "nearby stations" list waits on.
-            client.getCurrentLocation(
-                Priority.PRIORITY_BALANCED_POWER_ACCURACY,
-                CancellationTokenSource().token,
-            ).await()
-        }.getOrNull()?.let { it.latitude to it.longitude }
+            currentFix(client)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }?.let { it.latitude to it.longitude }
         // Null on failure, which the caller already renders as
         // `isGpsUnavailable` — a station search that falls back to the search
         // box. SecurityException is included deliberately: a permission can be
@@ -85,15 +86,23 @@ object AndroidLocationProvider : LocationProvider {
     override suspend fun locationIfAllowed(): com.stationly.app.ui.selection.HeldFix? {
         if (!allowedWithoutAsking()) return null
         val client = LocationServices.getFusedLocationProviderClient(AndroidAppContext.context)
-        val last = runCatching { client.lastLocation.await() }.getOrNull()
+        val last = try { client.lastLocation.await() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         val fix = if (last != null && System.currentTimeMillis() - last.time in 0..FRESH_MS) last
-        else runCatching {
-            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).await()
-        }.getOrNull()
+        else try { currentFix(client) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
         // Coarse-only permission gives a place blurred to about 2 km, which says so here.
         return fix?.let {
             com.stationly.app.ui.selection.HeldFix(it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy.toDouble() else null)
         }
+    }
+
+    /**
+     * One balanced fix, its request cancelled in Play Services too when the
+     * caller stops waiting (a screen left mid-search): a bare token was never
+     * cancelled, so the fix ran on with nobody to give it to (PR #126 review).
+     */
+    private suspend fun currentFix(client: com.google.android.gms.location.FusedLocationProviderClient): android.location.Location? {
+        val cancel = CancellationTokenSource()
+        return client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cancel.token).await(cancel)
     }
 
     private const val FRESH_MS = 30 * 60 * 1000L
