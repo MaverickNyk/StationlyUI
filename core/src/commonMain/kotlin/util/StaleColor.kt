@@ -50,14 +50,18 @@ object StaleColor {
      * The age is clamped to ≥ 0 so a clock-skew "future" lastUpdatedMs
      * doesn't render as red.
      */
-    fun colorForAge(ageMs: Long, policy: BoardPolicy = BoardPolicyStore.current): Int {
+    fun colorForAge(ageMs: Long, policy: BoardPolicy = BoardPolicyStore.current, rail: Boolean = false): Int {
         val clamped = if (ageMs < 0L) 0L else ageMs
         return when {
-            clamped < policy.freshMs -> AMBER
-            clamped < policy.staleMs -> GREY
-            else                     -> RED
+            clamped < fresh(policy, rail) -> AMBER
+            clamped < stale(policy, rail) -> GREY
+            else                          -> RED
         }
     }
+
+    /** A National Rail board ages on its own, longer ladder ([BoardPolicy.railFreshMs]). */
+    private fun fresh(policy: BoardPolicy, rail: Boolean) = if (rail) policy.railFreshMs else policy.freshMs
+    private fun stale(policy: BoardPolicy, rail: Boolean) = if (rail) policy.railStaleMs else policy.staleMs
 
     /**
      * The next wall-clock millis at which the colour will transition,
@@ -73,9 +77,10 @@ object StaleColor {
         lastUpdatedMs: Long,
         nowMs: Long,
         policy: BoardPolicy = BoardPolicyStore.current,
+        rail: Boolean = false,
     ): Long? {
-        val toGrey = lastUpdatedMs + policy.freshMs
-        val toRed  = lastUpdatedMs + policy.staleMs
+        val toGrey = lastUpdatedMs + fresh(policy, rail)
+        val toRed  = lastUpdatedMs + stale(policy, rail)
         return when {
             nowMs < toGrey -> toGrey
             nowMs < toRed  -> toRed

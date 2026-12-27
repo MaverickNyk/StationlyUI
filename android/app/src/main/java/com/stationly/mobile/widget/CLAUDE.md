@@ -509,3 +509,66 @@ left the message replaces the rows; the strip is `BoardNotice.stripWith`.
 The title row is `widget_warning_row_fill` (an amber sign either side, one on a 2x2) and the
 strip wears one. The rows are TfL's own words if they all fit, else the short details
 (`rowsThatFit`; owner, 2026-11-25).
+
+## National Rail (staging; iPhone twin in `iosApp/StationlyWidget/`)
+
+Module map and decisions in brief: `RAIL_README.md` in this folder.
+
+A rail station shares the widget's frame (station row, arrows, flipper, footer)
+and none of the TfL pipeline: no platform blocks, no countdowns, no "Good
+Service". `WidgetRail.load` reads the station and hands the render its rows;
+the rules are core's (`RailBoard`, `RailGrouping`, `RailPages`, `RailQuiet`) and
+the words `RailCopy`'s, all shared with home and the screensaver.
+
+- **A rail widget starts on PAGES**: each company, busiest first, or each
+  direction where one company runs; not scroll. Rows are one line with no
+  company line; the company is said by the page's heading mark. There is no
+  "All trains" page (owner, 2026-12-18): it only showed the companies' trains
+  again before their own pages. "All" is the home board's tab.
+- **One page still wears the page bar** (`titled`): St Pancras on "Calling at
+  Brighton" is one Thameslink page, and shows the Thameslink mark in the bar
+  like any paged widget, with the arrows INVISIBLE (so the title stays where a
+  paged widget's is), no "1/1" and no chevron zones. `paged` (stepping or
+  titled) decides the layout (bar, rows per page, flipper, proportions);
+  `stepping` alone decides the arrows. Not yet seen on a device.
+- **A compact header starts its station at the start.** The header row is a
+  FrameLayout, which centres its child and then shifts it by marginStart minus
+  marginEnd, so giving all the spare room to the end pushed "Farringdon" off
+  the left edge. `StationLockup.flushStartEndMarginDp` works out the end margin
+  that lands the block at the start (`WidgetSizeTest`).
+- **Notes sit among the trains** (`RailPages.lines`): "No trains until 05:05"
+  above the train that ends a long wait, "No more trains tonight" (dim) under
+  the last. A note is a `Row.Departure` with no train; the render centres it
+  (`lineGravity(note = …)`). Recycled rows: set the gravity both ways, every
+  time, and never touch the TfL row path.
+- **An empty or short board keeps its shape** (owner, 2026-12-18):
+  `RailPages.filled` pads a page with unlit rows up to `rowsPerPage`, as the
+  TfL board does. A board with nothing at all shows `RailCopy.empty`: the
+  station's own reason (picked companies have none, connecting, "No trains in
+  the next 4 hours") before the general fallbacks.
+- **Waits read in hours** from an hour up ("2h 40m"), as on every board
+  (`StationlyFormatters.formatMinutes`). Widget lines stay within 30 characters.
+- **"X ago" reads in hours from an hour** ("23h 2m ago"), as home and the
+  screensaver say it (`StationlyFormatters.formatAgo`; a day-old board read
+  "1382:14 ago"). The chronometer counts only under an hour; past that it is
+  given a format with no `%s`, stopped, and the minute watchdog redraws it.
+- **The strip ends with the NRE credit** once the board has live data
+  (`RailCopy.strip(..., credit = syncedAtMs != null)`): "Powered by National
+  Rail Enquiries" after the messages and the next train, as their licence
+  asks of a dot-matrix display. Never on a board that has not synced.
+- **Turning pages share one strip and it names its train's destination**
+  (`WidgetRail.strip(rows, shared = true)`, `RailCopy.stripLine(row, named)`):
+  a line restarted every page would never be read to its end, but unnamed
+  ("The 10:08 calls at High Wycombe") it read as the stops of the trains on
+  whatever page was showing (Bicester, "To Oxford", 2026-12-23). Arrow pages
+  keep a line per page, about a train on it, so they need no name.
+- **Paused** (master switch `nationalRail.enabled` off, `WidgetRail.paused`
+  from `RailStation.paused`): the rows are unlit, the message is
+  `RailCopy.PAUSED` / `PAUSED_DETAIL` (served `board.rail.paused*`), the strip
+  is blank, and the chronometer is stopped on the words "Paused" in
+  `StaleColor.GREY` on every render (no "X ago", no colour for age). `StationlyApplication`
+  redraws every widget when the flag changes, so a widget never waits for a
+  push that will not come. Back on, the next board redraws it as usual.
+  Runbook: `stationly-backend/docs/national-rail/OPERATIONS.md`; app side:
+  `docs/NATIONAL_RAIL.md`.
+

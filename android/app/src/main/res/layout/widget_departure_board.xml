@@ -188,136 +188,13 @@
             tools:text="00:59" />
     </LinearLayout>
 
-    <!-- ── Platform pager (PlatformNav.STEP only) ──────────────────────────
-         One platform at a time, with a chevron either side of its name.
-
-         It lives OUT here rather than inside the collection on purpose: a
-         RemoteViews collection item cannot carry its own PendingIntent (only a
-         fill-in merged into one template), and this widget's template already
-         means "open the app". Chevrons inside the list would open the app
-         instead of paging. Out here they get a real setOnClickPendingIntent.
-
-         GONE in scroll mode, which is the default and what every widget did
-         before this existed.
-
-         ── This bar IS the platform header, it does not sit above one ───────
-         In step mode `PlatformPages.body()` drops the `PlatformHeader` row and
-         this bar names the platform instead, so the two have to occupy the
-         same box or the whole board below shifts the moment anyone steps. It
-         therefore copies `widget_platform_header.xml` exactly: 2dp top margin,
-         the active-row background, a 2dp side inset, and a 15sp bold TextView
-         left to decide the height on its own.
-
-         The height is structural, not a number kept in step by hand. A
-         horizontal LinearLayout measures its `match_parent` children AFTER it
-         has settled its own `wrap_content` height, so the chevrons fill this
-         row without ever being able to grow it, at any font scale. The first
-         cut gave them a fixed 30dp box, which stood a third of a row proud of
-         every other line on the board. Nothing in here may be given a height
-         that can exceed the title's. -->
-    <LinearLayout
-        android:id="@+id/platform_pager"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:background="@drawable/departure_board_active_row_background"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingEnd="10dp"
-        android:visibility="gone">
-
-        <!-- The arrow's ink lands 4dp in from the board, level with the
-             destination text of every row under it: 2dp of bar inset plus 2dp
-             of start padding here. That only holds while the glyph is the
-             narrower constraint, which is what the 8dp-wide content box (28 -
-             2 - 18) buys — `fitCenter` then has no width left over to centre
-             the arrow in, so the padding decides where it sits instead of the
-             drawable's aspect doing it.
-
-             The other 18dp is dead space and is meant to be: it is the tap
-             target, pointing INWARDS across the bar where there is nothing
-             else to hit, so a thumb on a home screen gets 28dp to aim at while
-             the arrow stays the size of a letter. Enlarging the glyph instead
-             is what turns this back into a Material icon button. -->
-        <ImageView
-            android:id="@+id/btn_platform_prev"
-            android:layout_width="52dp"
-            android:layout_height="match_parent"
-            android:contentDescription="Previous platform"
-            android:paddingStart="2dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="42dp"
-            android:paddingBottom="2dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_chevron_left" />
-
-        <!-- ── Title and "1/2", centred TOGETHER (iOS PlatformPagerHeader) ──
-             The marker sits right after the platform name, a notch smaller
-             and dimmer, and the pair is centred as one between the arrows.
-             It used to be a fixed slot at the far right, balanced by a spacer
-             on the left, which cost 56dp a 2x2 did not have: the name got
-             ~10dp and the bar read only "1/2" (owner, 2026-11-23).
-
-             The marker is never squeezed, as on iOS: the title is
-             `wrap_content` WITH weight, which a LinearLayout shrinks first
-             when the pair is wider than the room, so "Mildmay Plat. 2" gives
-             way before "1/2" does. The fitter in the provider picks a rung
-             that fits beside the marker, so that is only a backstop. -->
-        <FrameLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1">
-
-            <!-- The FrameLayout is what centres this pair; not a useless parent. -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                tools:ignore="UselessParent">
-
-                <TextView
-                    android:id="@+id/platform_pager_title"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    tools:ignore="InefficientWeight"
-                    android:ellipsize="end"
-                    android:singleLine="true"
-                    android:textColor="@color/tfl_amber"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
-
-                <!-- iOS: platform x 0.72, bold, amberDim. -->
-                <TextView
-                    android:id="@+id/platform_pager_count"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:singleLine="true"
-                    android:textColor="@color/tfl_amber_dim"
-                    android:textSize="11.5sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-        </FrameLayout>
-
-        <!-- The mirror of the back arrow: ink 4dp from the board's edge, level
-             with the ETA column, and 18dp of inward padding doing the same job
-             as its own tap target. -->
-        <ImageView
-            android:id="@+id/btn_platform_next"
-            android:layout_width="52dp"
-            android:layout_height="match_parent"
-            android:contentDescription="Next platform"
-            android:paddingStart="42dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="2dp"
-            android:paddingBottom="2dp"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_chevron_right" />
-    </LinearLayout>
+    <!-- The page bar: previous, the page's name and "1/2", next (widget_pager_bar).
+         Shown for a paged widget at rest or moved by its arrows. A widget whose
+         pages turn by themselves draws the bar on each page instead, in
+         `pages_stage` below. -->
+    <include
+        layout="@layout/widget_pager_bar"
+        android:visibility="gone" />
 
     <!-- Dynamic Rows Container (API < 31) -->
     <LinearLayout
@@ -397,6 +274,24 @@
         android:layout_weight="1"
         android:animateFirstView="false"
         android:outAnimation="@anim/widget_refresh_out"
+        android:visibility="gone" />
+
+    <!-- ── Pages that turn by themselves ─────────────────────────────────────
+         The page bar's slot and the rows' slot as one: the whole page (its bar
+         and its trains) is one child of one flipper, `widget_turning_pages`,
+         which the LAUNCHER turns. So a platform's name can never stand over
+         another platform's trains, and the app is not woken to turn a page.
+
+         A slot rather than the flipper itself, because the flipper is added as a
+         STABLE view (RemoteViews.addStableView, Android 12+): a push then updates
+         the pages in place, and neither the page on show nor its time is lost.
+         Must stay below the bar above: both hold a `platform_pager`, and the
+         board's own actions must find the bar's first. -->
+    <FrameLayout
+        android:id="@+id/pages_stage"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:visibility="gone" />
 
     <!-- Native Scrolling Container (API >= 31) -->

@@ -69,9 +69,13 @@ def served():
     if not os.path.isdir(src):
         sys.exit(f"backend not found at {BACKEND} — clone it beside this repo")
 
+    # Asked as a build that can show National Rail: older builds are sent the
+    # strings without the rail wording (backend `withoutRailStrings`), and the
+    # inventory is of everything served to the current build.
     probe = (
+        "process.env.NATIONALRAIL_MIN_VERSION_IOS = '0';"
         "const s = require('./src/services/sduiService');"
-        "const c = (s.SduiService || s.default).getHomeConfig();"
+        "const c = (s.SduiService || s.default).getHomeConfig('ios', 'ios;99.0;9999');"
         "console.log(JSON.stringify(Object.keys(c.strings || {})));"
     )
     try:

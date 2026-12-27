@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.stationly.app.testing.TestTags
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -86,9 +85,7 @@ fun EmptyStationsState(
                         .graphicsLayer { scaleX = ringScale; scaleY = ringScale; alpha = ringAlpha }
                         .border(
                             width = 1.5.dp,
-                            brush = Brush.radialGradient(
-                                listOf(primary.copy(alpha = 0.5f), Color.Transparent)
-                            ),
+                            color = primary.copy(alpha = 0.35f),
                             shape = CircleShape
                         )
                 )

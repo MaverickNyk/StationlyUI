@@ -224,6 +224,10 @@ CREATE TABLE SyncStatusEntity (
     -- message belongs to the payload, and a board with no departures can
     -- still have one ("No trains: engineering works") (schema v4).
     messages TEXT,
+    -- National Rail: epoch ms up to which the board is complete. What lets it
+    -- say "No more trains tonight". Null for TfL boards and for a busy rail
+    -- board, whose list is cut short (schema v5).
+    coversUntil INTEGER,
     PRIMARY KEY (stationId, lineId, direction)
 );
 
@@ -334,8 +338,11 @@ clearLineStatuses:
 DELETE FROM LineStatusEntity;
 
 upsertSyncStatus:
-INSERT OR REPLACE INTO SyncStatusEntity(stationId, lineId, direction, lastSyncMs, messages)
-VALUES (?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO SyncStatusEntity(stationId, lineId, direction, lastSyncMs, messages, coversUntil)
+VALUES (?, ?, ?, ?, ?, ?);
+
+getSyncCoverage:
+SELECT coversUntil FROM SyncStatusEntity WHERE stationId = ? AND lineId = ? AND direction = ?;
 
 getSyncMessages:
 SELECT messages FROM SyncStatusEntity WHERE stationId = ? AND lineId = ? AND direction = ?;

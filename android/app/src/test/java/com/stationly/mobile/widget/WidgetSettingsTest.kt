@@ -48,6 +48,16 @@ class WidgetSettingsTest {
         assertNull(WidgetSettings.pinFrom(""))
     }
 
+    /** Owner, 2026-12-15: pages are the default on a widget, as they name the train company. */
+    @Test
+    fun `a national rail widget starts on pages and keeps what is chosen`() {
+        assertEquals(PlatformNav.STEP, WidgetSettings.navFrom(null, rail = true))
+        assertEquals(PlatformNav.STEP, WidgetSettings.defaultNav(rail = true))
+        assertEquals(PlatformNav.SCROLL, WidgetSettings.defaultNav(rail = false))
+        assertEquals(PlatformNav.SCROLL, WidgetSettings.navFrom(PlatformNav.SCROLL.name, rail = true))
+        assertEquals(PlatformNav.STEP, WidgetSettings.navFrom("CAROUSEL", rail = true))
+    }
+
     @Test
     fun `a stored navigation mode reads back`() {
         assertEquals(PlatformNav.STEP, WidgetSettings.navFrom("STEP"))

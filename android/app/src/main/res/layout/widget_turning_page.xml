@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     One page of a widget that turns by itself: the page bar over its trains,
+     laid out exactly as the still board lays out the two.
+
+     Its arrows carry which page they are on, because only the launcher knows
+     which one is showing. The zones have ids of their own: the board's zones are
+     further down the tree than these, and its actions would land here.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <include layout="@layout/widget_pager_bar" />
+
+        <FrameLayout
+            android:id="@+id/turning_page_rows"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:id="@+id/turning_zone_prev"
+        android:layout_width="80dp"
+        android:layout_height="32dp"
+        android:layout_gravity="top|start" />
+
+    <FrameLayout
+        android:id="@+id/turning_zone_next"
+        android:layout_width="80dp"
+        android:layout_height="32dp"
+        android:layout_gravity="top|end" />
+</FrameLayout>

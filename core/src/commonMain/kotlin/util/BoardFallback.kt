@@ -75,6 +75,8 @@ data class BoardFallbackState(
     val statusReason: String? = null,
     /** Words that replace the kind's own: a station notice (see BoardNotice). */
     val message: BoardFallbackCopy? = null,
+    /** Whether [message] is a closure, whose title wears warning signs; false for a plain note. */
+    val warns: Boolean = true,
 )
 
 /**

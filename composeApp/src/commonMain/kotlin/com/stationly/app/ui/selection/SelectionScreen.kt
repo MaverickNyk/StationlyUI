@@ -23,6 +23,26 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.onClick
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -60,7 +80,7 @@ import androidx.compose.material.icons.filled.East
 import androidx.compose.material.icons.filled.North
 import androidx.compose.material.icons.filled.South
 import androidx.compose.material.icons.filled.West
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowRightAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -75,6 +95,7 @@ import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Train
+import com.stationly.app.platform.ModeIconStore
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
@@ -112,6 +133,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -153,7 +175,8 @@ private val Surface0 @Composable get() = MaterialTheme.colorScheme.background
 private val Surface1 @Composable get() = MaterialTheme.colorScheme.surface
 private val Surface2 @Composable get() = MaterialTheme.colorScheme.surfaceVariant
 private val White90  @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f)
-private val White55  @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
+/** Secondary text: 65%, so it reads at 4.5:1 or more on the light theme's cream as on black (UX review round 2: 55% was 3.8:1). */
+private val Muted  @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
 private val White25  @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.25f)
 private val White08  @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)
 
@@ -265,6 +288,14 @@ fun SelectionScreen(
     editStation: Triple<String, String, String>? = null,
     /** A line to open expanded — see [SelectionViewModel.openForStation]. */
     focusLine: String? = null,
+    /** A mode to open on, past the mode step (the National Rail banner). Ignored while editing a station. */
+    startMode: String? = null,
+    /**
+     * A station to open on, with [startMode]: one of the National Rail banner's
+     * nearby stations, chosen as if tapped in the list (the next step is "Where
+     * are you going?"; back returns to the list, then the mode step).
+     */
+    startStation: com.stationly.core.model.sdui.SduiDropdownOption? = null,
     viewModel: SelectionViewModel = viewModel { SelectionViewModel() }
 ) {
     // Keyed on the station so re-entering for a DIFFERENT one re-runs, and
@@ -284,6 +315,16 @@ fun SelectionScreen(
     // do: taking only the first left an endless spinner, and no Retry, when it
     // failed and the other succeeded.
     val modes = loadedModes.ifEmpty { dropdownData["mode"].orEmpty() }
+    // Opened from the National Rail banner: straight to its station step, once,
+    // and only if this build is offered the mode. Back still reaches the mode step.
+    var startModeDone by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(startMode, modes) {
+        if (startModeDone || startMode == null || editStation != null) return@LaunchedEffect
+        if (modes.none { it.id == startMode }) return@LaunchedEffect
+        startModeDone = true
+        if (startStation != null) viewModel.startAtStation(startMode, startStation)
+        else if ("mode" !in selMap) viewModel.onDropdownSelected("mode", startMode)
+    }
     val recentStations by viewModel.recentStations.collectAsStateWithLifecycle()
     val linePicks by viewModel.linePicks.collectAsStateWithLifecycle()
     val existingPicks by viewModel.existingPicks.collectAsStateWithLifecycle()
@@ -293,6 +334,9 @@ fun SelectionScreen(
     val selectionComplete by viewModel.isSelectionComplete.collectAsStateWithLifecycle()
     val boardFilters by viewModel.boardFilters.collectAsStateWithLifecycle()
     val railStopResults by viewModel.railStopResults.collectAsStateWithLifecycle()
+    val railInsight by viewModel.railInsight.collectAsStateWithLifecycle()
+    val railReach by viewModel.railReach.collectAsStateWithLifecycle()
+    val railInsightFailed by viewModel.railInsightFailed.collectAsStateWithLifecycle()
     val expandedLine by viewModel.expandedLine.collectAsStateWithLifecycle()
 
     // (line, direction) whose filter sheet is open; null = closed.
@@ -316,7 +360,19 @@ fun SelectionScreen(
         derivedStateOf { "mode" in selMap && "station" in selMap && selectionComplete }
     }
 
-    val step = computeStep(selMap, linePicks)
+    // Lit up to the step on screen: two on "Find a station", all three once a
+    // board's choices are complete (UX review, 2026-12-25: it showed none).
+    val step = if (screenIdx(selMap) == 1) 2 else maxOf(2, computeStep(selMap, linePicks))
+    // New or edit, settled before saving: saving a new board fills
+    // existingPicks, and the title used to flip to "Edit" while it saved (UX
+    // review, 2026-12-25). Editing says "Save changes", not "Set Up My Board".
+    var saving by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(existingPicks.isNotEmpty()) }
+    LaunchedEffect(existingPicks.isNotEmpty()) { if (!saving) editing = existingPicks.isNotEmpty() }
+    // A save that failed is over: the title follows the board again. Success
+    // clears isSaving and raises the success state in one update, and leaves
+    // the screen, so this never runs between the two (code review, 2026-12-25).
+    LaunchedEffect(st.isSaving) { if (!st.isSaving && !st.showSuccessDialog) saving = false }
     val idx  = screenIdx(selMap)
     val mode = modes.find { it.id == selMap["mode"] }
     // The chosen station's display name, carried forward into the line /
@@ -370,15 +426,13 @@ fun SelectionScreen(
     Box(
         Modifier.fillMaxSize()
             .testTag(TestTags.Selection.SCREEN)
-            // Subtle theme-aware fade: surface → background. (Originally a
-            // hardcoded Surface0 → Black band — jarring in light mode.)
-            .background(Brush.verticalGradient(listOf(Surface1, Surface0)))
+            .background(Surface0)
             .imePadding()
     ) {
         Column(Modifier.fillMaxSize()) {
 
             // ── top bar ──
-            MinimalTopBar(mode?.label, step, "mode" in selMap, primary, existingPicks.isNotEmpty()) {
+            MinimalTopBar(mode?.label, step, "mode" in selMap, primary, editing) {
                 // Editing an existing station ENTERED this flow at the line
                 // step — the mode and the station were never picked here, they
                 // came from the card the user tapped. Stepping back through them
@@ -406,7 +460,8 @@ fun SelectionScreen(
                     // Screen 0 — Mode
                     0 -> ModeScreen(
                         st.layout, modes, "mode" in st.failedFetches, primary,
-                        { viewModel.onDropdownSelected("mode", it.id) }, { viewModel.retryLoad() }
+                        { viewModel.onDropdownSelected("mode", it.id) }, { viewModel.retryLoad() },
+                        hasRailStation = viewModel.hasRailStation,
                     )
 
                     // Screen 1 — Station (nearby + search combined)
@@ -414,8 +469,13 @@ fun SelectionScreen(
                         layout          = st.layout,
                         stations        = dropdownData["station"] ?: emptyList(),
                         recentStations  = run {
-                            val currentIds = dropdownData["station"]?.map { it.id }?.toSet() ?: emptySet()
-                            recentStations.filter { it.id in currentIds }
+                            // The row as the server gives it now, in the order
+                            // they were picked. A saved row keeps the distance
+                            // from wherever the phone was then, and any dot it
+                            // had: St Pancras read "4479.5 mi" with a rail dot
+                            // in London (iPhone, 2026-12-22).
+                            val current = dropdownData["station"].orEmpty().associateBy { it.id }
+                            recentStations.mapNotNull { current[it.id] }
                         },
                         selectedId      = selMap["station"],
                         locating        = st.isLocating,
@@ -429,6 +489,7 @@ fun SelectionScreen(
                         onSelect        = { viewModel.onDropdownSelected("station", it.id) },
                         onSearch        = { viewModel.searchStations(it) },
                         onSwitchToTfl   = { tflMode, name -> viewModel.switchToTflBoard(tflMode, name) },
+                        onRetryNearby   = { viewModel.fetchNearbyStations(modeId = selMap["mode"]) },
                     )
 
                     // Screen 2, National Rail — "Where are you going?" (one board
@@ -439,12 +500,16 @@ fun SelectionScreen(
                         stationName = stationName,
                         direction = directionsByLine[com.stationly.core.model.RailMode.ID]
                             ?.firstOrNull(),
-                        loading = com.stationly.core.model.RailMode.ID in loadingDirections,
-                        failed = com.stationly.core.model.RailMode.ID in failedDirections,
+                        loading = railInsightFailed == null || com.stationly.core.model.RailMode.ID in loadingDirections,
+                        failed = railInsightFailed == true || com.stationly.core.model.RailMode.ID in failedDirections,
                         filter = boardFilters[SelectionViewModel.boardFilterKey(
                             com.stationly.core.model.RailMode.ID, com.stationly.core.model.RailMode.DIRECTION,
                         )] ?: BoardFilter(),
                         results = railStopResults,
+                        insight = railInsight,
+                        reach = railReach,
+                        originId = selMap["station"],
+                        originCrs = dropdownData["station"]?.find { it.id == selMap["station"] }?.crs,
                         onAll = { viewModel.setRailAllDepartures() },
                         onToggle = { id, name -> viewModel.toggleRailStop(id, name) },
                         onSearch = { viewModel.searchRailStops(it) },
@@ -485,8 +550,10 @@ fun SelectionScreen(
 
             // ── CTA ──
             val ctaBtn = st.layout?.components?.filterIsInstance<SduiAppComponent.Button>()?.firstOrNull()
+            // Out of the way while the keyboard is up: results need the room,
+            // and it is back the moment the keyboard goes.
             AnimatedVisibility(
-                done,
+                done && !com.stationly.app.ui.common.keyboardUp(),
                 enter = slideInVertically { it } + fadeIn(tween(300)),
                 exit  = slideOutVertically { it } + fadeOut(tween(200)),
                 modifier = Modifier.fillMaxWidth()
@@ -502,9 +569,10 @@ fun SelectionScreen(
                         .padding(top = 16.dp, bottom = 20.dp)
                 ) {
                     ModernCtaButton(
-                        label   = ctaBtn?.label ?: "Set Up My Board",
+                        label   = if (editing) com.stationly.core.config.SduiConfig.text("selection.cta.save", "Save changes")
+                                  else ctaBtn?.label ?: "Set up my board",
                         primary = primary,
-                        onClick = { ctaBtn?.let { viewModel.onActionTriggered(it.action) } }
+                        onClick = { saving = true; ctaBtn?.let { viewModel.onActionTriggered(it.action) } }
                     )
                 }
             }
@@ -546,7 +614,7 @@ fun SelectionScreen(
 
         // overlays
         AnimatedVisibility(st.isSaving, enter = fadeIn(), exit = fadeOut()) {
-            Saving(primary, st.layout?.loadingMessage ?: "Preparing Your Live Board")
+            Saving(primary, if (editing) com.stationly.core.config.SduiConfig.text("selection.saving.edit", "Saving your changes") else st.layout?.loadingMessage ?: "Setting up your board")
         }
         AnimatedVisibility(
             st.layout == null && st.isBackendOffline,
@@ -589,7 +657,7 @@ private fun MinimalTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag(TestTags.Selection.BACK).size(40.dp)) {
-                Icon(Icons.Rounded.ArrowBackIosNew, "Back", tint = White55, modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = White90, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.weight(1f))
             Text(
@@ -597,10 +665,11 @@ private fun MinimalTopBar(
                     // Landing on a station that already has a card is an edit,
                     // not a new board — saying "New" while the list opens
                     // prefilled reads as though the app is about to duplicate it.
-                    isEditing && modeName != null -> "Edit $modeName Board"
-                    isEditing                     -> "Edit Board"
-                    modeName != null              -> "New $modeName Board"
-                    else                          -> "Set up a Board"
+                    // Sentence case, as everywhere else in the app (UX review, 2026-12-25).
+                    isEditing && modeName != null -> "Edit $modeName board"
+                    isEditing                     -> "Edit board"
+                    modeName != null              -> "New $modeName board"
+                    else                          -> "Set up a board"
                 },
                 color = White90, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.3.sp
             )
@@ -613,9 +682,7 @@ private fun MinimalTopBar(
                 repeat(3) { i ->
                     val filled by animateFloatAsState(if (step > i) 1f else 0f, tween(400), label = "bar$i")
                     Box(Modifier.weight(1f).height(2.5.dp).clip(RoundedCornerShape(2.dp)).background(White08)) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth(filled).background(
-                            Brush.horizontalGradient(listOf(primary, primary.copy(0.7f)))
-                        ))
+                        Box(Modifier.fillMaxHeight().fillMaxWidth(filled).background(primary))
                     }
                 }
             }
@@ -650,7 +717,7 @@ private fun StepHeader(modeIcon: String?, primary: Color, title: String, subtitl
             Text(title, color = White90, fontWeight = FontWeight.Bold, fontSize = 22.sp,
                 lineHeight = 26.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
-            Text(subtitle, color = White55, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -661,14 +728,26 @@ private fun StepHeader(modeIcon: String?, primary: Color, title: String, subtitl
 @Composable
 private fun ModeScreen(
     layout: SduiAppScreen?, modes: List<SduiDropdownOption>, err: Boolean, primary: Color,
-    onSelect: (SduiDropdownOption) -> Unit, onRetry: () -> Unit
+    onSelect: (SduiDropdownOption) -> Unit, onRetry: () -> Unit,
+    /** Whether a train station is saved already (the rail banner's `audience`). */
+    hasRailStation: Boolean = false,
 ) {
+    val railBannerCampaign = com.stationly.core.util.RailBanner(com.stationly.core.config.SduiConfig.strings).campaign
+    val railBannerMemory by com.stationly.app.ui.common.rememberRailBannerMemory(
+        railBannerCampaign.takeIf { com.stationly.core.config.SduiConfig.strings.isNotEmpty() },
+    )
     when {
         // Only with nothing to show. Modes are fetched more than once, and one
         // late failure must not take down a list that has already loaded.
         modes.isEmpty() && err -> Err("Couldn't load modes", primary, onRetry)
         modes.isEmpty() -> Loader(primary)
         else -> Column(Modifier.fillMaxSize()) {
+            // The tiles scroll up under the heading: a hairline marks that edge
+            // once they have, and fades out again back at the top.
+            val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            val ruled by androidx.compose.animation.core.animateFloatAsState(
+                if (gridState.canScrollBackward) 1f else 0f, androidx.compose.animation.core.tween(180), label = "modeRule",
+            )
             Spacer(Modifier.height(24.dp))
             // Copy is backend-owned (screen_mode_*); these are the offline
             // fallbacks. Functional/clear tone, not the old "Pick your chariot".
@@ -677,18 +756,105 @@ private fun ModeScreen(
                 lineHeight = 30.sp, modifier = Modifier.padding(horizontal = 24.dp))
             Spacer(Modifier.height(6.dp))
             Text(layout?.sdText("screen_mode_subtitle") ?: "Pick a transport mode to track.",
-                color = White55, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp))
-            Spacer(Modifier.height(20.dp))
+                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp))
+            Spacer(Modifier.height(19.dp))
+            Box(Modifier.fillMaxWidth().height(1.dp).graphicsLayer { alpha = ruled }.background(White08))
             // Grows columns as the screen gets wider; two on a phone.
             val fontScale = LocalDensity.current.fontScale
             LazyVerticalGrid(
                 columns = remember(fontScale) { ModeColumns(fontScale) },
+                state = gridState,
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
             ) {
-                items(modes, key = { it.id }) { m -> ModeCard(m, primary) { onSelect(m) } }
+                // National Rail first, the full width, while it is new: said on top for
+                // everyone until the served end date (owner, 2026-12-21), and quiet
+                // (2026-12-26). Only where this build is offered the mode.
+                val rail = modes.firstOrNull { com.stationly.core.model.RailMode.isRail(it.id) }
+                val banner = com.stationly.core.util.RailBanner(com.stationly.core.config.SduiConfig.strings)
+                val memory = railBannerMemory
+                val railFirst = rail != null && memory != null && banner.shows(
+                    com.stationly.core.util.RailBanner.Place.MODE,
+                    kotlinx.datetime.Clock.System.now().toEpochMilliseconds(),
+                    railOn = com.stationly.core.config.FeatureFlags.isOn(com.stationly.core.config.FeatureFlags.NATIONAL_RAIL) &&
+                        com.stationly.core.config.FeatureFlags.isOn(com.stationly.core.config.FeatureFlags.RAIL_BANNER),
+                    firstSeenMs = memory.firstSeenMs,
+                    hasRailStation = hasRailStation,
+                    bucket = memory.bucket,
+                )
+                if (railFirst) {
+                    item(key = "rail_banner", span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                        // Its first showing on this phone starts `max_days`, here as on home.
+                        LaunchedEffect(Unit) {
+                            com.stationly.app.ui.common.RailBannerMemory.markSeen()
+                            com.stationly.app.ui.common.RailBannerMemory.logShown(com.stationly.core.util.RailBanner.Place.MODE, banner.campaign)
+                        }
+                        RailModeTile(
+                            banner, rail, primary,
+                            onPick = {
+                                com.stationly.app.ui.common.RailBannerMemory.logTapped(com.stationly.core.util.RailBanner.Place.MODE, banner.campaign)
+                                onSelect(rail)
+                            },
+                        )
+                    }
+                }
+                // The tile below is the one on top, so it is not shown twice.
+                val gridModes = if (railFirst) modes.filterNot { it.id == rail.id } else modes
+                items(gridModes, key = { it.id }) { m -> ModeCard(m, primary) { onSelect(m) } }
+            }
+        }
+    }
+}
+
+/**
+ * National Rail as the first mode tile while it is new (`rail.banner.mode_*`,
+ * behind `nationalRail.banner`): the full width of the grid, in the tiles' own
+ * surface, corner, outline and roundel, with "New" beside its name in the app
+ * colour and one line under it. It stands in for the National Rail tile lower
+ * down instead of repeating it, and carries the tiles' test tag and name, so it
+ * is found as they are (owner, 2026-12-26: "more subtle").
+ */
+@Composable
+private fun RailModeTile(banner: com.stationly.core.util.RailBanner, mode: SduiDropdownOption, primary: Color, onPick: () -> Unit) {
+    val spoken = "${mode.label}, ${banner.tag}. ${banner.modeBody}"
+    Surface(
+        onClick = onPick, color = Surface1, shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, White08),
+        modifier = Modifier.fillMaxWidth().testTag(TestTags.Selection.MODE).clearAndSetSemantics {
+            role = Role.Button
+            contentDescription = spoken
+            onClick { onPick(); true }
+        },
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(contentAlignment = Alignment.Center) {
+                Box(Modifier.size(64.dp).background(primary.copy(0.08f), CircleShape))
+                Box(
+                    Modifier.size(52.dp).background(Color.White, CircleShape).border(2.dp, primary.copy(0.35f), CircleShape).padding(11.dp),
+                    Alignment.Center,
+                ) {
+                    if (!mode.iconUrl.isNullOrEmpty())
+                        coil3.compose.AsyncImage(model = mode.iconUrl, contentDescription = null, modifier = Modifier.fillMaxSize())
+                    else Text(mode.label.take(1), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        mode.label, color = White90, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 20.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(banner.tag, color = primary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
+                }
+                Spacer(Modifier.height(2.dp))
+                // Balanced, so a two-line sentence never leaves one word on its own line.
+                Text(
+                    banner.modeBody, color = Muted, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = androidx.compose.ui.text.TextStyle(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
+                )
             }
         }
     }
@@ -720,7 +886,7 @@ internal fun modeColumnCount(available: Int, spacing: Int, minCell: Int, minHalf
 internal const val MODE_NAME_CELL_DP = 132f
 
 /** Past this a card is no taller, so one that has a whole row is not a screenful. */
-private val MODE_CARD_MAX_HEIGHT = 230.dp
+private val MODE_CARD_MAX_HEIGHT = 180.dp
 
 @Composable
 private fun ModeCard(mode: SduiDropdownOption, primary: Color, onClick: () -> Unit) {
@@ -728,14 +894,17 @@ private fun ModeCard(mode: SduiDropdownOption, primary: Color, onClick: () -> Un
         onClick = onClick, color = Surface1, shape = RoundedCornerShape(22.dp),
         border = BorderStroke(1.dp, White08),
         modifier = Modifier.testTag(TestTags.Selection.MODE).fillMaxWidth().layout { measurable, constraints ->
-            // 0.92 wide to tall, as ever, up to the cap, and taller only for text.
-            val height = (constraints.maxWidth / 0.92f).toInt().coerceAtMost(MODE_CARD_MAX_HEIGHT.roundToPx())
+            // Wider than tall (1.25 to 1), up to the cap, and taller only for
+            // text: at 0.92 each card was over a fifth of a phone, and the
+            // last modes, National Rail among them, sat below the fold (UX
+            // review, 2026-12-25).
+            val height = (constraints.maxWidth / 1.25f).toInt().coerceAtMost(MODE_CARD_MAX_HEIGHT.roundToPx())
             val placeable = measurable.measure(constraints.copy(minHeight = height, maxHeight = Constraints.Infinity))
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
         }
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
         ) {
             // White roundel container — always white because TfL line icons are
@@ -757,7 +926,7 @@ private fun ModeCard(mode: SduiDropdownOption, primary: Color, onClick: () -> Un
                         Text(mode.label.take(1), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.Black)
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             Text(mode.label, color = White90, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                 lineHeight = 18.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -780,6 +949,8 @@ private fun StationScreen(
     onSearch: (String) -> Unit,
     /** National Rail: a station only TfL trains call at → that TfL mode's board. */
     onSwitchToTfl: (tflMode: String, stationName: String) -> Unit = { _, _ -> },
+    /** Ask for a location fix again, after "Couldn't find your location". */
+    onRetryNearby: () -> Unit = {},
 ) {
     var searchQuery by remember { mutableStateOf("") }
     // A tapped station that only TfL trains call at. Shown as a card offering
@@ -790,7 +961,28 @@ private fun StationScreen(
         val tfl = s.tflOnly
         if (isRail && tfl != null) tflOnlyPick = s else onSelect(s)
     }
-    fun noteFor(s: SduiDropdownOption): String? = if (!isRail) null else RailSelection.alsoHere(s.alsoHere)
+    // A rail station's row: its TfL roundels and an airport or ferry mark beside
+    // the name, and the companies that call there under it, as their logos
+    // (owner, 2026-12-25). Words ("Also here: ...") only while a roundel is not
+    // on the phone yet.
+    class RailMarks(
+        val connections: List<String>,
+        val badges: List<String>,
+        val note: String?,
+        val operators: List<com.stationly.core.util.RailOperatorBadge>,
+    )
+    if (isRail) com.stationly.app.ui.summary.components.LoadRailOperatorLogos()
+    fun marksFor(s: SduiDropdownOption): RailMarks? {
+        if (!isRail) return null
+        val icons = RailRowMarks.connections(s.alsoHere) { ModeIconStore.cachedIconBitmap(it) != null }
+        val shown = icons.orEmpty()
+        return RailMarks(
+            connections = shown,
+            badges = RailRowMarks.badges(s),
+            note = if (icons == null) RailSelection.alsoHere(s.alsoHere) else null,
+            operators = RailRowMarks.operatorBadges(s.operators, shown),
+        )
+    }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -845,15 +1037,30 @@ private fun StationScreen(
     // running; the spinner used to sit over the results (finding #2).
     val searching = searchQuery.isNotBlank()
 
+    // In use (focused, or holding a search), the field rises to the top and
+    // the heading steps aside, so the results get the room above the keyboard
+    // (owner, 2026-12-24).
+    var searchFocused by remember { mutableStateOf(false) }
+    val searchActive = searchFocused || searching
+
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(16.dp))
-        StepHeader(
-            modeIcon = modeIcon,
-            primary  = primary,
-            title    = layout?.sdText("screen_station_title", vars) ?: titleFallback,
-            subtitle = layout?.sdText("screen_station_subtitle", vars) ?: subtitleFallback,
-        )
         Spacer(Modifier.height(12.dp))
+        AnimatedVisibility(
+            visible = !searchActive,
+            enter = expandVertically(tween(240)) + fadeIn(tween(220)),
+            exit = shrinkVertically(tween(240)) + fadeOut(tween(140)),
+        ) {
+            Column {
+                Spacer(Modifier.height(4.dp))
+                StepHeader(
+                    modeIcon = modeIcon,
+                    primary  = primary,
+                    title    = layout?.sdText("screen_station_title", vars) ?: titleFallback,
+                    subtitle = layout?.sdText("screen_station_subtitle", vars) ?: subtitleFallback,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
 
         OutlinedTextField(
             value = searchQuery,
@@ -863,12 +1070,13 @@ private fun StationScreen(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 10.dp)
                 .focusRequester(focusRequester)
+                .onFocusChanged { searchFocused = it.isFocused }
                 .testTag(TestTags.Selection.SEARCH),
-            placeholder = { Text(layout?.sdText("station_search_placeholder", vars) ?: "Search ${noun}s…", color = White25, fontSize = 15.sp) },
+            placeholder = { Text(layout?.sdText("station_search_placeholder", vars) ?: "Search ${noun}s…", color = Muted, fontSize = 15.sp) },
             leadingIcon  = { Icon(Icons.Rounded.Search, null, tint = primary.copy(0.6f), modifier = Modifier.size(20.dp)) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) IconButton({ searchQuery = "" }) {
-                    Icon(Icons.Rounded.Clear, null, tint = White25, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Clear, com.stationly.core.config.SduiConfig.text("search.clear", "Clear search"), tint = Muted, modifier = Modifier.size(18.dp))
                 }
             },
             singleLine = true,
@@ -898,7 +1106,7 @@ private fun StationScreen(
                     }
                     Spacer(Modifier.height(18.dp))
                     Text("Searching nearby…", color = White90, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    Text("Letting GPS do the legwork", color = White25, fontSize = 12.sp)
+                    Text("Letting GPS do the legwork", color = Muted, fontSize = 12.sp)
                 }
             }
 
@@ -907,9 +1115,9 @@ private fun StationScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                     Icon(Icons.Rounded.SearchOff, null, tint = White25, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("No stations found", color = White55, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("No stations found", color = Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    Text("Try a different search term", color = White25, fontSize = 12.sp)
+                    Text("Try a different search term", color = Muted, fontSize = 12.sp)
                 }
             }
 
@@ -918,9 +1126,20 @@ private fun StationScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
                     Icon(Icons.Rounded.Search, null, tint = White25, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("Search for a $noun", color = White55, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Search for a $noun", color = Muted, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.height(4.dp))
-                    Text(noNearbyDetail, color = White25, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    Text(noNearbyDetail, color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    // Indoors, a phone often has no fix the first time; by a window
+                    // or with location switched on, a second try finds one.
+                    if (nearbyProblem == NearbyProblem.NO_LOCATION || nearbyProblem == null) {
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            com.stationly.core.config.SduiConfig.text("selection.nearby.retry", "Find stations near me"),
+                            color = primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { onRetryNearby() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
 
@@ -954,15 +1173,26 @@ private fun StationScreen(
                     if (showRecent) {
                         item { SectionHeader("Recent") }
                         items(recentStations, key = { "r_${it.id}" }) { s ->
-                            OptRow(s, s.id == selectedId, primary, modeIcon, mode, note = noteFor(s)) {
+                            val marks = remember(s) { marksFor(s) }
+                            OptRow(s, s.id == selectedId, primary, modeIcon, mode, note = marks?.note,
+                                connections = marks?.connections.orEmpty(), badges = marks?.badges.orEmpty(), operators = marks?.operators.orEmpty()) {
                                 dismissKeyboard(); pick(s)
                             }
                         }
                         item { Spacer(Modifier.height(4.dp)) }
                     }
-                    item { SectionHeader(sectionLabel) }
-                    items(stations, key = { it.id }) { s ->
-                        OptRow(s, s.id == selectedId, primary, modeIcon, mode, note = noteFor(s)) {
+                    // A station already under Recent is not listed again under
+                    // Nearby (Bicester Village twice, 2026-12-24). A search lists
+                    // every match.
+                    val listed = if (showRecent) {
+                        val recentIds = recentStations.map { it.id }.toSet()
+                        stations.filter { it.id !in recentIds }
+                    } else stations
+                    if (listed.isNotEmpty()) item { SectionHeader(sectionLabel) }
+                    items(listed, key = { it.id }) { s ->
+                        val marks = remember(s) { marksFor(s) }
+                        OptRow(s, s.id == selectedId, primary, modeIcon, mode, note = marks?.note,
+                            connections = marks?.connections.orEmpty(), badges = marks?.badges.orEmpty(), operators = marks?.operators.orEmpty()) {
                             dismissKeyboard(); pick(s)
                         }
                     }
@@ -1083,7 +1313,7 @@ private fun LineDirectionScreen(
                             "stop" to stopNounSingular(mode),
                         )
                     ) ?: "No ${vehicleNounPlural(mode).lowercase()} leave from this ${stopNounSingular(mode)} right now. Try a ${stopNounSingular(mode)} nearby.",
-                    color = White55, fontSize = 15.sp, textAlign = TextAlign.Center
+                    color = Muted, fontSize = 15.sp, textAlign = TextAlign.Center
                 )
             }
             else -> LazyColumn(
@@ -1102,7 +1332,7 @@ private fun LineDirectionScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             "$currentLineCount / $maxLines",
-                            color = if (currentLineCount >= maxLines) primary else White55,
+                            color = if (currentLineCount >= maxLines) primary else Muted,
                             fontSize = 12.sp,
                             fontWeight = if (currentLineCount >= maxLines) FontWeight.Bold else FontWeight.Medium
                         )
@@ -1222,7 +1452,7 @@ private fun LineDirectionScreen(
                                                     "stop" to stopNounSingular(mode),
                                                 )
                                             ) ?: "No ${vehicleNounPlural(mode).lowercase()} on this ${lineNounSingular(mode)} leave from this ${stopNounSingular(mode)}. It may end here, or no longer call here. Untick it to carry on.",
-                                            color = White55, fontSize = 13.sp,
+                                            color = Muted, fontSize = 13.sp,
                                             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
                                         )
 
@@ -1285,6 +1515,21 @@ private fun OptRow(
     testTag: String = TestTags.Selection.STATION_ROW,
     /** A third line under the name, e.g. National Rail's "Also here: Elizabeth line". */
     note: String? = null,
+    /** False: shown, greyed, and not pickable, with [note] saying why ("No direct trains from King's Cross"). */
+    enabled: Boolean = true,
+    /** A rail station's TfL roundels beside its name ([RailRowMarks.connections]). */
+    connections: List<String> = emptyList(),
+    /** A rail station's other marks beside its name: "airport", "ferry". */
+    badges: List<String> = emptyList(),
+    /** The companies whose trains call at a rail station, as logo plates under the rest ([OperatorPlates]). */
+    operators: List<com.stationly.core.util.RailOperatorBadge> = emptyList(),
+    /**
+     * False where the distance is not from the person ("34 mi from PAD" in
+     * "Where are you going?"): the arrow means "from you" on the station step.
+     */
+    distanceArrow: Boolean = true,
+    /** The second line as a screen reader should say it ("R D G, 34 miles from London Paddington"). */
+    secondarySpoken: String? = null,
     onClick: () -> Unit
 ) {
     val displayLabel = remember(opt.label, mode) {
@@ -1296,15 +1541,33 @@ private fun OptRow(
         val c = opt.color
         if (mode != "bus" && c != null) parseColorSafe(c) else null
     }
+    // The whole row as one sentence for a screen reader. On iOS a part with its
+    // own description (the operator logos, the spoken distance) replaced the
+    // row's text, so VoiceOver read "CrossCountry, LNER, Northern" and never
+    // "Leeds" (2026-12-27). Android read the same words; now both read this.
+    val rowSpoken = remember(displayLabel, connections, badges, opt.secondaryLabel, secondarySpoken, note, operators, onBoard) {
+        listOfNotNull(
+            displayLabel,
+            RailRowMarks.spoken(connections, badges).takeIf { it.isNotBlank() },
+            secondarySpoken ?: opt.secondaryLabel?.takeIf { it.isNotBlank() },
+            note?.takeIf { it.isNotBlank() },
+            operators.takeIf { it.isNotEmpty() }?.joinToString(", ") { it.name },
+            if (onBoard) "On board" else null,
+        ).joinToString(". ")
+    }
 
     Surface(
         onClick = onClick,
+        enabled = enabled,
         color = if (sel) primary.copy(0.08f) else Surface1,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, if (sel) primary.copy(0.5f) else White08),
         modifier = Modifier.fillMaxWidth().testTag(testTag)
+            .then(if (multiSelect) Modifier.semantics { role = Role.Checkbox; toggleableState = ToggleableState(sel) }
+                  else Modifier.semantics { selected = sel })
     ) {
-        Row(Modifier.padding(end = 14.dp, top = 14.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(end = 14.dp, top = 14.dp, bottom = 14.dp).clearAndSetSemantics { contentDescription = rowSpoken },
+            verticalAlignment = Alignment.CenterVertically) {
             if (lineColor != null) {
                 Box(Modifier.width(5.dp).height(32.dp).background(lineColor, RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp)))
                 Spacer(Modifier.width(12.dp))
@@ -1325,9 +1588,29 @@ private fun OptRow(
                 // Station name — always high-contrast onSurface. Selected state is
                 // indicated by the card's border + tick, not by recolouring the
                 // title (which made it disappear on light theme).
-                Text(displayLabel, color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
-                    fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Medium whether picked or not: a heavier name re-wraps a long one
+                // when it is ticked. Marks (the Tube, an airport) follow the last
+                // word as one unit, so a name that wraps carries them along.
+                val nameColor = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.45f)
+                if (connections.isNotEmpty() || badges.isNotEmpty()) {
+                    val density = LocalDensity.current
+                    val marksW = 6f + stationMarksWidth(connections.size, badges.size)
+                    val marks = remember(connections, badges, enabled, density) {
+                        mapOf("marks" to InlineTextContent(
+                            with(density) { Placeholder(marksW.dp.toSp(), (ROUNDEL_DP + 1f).dp.toSp(), PlaceholderVerticalAlign.TextCenter) },
+                        ) {
+                            StationMarks(connections, badges, Modifier.padding(start = 6.dp).graphicsLayer { alpha = if (enabled) 1f else 0.45f })
+                        })
+                    }
+                    Text(
+                        buildAnnotatedString { append(displayLabel); appendInlineContent("marks", " ") },
+                        inlineContent = marks, color = nameColor, fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(displayLabel, color = nameColor, fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
                 val hasDistance = opt.secondaryLabel != null
                 val hasTags = !opt.tags.isNullOrEmpty()
                 if (hasDistance || hasTags) {
@@ -1337,9 +1620,10 @@ private fun OptRow(
                             // Muted onSurfaceVariant so it reads as supporting text
                             // in both themes (the old primary tint vanished on light).
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                // The arrow is for a distance, which starts with a number;
-                                // "Closed now" may come instead or first.
-                                if (secondary.firstOrNull()?.isDigit() == true || secondary.startsWith("<")) {
+                                // The arrow is for a distance ("0.2 mi", "<0.1 mi", "ZFD · 1.1 mi");
+                                // "Closed now" may come instead or first, and a count
+                                // ("12 trains in the next 2 hours") is not one (2026-12-21).
+                                if (distanceArrow && DISTANCE_TEXT.containsMatchIn(secondary)) {
                                     Icon(Icons.Rounded.NearMe, null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(11.dp))
@@ -1347,7 +1631,8 @@ private fun OptRow(
                                 }
                                 Text(secondary,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 12.sp)
+                                    fontSize = 12.sp,
+                                    modifier = if (secondarySpoken != null) Modifier.semantics { contentDescription = secondarySpoken } else Modifier)
                             }
                         }
                         opt.tags?.forEach { hex ->
@@ -1364,6 +1649,10 @@ private fun OptRow(
                     Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
+                if (operators.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    OperatorPlates(operators)
+                }
             }
 
             // On single-pick steps (mode, station) the tick only appears once
@@ -1375,7 +1664,7 @@ private fun OptRow(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "On board",
-                    color = White55, fontSize = 10.sp, fontWeight = FontWeight.Medium,
+                    color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Medium,
                     letterSpacing = 0.4.sp
                 )
             }
@@ -1385,7 +1674,7 @@ private fun OptRow(
                 Box(Modifier.size(22.dp).background(primary, CircleShape), Alignment.Center) {
                     Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(14.dp))
                 }
-            } else if (multiSelect) {
+            } else if (multiSelect && enabled) {
                 Spacer(Modifier.width(8.dp))
                 Box(
                     Modifier.size(22.dp)
@@ -1401,7 +1690,7 @@ private fun OptRow(
    ═══════════════════════════════════════════════════════════════ */
 @Composable
 private fun SectionHeader(label: String) {
-    Text(label.uppercase(), color = White25, fontSize = 11.sp,
+    Text(label.uppercase(), color = Muted, fontSize = 11.sp,
         fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
         modifier = Modifier.padding(bottom = 4.dp))
 }
@@ -1504,8 +1793,8 @@ private fun DirCard(opt: SduiDropdownOption, sel: Boolean, primary: Color, layou
                     ) {
                         if (badgeText != null) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Icon(compassIcon, null, tint = White55, modifier = Modifier.size(13.dp))
-                                Text(badgeText.uppercase(), color = White55,
+                                Icon(compassIcon, null, tint = Muted, modifier = Modifier.size(13.dp))
+                                Text(badgeText.uppercase(), color = Muted,
                                     fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                             }
                         }
@@ -1523,7 +1812,7 @@ private fun DirCard(opt: SduiDropdownOption, sel: Boolean, primary: Color, layou
                 // name is the boldest element on the card; "towards" is a quiet
                 // muted lead-in, baseline-aligned so they read as one phrase.
                 Row(Modifier.fillMaxWidth()) {
-                    Text("$towardsLabel ", color = White55, fontSize = 13.sp,
+                    Text("$towardsLabel ", color = Muted, fontSize = 13.sp,
                         fontWeight = FontWeight.Medium, modifier = Modifier.alignByBaseline())
                     Text(
                         displayedTowards,
@@ -1610,7 +1899,7 @@ private fun DirCard(opt: SduiDropdownOption, sel: Boolean, primary: Color, layou
                         Column {
                             Text(
                                 timelineLabel,
-                                color = White25,
+                                color = Muted,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = 0.8.sp,
@@ -1640,7 +1929,7 @@ private fun DirCard(opt: SduiDropdownOption, sel: Boolean, primary: Color, layou
                 // direction branches and no specific destination is chosen yet.
                 if (routeSplits && selectedDest == null) {
                     Spacer(Modifier.height(8.dp))
-                    Text(splitHint, color = White55, fontSize = 11.5.sp,
+                    Text(splitHint, color = Muted, fontSize = 11.5.sp,
                         fontWeight = FontWeight.Medium, lineHeight = 15.sp)
                 }
             }
@@ -1665,7 +1954,7 @@ private fun Err(msg: String, primary: Color, onRetry: () -> Unit) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(32.dp)) {
             Icon(Icons.Rounded.WifiOff, null, tint = White25, modifier = Modifier.size(40.dp))
             Spacer(Modifier.height(12.dp))
-            Text(msg, color = White55, textAlign = TextAlign.Center, fontSize = 13.sp)
+            Text(msg, color = Muted, textAlign = TextAlign.Center, fontSize = 13.sp)
             Spacer(Modifier.height(16.dp))
             Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = primary),
                 shape = RoundedCornerShape(10.dp), modifier = Modifier.height(38.dp)) {
@@ -1720,11 +2009,9 @@ private fun ModernCtaButton(label: String, primary: Color, onClick: () -> Unit) 
 
 @Composable
 private fun Saving(primary: Color, text: String) {
-    val t = rememberInfiniteTransition("sav")
-    val slide by t.animateFloat(-50f, 50f, infiniteRepeatable(tween(1300, easing = LinearEasing), RepeatMode.Reverse), "sl")
-    val glow  by t.animateFloat(1f, 1.5f, infiniteRepeatable(tween(800, easing = FastOutSlowInEasing), RepeatMode.Reverse), "gl")
-    val dots  by t.animateFloat(0f, 4f, infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart), "dt")
-
+    // Still, like the boards: the title says what is happening and the thin bar
+    // that it is under way. No pulsing glow, no sliding train, no "Connecting…"
+    // (it saves, it does not connect; UX review round 2, owner: no pulsing).
     Box(
         Modifier.fillMaxSize()
             .pointerInput(Unit) { awaitPointerEventScope { while (true) { awaitPointerEvent() } } }
@@ -1732,18 +2019,11 @@ private fun Saving(primary: Color, text: String) {
         Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(120.dp), Alignment.Center) {
-                Box(Modifier.fillMaxWidth().height(1.5.dp).background(
-                    Brush.horizontalGradient(listOf(Color.Transparent, White08, White08, Color.Transparent))))
-                Box(Modifier.size(60.dp).graphicsLayer { scaleX = glow; scaleY = glow; alpha = (2f - glow) * 0.2f }
-                    .background(primary, CircleShape))
-                Icon(Icons.Rounded.Train, null, tint = primary, modifier = Modifier.size(36.dp).offset(x = slide.dp))
-            }
-            Spacer(Modifier.height(24.dp))
-            Text(text, color = White90, fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(6.dp))
-            Text("Connecting${".".repeat(dots.toInt().coerceIn(0, 3))}", color = White25, fontSize = 13.sp)
-            Spacer(Modifier.height(32.dp))
+            Icon(Icons.Rounded.Train, null, tint = primary, modifier = Modifier.size(36.dp))
+            Spacer(Modifier.height(20.dp))
+            Text(text, color = White90, fontWeight = FontWeight.Bold, fontSize = 18.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite })
+            Spacer(Modifier.height(28.dp))
             LinearProgressIndicator(
                 Modifier.fillMaxWidth(0.5f).height(1.5.dp).clip(RoundedCornerShape(1.dp)),
                 color = primary, trackColor = primary.copy(0.1f))
@@ -1825,7 +2105,10 @@ private fun DirChoiceCard(
         color = if (sel) primary.copy(0.10f) else Surface1,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(if (sel) 1.5.dp else 1.dp, if (sel) primary.copy(0.6f) else White08),
-        modifier = modifier
+        // The tick is drawn, so say it too: VoiceOver and TalkBack read
+        // "selected" on a ticked direction (it said nothing either way), and a
+        // UI test can see that a terminus's only direction came ticked.
+        modifier = modifier.semantics { selected = sel }
     ) {
         Column(Modifier.padding(12.dp).fillMaxHeight()) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -2038,7 +2321,7 @@ private fun InlineErr(msg: String, primary: Color, onRetry: () -> Unit) {
     ) {
         Icon(Icons.Rounded.WifiOff, null, tint = White25, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(8.dp))
-        Text(msg, color = White55, fontSize = 12.sp, modifier = Modifier.weight(1f))
+        Text(msg, color = Muted, fontSize = 12.sp, modifier = Modifier.weight(1f))
         TextButton(onClick = onRetry) {
             Text("Retry", color = primary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
@@ -2095,7 +2378,7 @@ private fun TflOnlyCard(station: SduiDropdownOption, primary: Color, onSwitch: (
         Column(Modifier.padding(14.dp)) {
             Text(station.label, color = White90, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             Spacer(Modifier.height(4.dp))
-            Text(RailSelection.tflOnlyNote(tfl), color = White55, fontSize = 13.sp)
+            Text(RailSelection.tflOnlyNote(tfl), color = Muted, fontSize = 13.sp)
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(onClick = onSwitch, color = primary, shape = RoundedCornerShape(10.dp)) {
@@ -2104,7 +2387,7 @@ private fun TflOnlyCard(station: SduiDropdownOption, primary: Color, onSwitch: (
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("Not this one", color = White55, fontSize = 13.sp,
+                Text("Not this one", color = Muted, fontSize = 13.sp,
                     modifier = Modifier.clickable(onClick = onDismiss).padding(6.dp))
             }
         }
@@ -2128,6 +2411,12 @@ private fun RailDestinationScreen(
     failed: Boolean,
     filter: BoardFilter,
     results: List<SduiDropdownOption>,
+    insight: RailStationInsight?,
+    /** Where trains from here go, learned over weeks; null until it answers. */
+    reach: com.stationly.core.model.RailStationReachResponse? = null,
+    originId: String? = null,
+    /** The station's own code, for "34 mi from PAD"; the reach answer's when it has one. */
+    originCrs: String? = null,
     onAll: () -> Unit,
     onToggle: (id: String, name: String) -> Unit,
     onSearch: (String) -> Unit,
@@ -2135,38 +2424,151 @@ private fun RailDestinationScreen(
 ) {
     var query by remember { mutableStateOf("") }
     LaunchedEffect(query) { delay(300); onSearch(query) }
+    // In use (focused, or holding a search), the field rises to the top: the
+    // heading, the note and "All departures" step aside, so the results get
+    // the room above the keyboard (owner, 2026-12-24).
+    var focused by remember { mutableStateOf(false) }
+    val searching = focused || query.isNotBlank()
+    val keys = com.stationly.app.ui.common.rememberSearchKeyboard()
+    val listState = rememberLazyListState()
+    LaunchedEffect(searching) { if (searching) listState.animateScrollToItem(0) }
     val chosen = filter.viaStops
     val chosenIds = filter.viaStopIds
-    val chips = direction?.destinations.orEmpty()
     val from = stationName?.takeIf { it.isNotBlank() } ?: "here"
+    val code = reach?.crs?.takeIf { it.isNotBlank() } ?: originCrs?.takeIf { it.isNotBlank() }
+    // Where trains from here go in general, learned over weeks, so a station
+    // set up at midnight still has suggestions (owner, 2026-12-24); the live
+    // board's own most-called stations when nothing is learned yet; the
+    // timetable list (frequentCallingPoints) when neither has answered.
+    val livePopular = insight?.popular.orEmpty()
+    // How often trains go to each, next to the busiest place they go: learned
+    // first, the live board's own counts before anything is learned.
+    fun levelOf(id: String): Int? = RailRowMarks.level(
+        reach?.weights?.get(id) ?: reach?.top?.firstOrNull { it.id == id }?.weight?.takeIf { it > 0f }
+            ?: insight?.weights?.get(id).takeIf { reach?.top.isNullOrEmpty() }
+    )
+    // Line 2 of a station here (product and design review, 2026-12-25):
+    // "RDG · 34 mi from PAD · Lots of trains". The distance is a straight line
+    // from the station being set up, so it names that station, never "you".
+    fun whereLine(crs: String?, distance: String?, words: String?): String? = listOfNotNull(
+        crs?.takeIf { it.isNotBlank() },
+        distance?.takeIf { it.isNotBlank() }?.let { d ->
+            if (code == null) d
+            else com.stationly.core.config.SduiConfig.text("rail.dest.distance_from", "{distance} from {code}", "distance" to d, "code" to code)
+        },
+        words,
+    ).joinToString(" · ").takeIf { it.isNotEmpty() }
+    // The same, as a screen reader says it: the code letter by letter, miles
+    // in full, the station by name.
+    fun whereSpoken(crs: String?, distance: String?, words: String?): String? = listOfNotNull(
+        crs?.takeIf { it.isNotBlank() }?.toList()?.joinToString(" "),
+        distance?.takeIf { it.isNotBlank() }?.let { d ->
+            com.stationly.core.config.SduiConfig.text("rail.dest.distance_spoken", "{distance} from {station}",
+                "distance" to spokenDistance(d), "station" to from)
+        },
+        words,
+    ).joinToString(", ").takeIf { it.isNotEmpty() }
+    // Learned suggestions, best first as the backend ranks them: big stations
+    // to change at, then where most trains go (owner, 2026-12-25: "the popular
+    // big junction ones first").
+    val learned = reach?.top.orEmpty().filter { it.id != originId }.map { t ->
+        SduiDropdownOption(
+            id = t.id, label = t.name, crs = t.crs.takeIf { it.isNotBlank() }, distance = t.distance,
+            alsoHere = t.alsoHere, badges = t.badges,
+        )
+    }
+    val chips = learned.takeIf { it.isNotEmpty() } ?: livePopular.takeIf { it.isNotEmpty() } ?: direction?.destinations.orEmpty()
+    val chipsLabel = when {
+        learned.isNotEmpty() -> com.stationly.core.config.SduiConfig.text("rail.dest.popular_label", "Popular from here")
+        livePopular.isNotEmpty() -> com.stationly.core.config.SduiConfig.text("rail.dest.live_label", "Popular from here right now")
+        else -> com.stationly.core.config.SduiConfig.text("rail.dest.frequent_label", "Most frequent from here")
+    }
+    // Eight at first; the rest a tap away, search for anything else.
+    var showAll by rememberSaveable(originId) { mutableStateOf(false) }
+    val firstCount = 8
+    val shownChips = if (showAll) chips else chips.take(firstCount)
+    // Every station seen here (search, suggestions), so one picked from a
+    // search keeps its code and distance once the search is cleared.
+    val seen = remember(originId) { mutableStateMapOf<String, SduiDropdownOption>() }
+    LaunchedEffect(results) { results.forEach { seen[it.id] = it } }
+    LaunchedEffect(learned) { learned.forEach { seen[it.id] = it } }
+    // A searched station no train from here goes to: greyed out with why once
+    // the learning has seen enough of the week to say so, a quiet hint before.
+    val reached = reach?.to?.toSet()?.takeIf { it.isNotEmpty() }
+    val noDirect = com.stationly.core.config.SduiConfig.text("rail.dest.no_direct", "No direct trains from {from}", "from" to from)
+    val notSeen = com.stationly.core.config.SduiConfig.text("rail.dest.not_seen", "No direct train from {from} seen yet", "from" to from)
+
+    // One station row here: name and marks, then code, distance and how often
+    // trains go, as search shows a station. No location arrow (that means
+    // "from you" on the station step), no operators line (a station's
+    // operators include ones that never run from here).
+    @Composable
+    fun StationOpt(o: SduiDropdownOption, words: String?, note: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+        val icons = remember(o) { RailRowMarks.connections(o.alsoHere) { ModeIconStore.cachedIconBitmap(it) != null } }
+        val shown = icons.orEmpty()
+        val structured = o.crs != null || o.distance != null
+        val line = if (structured) whereLine(o.crs, o.distance, words)
+            else listOfNotNull(o.secondaryLabel, words).joinToString(" · ").takeIf { it.isNotEmpty() }
+        OptRow(o.copy(secondaryLabel = line), o.id in chosenIds, primary, null, multiSelect = true,
+            testTag = TestTags.Selection.RAIL_STOP,
+            note = note ?: if (icons == null) RailSelection.alsoHere(o.alsoHere) else null, enabled = enabled,
+            connections = shown, badges = RailRowMarks.badges(o),
+            distanceArrow = false, secondarySpoken = if (structured) whereSpoken(o.crs, o.distance, words) else null,
+            onClick = onClick)
+    }
 
     LazyColumn(
+        state = listState,
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.fillMaxSize().testTag(TestTags.Selection.RAIL_DESTINATION),
+        modifier = Modifier.fillMaxSize().nestedScroll(keys.dismissOnDrag).testTag(TestTags.Selection.RAIL_DESTINATION),
     ) {
-        item {
-            Spacer(Modifier.height(16.dp))
-            StepHeader(modeIcon, primary, "Where are you going?", "From $from. Every train, or only the ones that get you there.")
-            Spacer(Modifier.height(12.dp))
+        if (!searching) item(key = "head") {
+            Column(Modifier.animateItem()) {
+                Spacer(Modifier.height(16.dp))
+                StepHeader(modeIcon, primary, "Where are you going?", "From $from. See every train, or just yours.")
+                Spacer(Modifier.height(12.dp))
+            }
+        } else item(key = "top") { Spacer(Modifier.height(10.dp)) }
+        // A note, not a choice: a quiet surface with no border, so it never
+        // reads as picked next to the selected "All departures" card.
+        if (insight?.busy == true && !searching) item(key = "busy") {
+            Row(
+                Modifier.animateItem().fillMaxWidth().background(Surface2, RoundedCornerShape(12.dp)).padding(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(Icons.Rounded.Train, null, tint = Muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(insight.busyNote, color = White90, fontSize = 13.sp)
+            }
         }
-        item(key = "all") {
-            OptRow(
-                SduiDropdownOption(id = "all", label = "All departures", secondaryLabel = "Every train from $from, like the station board"),
-                sel = !filter.isActive, primary = primary, modeIcon = null, multiSelect = false,
-                testTag = TestTags.Selection.RAIL_ALL, onClick = onAll,
-            )
+        if (!searching) item(key = "all") {
+            Box(Modifier.animateItem()) {
+                OptRow(
+                    SduiDropdownOption(id = "all", label = "All departures",
+                        secondaryLabel = com.stationly.core.config.SduiConfig.text("rail.dest.all_sub", "Every train, like the station board")),
+                    sel = !filter.isActive, primary = primary, modeIcon = null, multiSelect = false,
+                    testTag = TestTags.Selection.RAIL_ALL, onClick = onAll,
+                )
+            }
         }
-        item { SectionHeader("Trains calling at") }
+        item(key = "label") {
+            Box(Modifier.animateItem().padding(top = if (searching) 0.dp else 16.dp)) { SectionHeader("Trains calling at") }
+        }
         item(key = "search") {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().testTag(TestTags.Selection.RAIL_STOP_SEARCH),
-                placeholder = { Text("Search any station or code", color = White25, fontSize = 15.sp) },
+                modifier = Modifier.animateItem().fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused }
+                    .testTag(TestTags.Selection.RAIL_STOP_SEARCH),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keys.dismiss() }),
+                placeholder = { Text("Search any station or code", color = Muted, fontSize = 15.sp) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = primary.copy(0.6f), modifier = Modifier.size(20.dp)) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) IconButton({ query = "" }) {
-                        Icon(Icons.Rounded.Clear, null, tint = White25, modifier = Modifier.size(18.dp))
+                    // Clearing ends the search: the heading and "All departures" come back.
+                    if (query.isNotEmpty() || focused) IconButton({ query = ""; keys.dismiss() }) {
+                        Icon(Icons.Rounded.Clear, com.stationly.core.config.SduiConfig.text("search.clear", "Clear search"), tint = Muted, modifier = Modifier.size(18.dp))
                     }
                 },
                 singleLine = true,
@@ -2180,30 +2582,52 @@ private fun RailDestinationScreen(
             )
         }
         if (query.isNotBlank()) {
-            if (results.isEmpty()) item { Text("No stations found yet", color = White55, fontSize = 13.sp) }
-            items(results, key = { "q_${it.id}" }) { r ->
-                OptRow(r, r.id in chosenIds, primary, null, multiSelect = true,
-                    testTag = TestTags.Selection.RAIL_STOP) { onToggle(r.id, r.label) }
+            // Reached first; the rest after, greyed with why.
+            val found = results.filter { it.id != originId }
+                .sortedBy { if (reached == null || it.id in reached) 0 else 1 }
+            if (found.isEmpty()) item { Text("No stations found yet", color = Muted, fontSize = 13.sp) }
+            items(found, key = { "q_${it.id}" }) { r ->
+                val off = reached != null && r.id !in reached
+                // One already chosen can always be taken off again.
+                val blocked = off && reach?.confident == true && r.id !in chosenIds
+                StationOpt(r, words = if (off) null else RailRowMarks.levelWords(levelOf(r.id)),
+                    note = when { blocked -> noDirect; off -> notSeen; else -> null },
+                    enabled = !blocked) { onToggle(r.id, r.label); keys.dismiss() }
             }
         } else {
-            // Chosen stations the chips do not show (found by search), first, so
-            // they can be seen and taken off again.
-            val extra = chosen.filter { c -> chips.none { it.id == c.id } }
+            // Chosen stations the suggestions do not show (found by search),
+            // first, with their code and distance, so they can be taken off again.
+            val extra = chosen.filter { c -> shownChips.none { it.id == c.id } }
             items(extra, key = { "c_${it.id}" }) { c ->
-                OptRow(SduiDropdownOption(id = c.id, label = c.name), true, primary, null, multiSelect = true,
-                    testTag = TestTags.Selection.RAIL_STOP) { onToggle(c.id, c.name) }
+                val o = seen[c.id] ?: SduiDropdownOption(id = c.id, label = c.name)
+                StationOpt(o, words = RailRowMarks.levelWords(levelOf(c.id))) { onToggle(c.id, c.name) }
             }
             when {
                 loading && chips.isEmpty() -> item { Box(Modifier.fillMaxWidth().height(96.dp)) { Loader(primary) } }
                 failed && chips.isEmpty() -> item { InlineErr("Couldn't load suggestions", primary, onRetry) }
                 chips.isEmpty() && extra.isEmpty() -> item {
-                    Text("Search for the station you are going to.", color = White55, fontSize = 13.sp)
+                    Text(
+                        com.stationly.core.config.SduiConfig.text("rail.dest.none_yet", "No suggestions yet. Search for any station."),
+                        color = Muted, fontSize = 13.sp,
+                    )
                 }
                 chips.isNotEmpty() -> {
-                    item { Text("Most frequent from here", color = White55, fontSize = 12.sp) }
-                    items(chips, key = { "f_${it.id}" }) { chip ->
-                        OptRow(chip, chip.id in chosenIds, primary, null, multiSelect = true,
-                            testTag = TestTags.Selection.RAIL_STOP) { onToggle(chip.id, chip.label) }
+                    item(key = "chips_label") { Box(Modifier.padding(top = 16.dp)) { SectionHeader(chipsLabel) } }
+                    items(shownChips.filter { c -> c.id !in extra.map { it.id } }, key = { "f_${it.id}" }) { chip ->
+                        StationOpt(chip, words = if (chip.crs != null || chip.distance != null) RailRowMarks.levelWords(levelOf(chip.id)) else null) {
+                            onToggle(chip.id, chip.label)
+                        }
+                    }
+                    if (!showAll && chips.size > firstCount) item(key = "more") {
+                        TextButton(
+                            onClick = { showAll = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(TestTags.Selection.RAIL_MORE),
+                        ) {
+                            Text(
+                                com.stationly.core.config.SduiConfig.text("rail.dest.more", "Show {count} more", "count" to (chips.size - firstCount).toString()),
+                                color = primary, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
             }
@@ -2211,9 +2635,18 @@ private fun RailDestinationScreen(
         if (chosen.isNotEmpty()) item {
             Text(
                 "Board: $from, calling at ${chosen.joinToString(" or ") { it.name }}",
-                color = White55, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
+                color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
             )
         }
         item { Spacer(Modifier.height(110.dp)) }
     }
 }
+
+/** A distance as a screen reader should say it: "34 miles", "80 metres". */
+private fun spokenDistance(d: String): String = d
+    .replace(Regex("""(\d)\s?mi\b"""), "$1 miles")
+    .replace(Regex("""(\d)\s?km\b"""), "$1 kilometres")
+    .replace(Regex("""(\d)\s?m\b"""), "$1 metres")
+
+/** A distance as the backend writes one: "0.2 mi", "<0.1 mi", "23 mi", "80 m", "1.2 km". */
+private val DISTANCE_TEXT = Regex("""(^|\s|<)\d+(\.\d+)?\s?(mi|m|km)\b""")

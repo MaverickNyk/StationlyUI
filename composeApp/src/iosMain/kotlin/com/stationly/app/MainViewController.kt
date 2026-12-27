@@ -10,6 +10,7 @@ fun MainViewController(
     deepLinkOobCode: String? = null
 ): UIViewController {
     val authProvider = IosPlatformAuthProvider()
+    warmStartApp()
     return ComposeUIViewController {
         App(
             authProvider    = authProvider,

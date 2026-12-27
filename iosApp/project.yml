@@ -585,6 +585,7 @@ targets:
       - path: StationlyWidget
         excludes:
           - "**/*.entitlements"
+          - "**/*.md"
     info:
       path: StationlyWidget/Info.plist
       properties:

@@ -6,6 +6,7 @@ import io.ktor.client.*
 import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.http.isSuccess
+import io.ktor.client.statement.readRawBytes
 
 /**
  * TFL API Service Interface
@@ -13,6 +14,40 @@ import io.ktor.http.isSuccess
  * Base URL: https://api.stationly.co.uk/api/v1
  */
 interface TflApiService {
+    /**
+     * The train companies (names, colours, logo URLs).
+     *
+     * NOT defaulted, for the reason [getStationNotices] gives: it used to return
+     * an empty list by default, iOS's `StreamBackedTflApiService` never passed
+     * it on, and no iPhone ever showed a train company's logo (2026-12-21).
+     */
+    suspend fun getRailOperators(): RailOperatorsResponse
+
+    /** A public asset (a logo PNG), or null on any failure. Not defaulted, as above. */
+    suspend fun getBytes(url: String): ByteArray?
+
+    /**
+     * Every train company that serves a National Rail station, as codes, not
+     * only those on its board now (the station's "Companies" choice). Empty on
+     * any failure. Not defaulted, as above.
+     */
+    suspend fun getRailStationOperators(naptanId: String): List<String>
+
+    /**
+     * Where a National Rail station's trains go directly (the "Where are you
+     * going?" step). Null on any failure, so the step falls back to the board.
+     * Not defaulted, as above.
+     */
+    suspend fun getRailStationReach(naptanId: String): RailStationReachResponse?
+
+    /**
+     * Every National Rail station's place (`GET /stations/rail-index`), for the
+     * home banner's nearby stations, which the phone works out itself so its
+     * location is never sent. [etag] is the copy held: [RailIndexFetch.unchanged]
+     * when it is still current. Null when it could not be fetched.
+     */
+    suspend fun getRailIndex(etag: String?): RailIndexFetch? = null
+
     suspend fun getModes(): List<TransportMode>
     suspend fun getLines(mode: String): List<LineInfo>
     suspend fun searchStations(searchKey: String): List<StationBrief>
@@ -82,6 +117,57 @@ class TflApiServiceImpl(private val client: HttpClient) : TflApiService {
         if (!response.status.isSuccess()) throw PredictionsUnavailableException(naptanId, response.status.value)
         return response.body()
     }
+
+    override suspend fun getRailOperators(): RailOperatorsResponse {
+        val response = client.get("$baseUrl/rail/operators")
+        if (!response.status.isSuccess()) return RailOperatorsResponse()
+        return response.body()
+    }
+
+    override suspend fun getRailStationOperators(naptanId: String): List<String> = try {
+        val response = client.get("$baseUrl/stations/operators/$naptanId")
+        if (response.status.isSuccess()) response.body<RailStationOperatorsResponse>().operators else emptyList()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    override suspend fun getRailStationReach(naptanId: String): RailStationReachResponse? = try {
+        val response = client.get("$baseUrl/stations/reach/$naptanId")
+        if (response.status.isSuccess()) response.body<RailStationReachResponse>() else null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    override suspend fun getRailIndex(etag: String?): RailIndexFetch? = try {
+        val response = client.get("$baseUrl/stations/rail-index") {
+            if (!etag.isNullOrBlank()) headers.append(io.ktor.http.HttpHeaders.IfNoneMatch, etag)
+        }
+        when {
+            response.status == io.ktor.http.HttpStatusCode.NotModified -> RailIndexFetch(body = null, etag = etag, unchanged = true)
+            response.status.isSuccess() -> RailIndexFetch(
+                body = response.body<String>(),
+                etag = response.headers[io.ktor.http.HttpHeaders.ETag],
+                unchanged = false,
+            )
+            else -> null
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    override suspend fun getBytes(url: String): ByteArray? = runCatching {
+        // A link the server sent: only fetched from our own server, because
+        // this client puts the app key on every request (see [isOwnServer]).
+        if (!isOwnServer(url, Platform.getBaseUrl())) return@runCatching null
+        val response = client.get(url)
+        if (response.status.isSuccess()) response.readRawBytes() else null
+    }.getOrNull()
 
     override suspend fun getStationNotices(ids: List<String>): StationNotices {
         return client.get("$baseUrl/stations/status") {

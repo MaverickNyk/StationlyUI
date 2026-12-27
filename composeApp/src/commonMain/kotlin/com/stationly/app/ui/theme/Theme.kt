@@ -58,7 +58,7 @@ fun StationlyTheme(
     CompositionLocalProvider(LocalThemeTokens provides resolvedTokens) {
         MaterialTheme(
             colorScheme = resolvedTokens.toColorScheme(darkTheme),
-            typography  = MaterialTheme.typography,
+            typography  = MaterialTheme.typography.let { t -> com.stationly.app.platform.systemFaceTracking?.let { t.tracked(it) } ?: t },
         ) {
             // Edge-to-edge canvas backdrop. The iOS host (ContentView) draws the
             // Compose surface UNDER the status bar + home-indicator safe areas
@@ -155,3 +155,25 @@ internal fun ThemeTokens.toColorScheme(darkTheme: Boolean): ColorScheme {
         onError            = onPrimary,
     )
 }
+
+/**
+ * [this] with every style's letter spacing set to [spacing]: the phone's own
+ * face where the platform needs its own spacing (see `systemFaceTracking`).
+ */
+private fun androidx.compose.material3.Typography.tracked(spacing: androidx.compose.ui.unit.TextUnit) = copy(
+    displayLarge = displayLarge.copy(letterSpacing = spacing),
+    displayMedium = displayMedium.copy(letterSpacing = spacing),
+    displaySmall = displaySmall.copy(letterSpacing = spacing),
+    headlineLarge = headlineLarge.copy(letterSpacing = spacing),
+    headlineMedium = headlineMedium.copy(letterSpacing = spacing),
+    headlineSmall = headlineSmall.copy(letterSpacing = spacing),
+    titleLarge = titleLarge.copy(letterSpacing = spacing),
+    titleMedium = titleMedium.copy(letterSpacing = spacing),
+    titleSmall = titleSmall.copy(letterSpacing = spacing),
+    bodyLarge = bodyLarge.copy(letterSpacing = spacing),
+    bodyMedium = bodyMedium.copy(letterSpacing = spacing),
+    bodySmall = bodySmall.copy(letterSpacing = spacing),
+    labelLarge = labelLarge.copy(letterSpacing = spacing),
+    labelMedium = labelMedium.copy(letterSpacing = spacing),
+    labelSmall = labelSmall.copy(letterSpacing = spacing),
+)

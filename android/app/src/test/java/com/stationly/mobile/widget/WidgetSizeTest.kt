@@ -103,4 +103,20 @@ class WidgetSizeTest {
         assertFalse(WidgetSize.COMPACT.centresStation)
         assertTrue(WidgetSize.LARGE.row > WidgetSize.MEDIUM.row)
     }
+
+    @Test
+    fun `a compact header puts a short station name at the start, not past it`() {
+        // Farringdon on a 3-column widget, 2026-12-18: 227dp wide, roundel 16 +
+        // gap 8 + name 80. The old margin (48 + all the spare room) began it at
+        // about -21dp, cutting the roundel off.
+        val header = 227f - 16f
+        val block = 16f + 8f + 80f
+        val end = StationLockup.flushStartEndMarginDp(header, block, startDp = 12f)
+        assertEquals(12f, StationLockup.startOf(header, block, 12f, end), 0.01f)
+        val old = 48f + ((227f - 12f - 48f - 16f - 8f - 16f) - 80f)
+        assertTrue("the old margin really did start it off the edge", StationLockup.startOf(header, block, 12f, old) < 0f)
+        // A name that nearly fills the header is never pushed past the start either.
+        val long = StationLockup.flushStartEndMarginDp(header, 200f, startDp = 12f)
+        assertTrue(StationLockup.startOf(header, 200f, 12f, long) >= -0.01f)
+    }
 }

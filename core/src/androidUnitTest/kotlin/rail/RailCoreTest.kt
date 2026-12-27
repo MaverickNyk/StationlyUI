@@ -10,6 +10,7 @@ import com.stationly.core.model.PredictionItem
 import com.stationly.core.model.PredictionsPayload
 import com.stationly.core.model.RailDestination
 import com.stationly.core.model.RailInfo
+import com.stationly.core.model.RailStop
 import com.stationly.core.model.RailMode
 import com.stationly.core.model.RailStatus
 import com.stationly.core.model.StationMessage
@@ -19,6 +20,8 @@ import com.stationly.core.service.NetworkModule
 import com.stationly.core.usecase.SyncPredictionsUseCase
 import com.stationly.core.util.RailBoard
 import com.stationly.core.util.RailFilter
+import com.stationly.core.util.RailPages
+import com.stationly.core.util.RailPush
 import com.stationly.db.StationlyDatabase
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Clock
@@ -86,6 +89,16 @@ class RailCoreTest {
     fun `each end of a splitting train counts as its destination`() {
         val split = RailInfo(destinations = listOf(RailDestination(PORTSMOUTH, "P"), RailDestination(SOUTHAMPTON, "S")))
         assertTrue(RailFilter.matches(PORTSMOUTH, split, setOf(SOUTHAMPTON), FilterMode.DESTINATIONS))
+    }
+
+    @Test
+    fun `a train whose stops are all abroad calls at none of ours`() {
+        // St Pancras, "Calling at Brighton", 2026-12-18: the Eurostars to Paris and
+        // Amsterdam carry no id at all, only "Paris Nord", and failed open.
+        val eurostar = RailInfo(operatorCode = "ES", stops = listOf(RailStop(name = "Paris Nord", st = "10:17")))
+        assertFalse(RailFilter.matches("", eurostar, setOf(WOKING), FilterMode.VIA))
+        assertFalse(RailFilter.matches("", eurostar, setOf(WOKING), FilterMode.DESTINATIONS))
+        assertTrue(RailFilter.matches("", eurostar, setOf(WOKING), FilterMode.ALL))
     }
 
     @Test
@@ -166,6 +179,159 @@ class RailCoreTest {
     }
 
     @Test
+    fun `a short push refreshes the head and keeps the rest of the board`() = withStorage { storage ->
+        val now = Clock.System.now()
+        val stop = listOf(RailStop(name = "Luton", st = "11:30"))
+        val full = (1..12).map { rail("T$it", now + (it * 5).minutes, now + (it * 5).minutes, "ON_TIME", "S$it") }
+            .map { it.copy(stops = stop) }
+        runBlocking { SyncPredictionsUseCase(storage).execute(payload(full), railSelection()) }
+        // The FCM copy: the next 3 trains, no stops, one now late.
+        val push = full.take(3).map { it.copy(stops = null) }.let { p -> p.take(2) + p[2].copy(status = "EXPECTED", expected = (now + 18.minutes).toString()) }
+        val kept = runBlocking { SyncPredictionsUseCase(storage).execute(payload(push), railSelection()) }
+        assertEquals((1..12).map { "S$it" }, kept.map { it.rail?.serviceId }, "nothing dropped")
+        assertEquals("EXPECTED", kept[2].rail?.status, "the head is the push's")
+        // A real (backend) board that is shorter replaces it outright.
+        val short = full.take(4)
+        val after = runBlocking { SyncPredictionsUseCase(storage).execute(payload(short), railSelection()) }
+        assertEquals(4, after.size)
+    }
+
+    @Test
+    fun `a push that keeps a Eurostar's stops is still a push, and keeps the later trains`() = withStorage { storage ->
+        // St Pancras, "calling at Brighton" (Pixel Fold, 2026-12-19): the push kept
+        // the Eurostar's stops (all it can be placed by), so the board took it for
+        // the whole board and lost every train after its last one.
+        val now = Clock.System.now()
+        val brighton = listOf(RailStop(name = "Brighton", id = BRIGHTON, st = "11:30"))
+        val trains = (1..12).map { rail("Brighton", now + (it * 5).minutes, now + (it * 5).minutes, "ON_TIME", "TL-$it", callsAt = listOf(BRIGHTON)).copy(stops = brighton) }
+        val paris = rail("Paris Nord", now + 7.minutes, now + 7.minutes, "ON_TIME", "ES-1").copy(stops = listOf(RailStop(name = "Paris Nord", st = "10:49")))
+        val selection = railSelection(via = listOf(BRIGHTON))
+        runBlocking { SyncPredictionsUseCase(storage).execute(payload(trains + paris), selection) }
+        assertEquals(12, storage.getPredictions(WATERLOO, RailMode.ID, RailMode.DIRECTION).count { it.matchesFilter })
+
+        // The push: the next 3 trains without stops, the Eurostar with its stops.
+        val push = trains.take(3).map { it.copy(stops = null) } + paris
+        assertTrue(RailFilter.placedByStopsAlone(paris) && !RailFilter.placedByStopsAlone(trains[0]))
+        val kept = runBlocking { SyncPredictionsUseCase(storage).execute(payload(push), selection) }
+        assertEquals((1..12).map { "TL-$it" }, kept.filter { it.matchesFilter }.map { it.rail?.serviceId }, "no Brighton train lost")
+
+        // The same push marked trimmed by a Syncer that says so.
+        val marked = runBlocking { SyncPredictionsUseCase(storage).execute(payload(push).copy(trimmed = true), selection) }
+        assertEquals(12, marked.count { it.matchesFilter })
+        // A full board that is shorter still replaces it outright.
+        val after = runBlocking { SyncPredictionsUseCase(storage).execute(payload(trains.take(2) + paris), selection) }
+        assertEquals(2, after.count { it.matchesFilter })
+    }
+
+    @Test
+    fun `the full board is fetched once the trains held past a push run out`() {
+        val m = 60_000L
+        val now = 1_000_000_000_000L
+        // Held trains reach 45 minutes past the push: nothing to do.
+        assertFalse(RailPush.topUpDue(pushEndMs = now + 15 * m, boardEndMs = now + 60 * m, lastTopUpMs = null, nowMs = now))
+        // Within the margin, or nothing held past the push: fetch.
+        assertTrue(RailPush.topUpDue(now + 50 * m, now + 60 * m, null, now))
+        assertTrue(RailPush.topUpDue(now + 50 * m, now + 50 * m, null, now))
+        assertTrue(RailPush.topUpDue(now + 50 * m, null, null, now), "a board holding nothing")
+        // At most once a station per cooldown, however busy its pushes.
+        assertFalse(RailPush.topUpDue(now + 50 * m, now + 50 * m, lastTopUpMs = now - 5 * m, nowMs = now))
+        assertTrue(RailPush.topUpDue(now + 50 * m, now + 50 * m, lastTopUpMs = now - 11 * m, nowMs = now))
+        // A clock set back is not a cooldown that never ends.
+        assertTrue(RailPush.topUpDue(now + 50 * m, now + 50 * m, lastTopUpMs = now + 60 * m, nowMs = now))
+        // No train in the push, nothing to judge by.
+        assertFalse(RailPush.topUpDue(null, now + 50 * m, null, now))
+    }
+
+    @Test
+    fun `a push that leaves a calling at board short asks for the full board`() = withStorage { storage ->
+        // St Pancras, "calling at Brighton" (Pixel Fold, 2026-12-19): pushes reach
+        // about 50 minutes, so with no full board since, the widget showed one
+        // Brighton train of three.
+        val now = Clock.System.now()
+        val nowMs = now.toEpochMilliseconds()
+        val sync = SyncPredictionsUseCase(storage)
+        val selection = railSelection(via = listOf(BRIGHTON))
+        val stop = listOf(RailStop(name = "Brighton", id = BRIGHTON, st = "11:30"))
+        val trains = (1..12).map { rail("Brighton", now + (it * 5).minutes, now + (it * 5).minutes, "ON_TIME", "TL-$it", callsAt = listOf(BRIGHTON)).copy(stops = stop) }
+        fun pushOf(n: Int) = payload(trains.take(n).map { it.copy(stops = null) }).copy(trimmed = true)
+
+        // The first push to a board holding nothing: fetch it whole.
+        val first = pushOf(3)
+        runBlocking { sync.execute(first, selection) }
+        assertTrue(sync.railTopUpDue(first, selection, lastTopUpMs = null, nowMs = nowMs))
+
+        // The full board (an hour), then a push of the next 15 minutes: plenty held.
+        val full = payload(trains)
+        runBlocking { sync.execute(full, selection) }
+        assertFalse(sync.railTopUpDue(full, selection, null, nowMs), "a full board is never a reason")
+        val near = pushOf(3)
+        runBlocking { sync.execute(near, selection) }
+        assertFalse(sync.railTopUpDue(near, selection, null, nowMs))
+
+        // A push reaching 50 of the 60 minutes held: the board is about to run short.
+        val far = pushOf(10)
+        runBlocking { sync.execute(far, selection) }
+        assertTrue(sync.railTopUpDue(far, selection, null, nowMs))
+        assertFalse(sync.railTopUpDue(far, selection, lastTopUpMs = nowMs - 60_000L, nowMs = nowMs), "cooling down")
+
+        // TfL boards never.
+        val tfl = selection.copy(mode = "tube", line = "victoria", direction = "outbound")
+        assertFalse(sync.railTopUpDue(far, tfl, null, nowMs))
+    }
+
+    @Test
+    fun `a train keeps where it calls when a lighter copy of the board arrives`() = withStorage { storage ->
+        val now = Clock.System.now()
+        val stop = listOf(RailStop(name = "Woking", id = WOKING, st = "11:30"))
+        val full = (1..12).map { rail("Guildford", now + (it * 5).minutes, now + (it * 5).minutes, "ON_TIME", "S$it", callsAt = listOf(WOKING, GUILDFORD)).copy(stops = stop) }
+        val selection = railSelection(via = listOf(WOKING))
+        runBlocking { SyncPredictionsUseCase(storage).execute(payload(full), selection) }
+        // The live stream's: times for the next ten only. And one that has lost even the list of stations.
+        val stream = full.mapIndexed { i, p -> if (i < 10) p else p.copy(stops = null, callsAt = if (i == 10) p.callsAt else null) }
+        val kept = runBlocking { SyncPredictionsUseCase(storage).execute(payload(stream), selection) }
+        assertEquals(12, kept.count { it.matchesFilter }, "a calling at board loses nobody")
+        assertTrue(kept.all { it.rail?.stops?.size == 1 }, "and every train sheet keeps its route")
+    }
+
+    @Test
+    fun `a push does not bring back a train the filter hides`() = withStorage { storage ->
+        // St Pancras, "Calling at Brighton", 2026-12-18: the Eurostar's one stop has
+        // no id of ours. Hidden by the full board, it came back with every push,
+        // because the stops were looked up among the SHOWN rows only.
+        val now = Clock.System.now()
+        val paris = rail("Paris Nord", now + 3.minutes, now + 3.minutes, "DELAYED", "ES-1").copy(stops = listOf(RailStop(name = "Paris Nord", st = "10:49")))
+        val woking = rail("Guildford", now + 5.minutes, now + 5.minutes, "ON_TIME", "SW-1", callsAt = listOf(WOKING, GUILDFORD))
+            .copy(stops = listOf(RailStop(name = "Woking", id = WOKING, st = "11:30")))
+        val selection = railSelection(via = listOf(WOKING))
+        fun shown() = storage.getPredictions(WATERLOO, RailMode.ID, RailMode.DIRECTION).map { it.rail?.serviceId }
+        runBlocking { SyncPredictionsUseCase(storage).execute(payload(listOf(paris, woking)), selection) }
+        assertEquals(listOf("SW-1"), shown())
+        // The FCM copy: no stops at all.
+        runBlocking { SyncPredictionsUseCase(storage).execute(payload(listOf(paris, woking).map { it.copy(stops = null) }), selection) }
+        assertEquals(listOf("SW-1"), shown(), "still hidden after a push")
+        val held = storage.getAllPredictions(WATERLOO, RailMode.ID, RailMode.DIRECTION).first { it.rail?.serviceId == "ES-1" }
+        assertEquals(listOf("Paris Nord"), held.rail?.stops?.map { it.name }, "and its route kept for the train sheet")
+    }
+
+    @Test
+    fun `how far ahead the board goes is kept until a full board says otherwise`() = withStorage { storage ->
+        val now = Clock.System.now()
+        val covers = (now + 239.minutes)
+        val trains = (1..3).map { rail("T$it", now + (it * 5).minutes, now + (it * 5).minutes, "ON_TIME", "S$it").copy(stops = listOf(RailStop(name = "Luton", st = "11:30"))) }
+        fun stored() = storage.getRailCoverage(WATERLOO, RailMode.ID, RailMode.DIRECTION)
+        fun sync(p: PredictionsPayload) = runBlocking { SyncPredictionsUseCase(storage).execute(p, railSelection()) }
+        assertNull(stored())
+        sync(payload(trains).copy(coversUntil = covers.toString()))
+        assertEquals(covers.toEpochMilliseconds(), stored())
+        sync(payload(trains.take(2).map { it.copy(stops = null) }))
+        assertEquals(covers.toEpochMilliseconds(), stored(), "a push that dropped a train says nothing about it")
+        sync(payload(emptyList()).copy(coversUntil = (covers + 1.minutes).toString()))
+        assertEquals((covers + 1.minutes).toEpochMilliseconds(), stored(), "an empty board says it too")
+        sync(payload(trains))
+        assertNull(stored(), "a full board that was cut short")
+    }
+
+    @Test
     fun `a TfL sync is untouched by any of this`() = withStorage { storage ->
         val eta = (Clock.System.now() + 3.minutes + 30.seconds).toString()
         val payload = PredictionsPayload(id = "940GZZLUKSX", lines = mapOf("victoria" to LineData("victoria", dirs = mapOf(
@@ -195,6 +361,17 @@ class RailCoreTest {
     )
 
     @Test
+    fun `a train already at a later stop has left`() {
+        // Farringdon, 2026-12-21: "On time" here, its next stop "Departed".
+        val gone = display("Reading", RailInfo(stdMs = at("07:44"), status = "ON_TIME", serviceId = "9",
+            stops = listOf(RailStop(name = "Tottenham Court Road", st = "07:47", at = "07:47"), RailStop(name = "Bond Street", st = "07:49", et = "On time"))))
+        val waiting = display("Reading", RailInfo(stdMs = at("07:44"), status = "ON_TIME", serviceId = "10",
+            stops = listOf(RailStop(name = "Tottenham Court Road", st = "07:47", et = "On time"))))
+        val rows = RailBoard.rows(listOf(gone, waiting), nowMs, syncedAtMs = nowMs - 20_000, policy = BoardPolicy())
+        assertEquals(listOf("10"), rows.map { it.key })
+    }
+
+    @Test
     fun `fresh board reads like the station display`() {
         val rows = RailBoard.rows(board, nowMs, syncedAtMs = nowMs - 20_000, policy = BoardPolicy())
         assertEquals(listOf("07:42", "07:50", "07:53", "07:57", "08:05"), rows.map { it.scheduled }, "UK time, December is GMT")
@@ -206,7 +383,7 @@ class RailCoreTest {
 
     @Test
     fun `stale board withdraws every status but cancelled`() {
-        val rows = RailBoard.rows(board, nowMs, syncedAtMs = nowMs - 6 * 60_000, policy = BoardPolicy())
+        val rows = RailBoard.rows(board, nowMs, syncedAtMs = nowMs - 26 * 60_000, policy = BoardPolicy())
         assertEquals(listOf("", "", "Cancelled", "", ""), rows.map { it.statusLabel })
         assertTrue(rows.filter { it.status != RailStatus.CANCELLED }.all { it.statusStale && it.departsInMin == null })
         assertEquals("07:58", rows[1].expected, "the time itself is kept for the detail sheet, which dates it")
@@ -216,7 +393,7 @@ class RailCoreTest {
     fun `a late train stays while the feed is fresh, and goes by the clock once it is stale`() {
         val late = listOf(display("Guildford", RailInfo(stdMs = at("07:20"), status = "DELAYED", serviceId = "L")))
         assertEquals(1, RailBoard.rows(late, nowMs, syncedAtMs = nowMs - 10_000, policy = BoardPolicy()).size)
-        assertTrue(RailBoard.rows(late, nowMs, syncedAtMs = nowMs - 10 * 60_000, policy = BoardPolicy()).isEmpty())
+        assertTrue(RailBoard.rows(late, nowMs, syncedAtMs = nowMs - 26 * 60_000, policy = BoardPolicy()).isEmpty())
         assertTrue(RailBoard.rows(late, nowMs, syncedAtMs = null, policy = BoardPolicy()).isEmpty(), "never synced counts as stale")
     }
 
@@ -224,8 +401,29 @@ class RailCoreTest {
     fun `summer time and the row cap`() {
         val summer = Instant.parse("2026-07-01T07:15:00Z").toEpochMilliseconds()
         assertEquals("08:15", RailBoard.clock(summer))
-        val many = (0 until 30).map { display("X$it", RailInfo(stdMs = nowMs + it * 60_000L, status = "ON_TIME", serviceId = "$it")) }
-        assertEquals(20, RailBoard.rows(many, nowMs, nowMs, BoardPolicy()).size)
+        val many = (0 until 50).map { display("X$it", RailInfo(stdMs = nowMs + it * 60_000L, status = "ON_TIME", serviceId = "$it")) }
+        assertEquals(40, RailBoard.rows(many, nowMs, nowMs, BoardPolicy()).size, "a busy board keeps two hours of trains, then stops")
+    }
+
+    @Test
+    fun `the iOS widget gets a page a company, each with its stored trains`() {
+        fun t(dest: String, hhmm: String, op: String, id: String) =
+            display(dest, RailInfo(stdMs = at(hhmm), status = "ON_TIME", operatorCode = op, operator = null, serviceId = id))
+        val stored = listOf(
+            t("Brighton", "07:40", "TL", "a"), t("Sheffield", "07:41", "EM", "b"), t("Bedford", "07:45", "TL", "c"),
+            t("Margate", "07:47", "SE", "d"), t("Gatwick Airport", "07:50", "TL", "e"),
+        )
+        val shown = RailBoard.rows(stored, nowMs, nowMs, BoardPolicy())
+        val pages = RailPages.widgetPages(stored, shown)
+        assertEquals(listOf("Thameslink", "East Midlands Railway", "Southeastern"), pages.map { it.title })
+        assertEquals(listOf("co:TL", "co:EM", "co:SE"), pages.map { it.key })
+        assertEquals(listOf("Brighton", "Bedford", "Gatwick Airport"), pages[0].predictions.map { it.destination })
+        assertTrue(pages.all { p -> p.predictions.all { it in stored } }, "the stored rows, for the extension to tick")
+        assertEquals(5, pages.sumOf { it.predictions.size }, "every train on one page")
+
+        val picked = com.stationly.core.util.RailOperators.picked(shown, listOf("EM"))
+        assertEquals(listOf("East Midlands Railway"), RailPages.widgetPages(stored, picked).map { it.title }, "the station's companies apply")
+        assertTrue(RailPages.widgetPages(stored, emptyList()).isEmpty())
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────
@@ -257,6 +455,7 @@ class RailCoreTest {
     )
 
     private companion object {
+        const val BRIGHTON = "9100BRGHTN"
         const val WATERLOO = "9100WATRLMN"
         const val WOKING = "9100WOKING"
         const val GUILDFORD = "9100GUILDFD"

@@ -1,10 +1,13 @@
 package com.stationly.core.usecase
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.stationly.core.model.*
 import com.stationly.core.repository.SqlStorage
 import com.stationly.core.config.BoardPolicyStore
 import com.stationly.core.util.GlobalBoardProcessor
 import com.stationly.core.util.RailFilter
+import com.stationly.core.util.RailPush
 import com.stationly.core.util.MultiLineBoardProcessor
 import com.stationly.core.util.StationlyFormatters
 import kotlinx.coroutines.withContext
@@ -17,6 +20,15 @@ import kotlinx.datetime.Clock
  * Unifies the logic for processing station predictions from both REST and FCM.
  * Handles filtering, formatting, sorting, and persistence.
  */
+/** One lock per rail board for the whole process; see [SyncPredictionsUseCase.execute]. */
+internal object RailSyncLocks {
+    private val guard = Mutex()
+    private val locks = HashMap<String, Mutex>()
+
+    suspend fun forBoard(station: String, line: String, direction: String): Mutex =
+        guard.withLock { locks.getOrPut("$station|${line.lowercase()}|${direction.lowercase()}") { Mutex() } }
+}
+
 class SyncPredictionsUseCase(
     private val sqlStorage: SqlStorage
 ) {
@@ -40,7 +52,19 @@ class SyncPredictionsUseCase(
         // National Rail boards share the storage, sync and stream, and nothing
         // below: no platform grouping, no TfL destination closure, no
         // per-platform cap. See [syncRail].
-        if (RailMode.isRail(selection.mode, selection.line)) return syncRail(payload, selection, syncMs)
+        //
+        // One board at a time, across the whole process: a rail sync reads the
+        // held rows, merges and writes them back, and a push landing between a
+        // top-up's read and write saved its few trains over the forty just
+        // fetched (code review, 2026-12-22). The repositories' own mutexes are
+        // per instance, and the FCM top-up and the flag-on refresh each make
+        // their own. Stamped inside the lock, so a sync that waited does not
+        // date the board earlier than the one it waited for.
+        if (RailMode.isRail(selection.mode, selection.line)) {
+            return RailSyncLocks.forBoard(selection.station, selection.line, selection.direction).withLock {
+                syncRail(payload, selection, Clock.System.now().toEpochMilliseconds())
+            }
+        }
 
         // 1. Extract line data (Loose matching for casing)
         val lineIdLower = selection.line.lowercase()
@@ -159,20 +183,28 @@ class SyncPredictionsUseCase(
      * per train per day; two trains to Reading in the same minute are two rows.
      */
     private fun syncRail(payload: PredictionsPayload, selection: UserSelection, syncMs: Long): List<PredictionDisplay> {
-        val line = payload.lines[RailMode.ID]
-            ?: payload.lines.entries.firstOrNull { it.key.equals(RailMode.ID, ignoreCase = true) }?.value
         // No rail line at all is "nothing known", never "no trains": a real board
         // with no trains still carries the line with an empty list (the shared
         // transform always emits it). So no stamp, and the cached rows stand.
-        if (line == null) return sqlStorage.getPredictions(selection.station, selection.line, selection.direction)
-        val preds = (line.dirs[RailMode.DIRECTION] ?: line.dirs[selection.direction] ?: line.dirs.values.firstOrNull())
-            ?.preds.orEmpty()
+        val preds = railPreds(payload, selection)
+            ?: return sqlStorage.getPredictions(selection.station, selection.line, selection.direction)
 
         val allowed = RailFilter.allowedFor(selection)
+        // The FCM copy carries no stop lists (Syncer RailFcmTrim drops them
+        // first), and the live stream only the next ten trains' (backend
+        // railStream.ts). Keep the ones this device already has for the same
+        // train, so the train sheet's route does not vanish whenever one lands.
+        // And where it calls, or a "calling at" board would lose the train.
+        // Every held row, the hidden ones too: a train is judged by its stops.
+        val held = sqlStorage.getAllPredictions(selection.station, selection.line, selection.direction)
+        val known = held.mapNotNull { it.rail }.filter { it.serviceId.isNotEmpty() }.associateBy { it.serviceId }
 
         val rows = preds.map { pred ->
             val eta = StationlyFormatters.formatETA(pred.eta)
-            val rail = RailInfo.from(pred)
+            val rail = RailInfo.from(pred)?.let { r ->
+                val before = known[r.serviceId]
+                if (before == null) r else r.copy(stops = r.stops.ifEmpty { before.stops }, callsAt = r.callsAt.ifEmpty { before.callsAt })
+            }
             PredictionDisplay(
                 // Not `formatDestination`: it trims at 25 characters for TfL's
                 // narrow column, and "Portsmouth Harbour & Southampton Central"
@@ -189,11 +221,53 @@ class SyncPredictionsUseCase(
         }.distinctBy { it.rail?.serviceId?.ifEmpty { null } ?: "${it.destination}_${it.platform}_${it.targetEpochMs ?: it.eta}" }
             .sortedWith(compareBy({ (it.rail?.stdMs ?: it.targetEpochMs) == null }, { it.rail?.stdMs ?: it.targetEpochMs }))
 
+        // A push (RailPush.isPush) refreshes the head only: the held trains
+        // after its last one stay, so a busy board does not collapse to the
+        // push's few trains every 30 seconds.
+        val isPush = RailPush.isPush(payload, preds)
+        val lastNew = rows.mapNotNull { it.rail?.stdMs ?: it.targetEpochMs }.maxOrNull()
+        val merged = if (isPush && lastNew != null) {
+            val ids = rows.mapNotNull { it.rail?.serviceId?.ifEmpty { null } }.toSet()
+            rows + held.filter { h ->
+                val t = h.rail?.stdMs ?: h.targetEpochMs
+                t != null && t > lastNew && h.rail?.serviceId !in ids
+            }
+        } else rows
+
         val cap = BoardPolicyStore.current.railRowCap
-        val kept = rows.filter { it.matchesFilter }.take(cap) + rows.filterNot { it.matchesFilter }.take(cap)
+        val kept = merged.filter { it.matchesFilter }.take(cap) + merged.filterNot { it.matchesFilter }.take(cap)
 
         sqlStorage.savePredictions(selection.station, selection.line, selection.direction, kept, syncMs)
-        sqlStorage.saveSyncTimestamp(selection.station, selection.line, selection.direction, syncMs, payload.messages)
+        // A push that had to drop trains says nothing of how far ahead it goes;
+        // the board it was merged into still goes as far as it did.
+        val covers = payload.coversUntil?.let(StationlyFormatters::parseTargetEpochMs)
+            ?: if (isPush) sqlStorage.getRailCoverage(selection.station, selection.line, selection.direction) else null
+        sqlStorage.saveSyncTimestamp(selection.station, selection.line, selection.direction, syncMs, payload.messages, covers)
         return kept
+    }
+
+    /** The rail trains in [payload], or null when it carries no rail line at all. */
+    private fun railPreds(payload: PredictionsPayload, selection: UserSelection): List<PredictionItem>? {
+        val line = payload.lines[RailMode.ID]
+            ?: payload.lines.entries.firstOrNull { it.key.equals(RailMode.ID, ignoreCase = true) }?.value
+            ?: return null
+        return (line.dirs[RailMode.DIRECTION] ?: line.dirs[selection.direction] ?: line.dirs.values.firstOrNull())
+            ?.preds.orEmpty()
+    }
+
+    /**
+     * Whether [payload], just synced into [selection]'s rail board, was a push
+     * that leaves the board short, so the full board should be fetched now
+     * ([RailPush.topUpDue]). False for TfL boards and for full boards.
+     * [lastTopUpMs] is when this station was last topped up.
+     */
+    fun railTopUpDue(payload: PredictionsPayload, selection: UserSelection, lastTopUpMs: Long?, nowMs: Long): Boolean {
+        if (!RailMode.isRail(selection.mode, selection.line)) return false
+        val preds = railPreds(payload, selection) ?: return false
+        if (!RailPush.isPush(payload, preds)) return false
+        val pushEnd = preds.mapNotNull { RailInfo.from(it)?.stdMs ?: StationlyFormatters.parseTargetEpochMs(it.eta) }.maxOrNull()
+        val boardEnd = sqlStorage.getAllPredictions(selection.station, selection.line, selection.direction)
+            .mapNotNull { it.rail?.stdMs ?: it.targetEpochMs }.maxOrNull()
+        return RailPush.topUpDue(pushEnd, boardEnd, lastTopUpMs, nowMs)
     }
 }

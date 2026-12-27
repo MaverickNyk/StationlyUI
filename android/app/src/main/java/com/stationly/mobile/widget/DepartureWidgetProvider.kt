@@ -229,12 +229,13 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 AppWidgetManager.INVALID_APPWIDGET_ID,
             )
             val delta = intent.getIntExtra(EXTRA_PLATFORM_DELTA, 1)
+            val from = intent.getStringExtra(EXTRA_PLATFORM_FROM)
             if (id == AppWidgetManager.INVALID_APPWIDGET_ID) return
             val pendingResult = goAsync()
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
                     com.stationly.core.config.SduiConfig.ensureLoaded()
-                    runCatching { stepPlatform(context, id, delta) }
+                    runCatching { stepPlatform(context, id, delta, from) }
                 } finally {
                     pendingResult.finish()
                 }
@@ -598,6 +599,13 @@ class DepartureWidgetProvider : AppWidgetProvider() {
 
         /** +1 or -1, carried on [ACTION_PLATFORM_STEP]. */
         const val EXTRA_PLATFORM_DELTA = "platform_delta"
+
+        /**
+         * The block the pressed arrow was drawn on, where the widget turns its
+         * own pages: the launcher does the turning, so only the arrow knows
+         * which page was showing. Absent, the step is from the stored page.
+         */
+        const val EXTRA_PLATFORM_FROM = "platform_from"
 
         /**
          * How long an in-flight refresh may be assumed alive before a new tap
@@ -1067,6 +1075,13 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             val boardSelections = selections.filter { it.groupingId == boundTo }
             val nowMs = System.currentTimeMillis()
 
+            // A National Rail station shares the widget's frame and none of the
+            // TfL pipeline below it. See WidgetRail.
+            if (com.stationly.core.model.RailMode.isRail(selection.mode, selection.line)) {
+                renderRail(context, appWidgetManager, appWidgetId, selection, boardSelections, nowMs, motion, fromPage)
+                return
+            }
+
             // Rows per platform: three, unless this station asks for more.
             //
             // This briefly varied with the widget's HEIGHT — 2 on a short one, 4
@@ -1102,7 +1117,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // The widget's own settings, NOT the board's. Changing a widget must
             // not change the card inside the app — see WidgetSettings.
             val widgetPin = WidgetSettings.pinOf(context, appWidgetId)
-            val widgetNav = WidgetSettings.navOf(context, appWidgetId)
+            val paging = WidgetSettings.pagingOf(context, appWidgetId, rail = false)
             // FIXED, and not the board's `rowsPerPlatform`.
             //
             // A widget that changes height is a widget that moves everything
@@ -1207,7 +1222,8 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 mode = selection.mode,
                 boundSelection = selection,
                 boardRows = boardRows,
-                platformNav = widgetNav,
+                platformNav = paging.nav,
+                turnMs = turnMsFor(context, paging),
                 // The page holding the block this widget was on, wherever that
                 // block sorts today; the stored index only if it has gone.
                 platformPage = com.stationly.core.util.PlatformPages.resolve(
@@ -1221,10 +1237,62 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 // The spinner's own redraw must not spend the tap's animation:
                 // the roll belongs to the redraw that brings the NEW rows, not
                 // the one drawn the instant the button was pressed.
-                motion = if (appWidgetId in refreshingIds) WidgetMotion.NONE
-                    else WidgetMotion.consumeRefresh(context, appWidgetId)
-                    .let { armed -> motion ?: armed },
+                motion = motionFor(context, appWidgetId, motion),
                 fromPage = fromPage,
+            )
+        }
+
+        /**
+         * How long each page shows before the widget turns to the next by itself,
+         * or null when it waits for an arrow. With a screen reader on it always
+         * waits: a page that changes while it is being read out is lost.
+         */
+        private fun turnMsFor(context: Context, paging: WidgetPaging): Long? {
+            val reader = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+            return com.stationly.core.config.BoardPolicyStore.current.widgetTurnMs
+                .takeIf { paging.turnsItself && reader?.isTouchExplorationEnabled != true }
+        }
+
+        /** The motion this redraw plays: the caller's, else one a refresh press left owed. */
+        private fun motionFor(context: Context, appWidgetId: Int, asked: WidgetMotion?): WidgetMotion =
+            if (appWidgetId in refreshingIds) WidgetMotion.NONE
+            else WidgetMotion.consumeRefresh(context, appWidgetId).let { armed -> asked ?: armed }
+
+        /** [renderWidget] for a National Rail station. */
+        private fun renderRail(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            selection: UserSelection,
+            boards: List<UserSelection>,
+            nowMs: Long,
+            motion: WidgetMotion?,
+            fromPage: Int?,
+        ) {
+            val paging = WidgetSettings.pagingOf(context, appWidgetId, rail = true)
+            val rail = WidgetRail.load(boards, paging.nav, nowMs, HomeConfigStore.read(context))
+            updateAppWidget(
+                context = context,
+                appWidgetManager = appWidgetManager,
+                appWidgetId = appWidgetId,
+                stationName = selection.stationName,
+                hasLoadedData = rail.boardRows.isNotEmpty(),
+                lastUpdatedMs = rail.syncedAtMs ?: nowMs,
+                isBound = true,
+                hasAnyBoard = true,
+                mode = selection.mode,
+                boundSelection = selection,
+                boardRows = rail.boardRows,
+                platformNav = paging.nav,
+                turnMs = turnMsFor(context, paging),
+                platformPage = PlatformPages.resolve(
+                    rail.boardRows,
+                    WidgetPageStore.blockOf(context, appWidgetId),
+                    WidgetPageStore.pageOf(context, appWidgetId),
+                ),
+                motion = motionFor(context, appWidgetId, motion),
+                fromPage = fromPage,
+                rail = rail,
             )
         }
 
@@ -1263,16 +1331,25 @@ class DepartureWidgetProvider : AppWidgetProvider() {
          * as far as the system is concerned — `FLAG_UPDATE_CURRENT` would then
          * make both chevrons carry whichever delta was registered last, and the
          * widget would step one way whichever arrow you pressed.
+         *
+         * [from] is the block of the page the arrow is drawn on, for a widget
+         * that turns its own pages ([EXTRA_PLATFORM_FROM]). It goes in the data
+         * as well, which does tell two PendingIntents apart.
          */
         private fun platformStepIntent(
             context: Context,
             appWidgetId: Int,
             delta: Int,
+            from: String? = null,
         ): android.app.PendingIntent {
             val intent = Intent(context, DepartureWidgetProvider::class.java).apply {
                 action = ACTION_PLATFORM_STEP
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 putExtra(EXTRA_PLATFORM_DELTA, delta)
+                if (from != null) {
+                    putExtra(EXTRA_PLATFORM_FROM, from)
+                    data = android.net.Uri.fromParts("widget-page", from, null)
+                }
             }
             return android.app.PendingIntent.getBroadcast(
                 context,
@@ -1316,9 +1393,14 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             boundTo: String,
             rowCap: Int,
             pin: com.stationly.core.model.user.BoardPin? = null,
+            /** Rail only, whose pages and list are cut differently. */
+            nav: PlatformNav = PlatformNav.STEP,
         ): List<com.stationly.core.util.MultiLineBoardProcessor.Row> {
             val nowMs = System.currentTimeMillis()
             val all = selections.filter { it.groupingId == boundTo }
+            if (com.stationly.core.model.RailMode.isRail(selection.mode, selection.line)) {
+                return WidgetRail.load(all, nav, nowMs).boardRows
+            }
             val notices = noticesFor(all, nowMs)
             val boards = all.filterNot { notices[it]?.hides == true }
             return com.stationly.core.util.MultiLineBoardProcessor.rowsFrom(
@@ -1403,7 +1485,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
          * which is sitting on somebody's home screen showing a platform they
          * chose.
          */
-        private fun stepPlatform(context: Context, appWidgetId: Int, delta: Int) {
+        private fun stepPlatform(context: Context, appWidgetId: Int, delta: Int, from: String? = null) {
             val boundTo = WidgetBindingStore.boundStation(context, appWidgetId, WidgetBindingStore.currentUid()) ?: return
             val selections = com.stationly.core.platform.Platform.sqlStorage.getAllSelections()
             val selection = selections.firstOrNull { it.groupingId == boundTo } ?: return
@@ -1411,6 +1493,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 selections, selection, boundTo,
                 ROWS_PER_PLATFORM,
                 WidgetSettings.pinOf(context, appWidgetId),
+                PlatformNav.STEP,
             )
             val pageCount = PlatformPages.count(rows)
             if (pageCount <= 1) return
@@ -1418,7 +1501,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // from a position the blocks may have sorted away from.
             val current = PlatformPages.resolve(
                 rows,
-                WidgetPageStore.blockOf(context, appWidgetId),
+                from ?: WidgetPageStore.blockOf(context, appWidgetId),
                 WidgetPageStore.pageOf(context, appWidgetId),
             )
             val next = PlatformPages.step(current, delta, pageCount)
@@ -1561,6 +1644,8 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             platformNav: PlatformNav = PlatformNav.SCROLL,
             /** Which platform a STEP widget is parked on. Ignored when scrolling. */
             platformPage: Int = 0,
+            /** How long each page shows before the next comes by itself; null waits for an arrow. */
+            turnMs: Long? = null,
             /**
              * Whether this redraw moves anything, and how — see [WidgetMotion].
              *
@@ -1579,6 +1664,12 @@ class DepartureWidgetProvider : AppWidgetProvider() {
              * the same board turning over in place.
              */
             fromPage: Int? = null,
+            /** Set for a National Rail station, whose [boardRows] are [WidgetRail]'s. */
+            rail: WidgetRail? = null,
+            /** Draw at this size in dp, whatever the launcher gave the widget: for a sample. */
+            sizeDp: Pair<Int, Int>? = null,
+            /** Who gets the drawing. The launcher, unless it is a sample. */
+            deliver: (RemoteViews) -> Unit = { push(context, appWidgetManager, appWidgetId, it) },
         ) {
             // ── One platform at a time, when the station asks for it ────────
             //
@@ -1595,15 +1686,21 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // drops one.
             val pageCount = boardRows?.let { PlatformPages.count(it) } ?: 0
             val stepping = platformNav == PlatformNav.STEP && pageCount > 1
+            // A rail station of one page is still a page: under the same bar, its
+            // company's mark in the same place, just with no arrows and no "1/1"
+            // (St Pancras on "Calling at Brighton", 2026-12-18: the paged widgets
+            // wore the Thameslink mark and this one spelled the name in a row).
+            val titled = !stepping && rail != null && platformNav == PlatformNav.STEP && pageCount == 1
+            // Laid out as pages: the bar on top, a fixed number of rows under it.
+            val paged = stepping || titled
+            // Every page in the widget at once, for the launcher to turn. An
+            // arrow is answered by the still board and its slide, exactly as on
+            // a widget that only has arrows; the turning starts again, with a
+            // whole turn for the page they chose, once the slide is over.
+            val slides = motion == WidgetMotion.NEXT || motion == WidgetMotion.PREV
+            val turning = stepping && turnMs != null && !slides
             val safePage = PlatformPages.clamp(platformPage, pageCount)
             val pagedRows = PlatformPages.page(boardRows.orEmpty(), safePage)
-            // `bodyPadded`, not `body`: the bar between the chevrons already
-            // names the platform (so the header comes off), and every page is
-            // the same height (so the widget does not resize as you step).
-            val drawnRows =
-                if (stepping) PlatformPages.bodyPadded(pagedRows, ROWS_PER_PLATFORM)
-                else boardRows
-
             // Says what it DREW, not just how many rows it had.
             //
             // "with 6 departures" was true of a widget showing one platform and
@@ -1617,8 +1714,9 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             android.util.Log.d(
                 "Widget",
                 "Updating widget $appWidgetId for $stationName with " +
-                    "${predictions.size} departures" +
-                    (platformCount?.let { " across $it platform(s)" } ?: "") +
+                    (if (rail != null) "${pagedRows.count { it is com.stationly.core.util.MultiLineBoardProcessor.Row.Departure }} rail departures on this page"
+                    else "${predictions.size} departures") +
+                    (platformCount?.let { " across $it ${if (rail != null) "page(s)" else "platform(s)"}" } ?: "") +
                     if (!isBound) " (UNBOUND)" else "",
             )
 
@@ -1641,31 +1739,54 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             //
             // The Android counterpart of iOS's per-family BoardMetrics. See
             // WidgetSize. Medium is the XML defaults, so a 4x2 is unchanged.
-            val (widgetWidthDp, widgetHeightDpMeasured) = WidgetSize.measured(context, widgetOptions)
+            // Rail lays its columns and its number of trains out by size, so a
+            // redraw behind a sideways video must not use the sideways one.
+            val upright = rail != null && WidgetSize.homeStaysUpright(context)
+            val (widgetWidthDp, widgetHeightDpMeasured) = sizeDp ?: WidgetSize.measured(context, widgetOptions, upright)
             val fontScale = context.resources.configuration.fontScale
-            val trustHeight = WidgetSize.trustsHeight(context)
+            val trustHeight = sizeDp != null || upright || WidgetSize.trustsHeight(context)
             val widgetSize = WidgetSize.of(
                 widgetWidthDp, widgetHeightDpMeasured, fontScale,
-                pager = stepping, trustHeight = trustHeight, sdk = android.os.Build.VERSION.SDK_INT,
+                pager = paged, trustHeight = trustHeight, sdk = android.os.Build.VERSION.SDK_INT,
             )
             // Rows that cannot scroll, sized to what is really left for them.
             val sdk = android.os.Build.VERSION.SDK_INT
             fun fixedRowSp(rows: Int, pager: Boolean, status: Boolean) =
                 if (!trustHeight) widgetSize.row
                 else widgetSize.fixedRowSp(widgetHeightDpMeasured, fontScale, rows, pager, status, sdk)
-            val dropsStatus = stepping && trustHeight && widgetHeightDpMeasured > 0 &&
+            val dropsStatus = paged && trustHeight && widgetHeightDpMeasured > 0 &&
                 widgetSize.dropsStatus(widgetHeightDpMeasured, fontScale, ROWS_PER_PLATFORM, pager = true, sdk = sdk)
-            val pageRowSp = fixedRowSp(ROWS_PER_PLATFORM, pager = true, status = !dropsStatus)
+            // Three a platform, always; a rail page takes as many as fit (trainsPerPage).
+            val rowsPerPage = if (rail == null || !trustHeight) ROWS_PER_PLATFORM
+                else WidgetRail.trainsPerPage(widgetHeightDpMeasured, widgetSize, fontScale, pager = paged)
+            val pageRowSp = fixedRowSp(rowsPerPage, pager = true, status = !dropsStatus)
+            val railColumns = rail?.let {
+                WidgetRail.columns(
+                    context, widgetWidthDp.takeIf { it > 0 } ?: FALLBACK_WIDTH_DP,
+                    if (paged) pageRowSp else widgetSize.row, rail.boardRows,
+                )
+            }
+            val drawnRows = when {
+                // `bodyPadded`, not `body`: the bar between the chevrons already
+                // names the platform (so the header comes off), and every page is
+                // the same height (so the widget does not resize as you step).
+                paged -> PlatformPages.bodyPadded(pagedRows, rowsPerPage)
+                rail != null -> com.stationly.core.util.RailPages.filled(boardRows.orEmpty(), rowsPerPage)
+                else -> boardRows
+            }
             val sp = android.util.TypedValue.COMPLEX_UNIT_SP
             views.setTextViewTextSize(R.id.line_name, sp, widgetSize.station)
-            views.setTextViewTextSize(R.id.platform_pager_title, sp, widgetSize.platform)
-            views.setTextViewTextSize(R.id.platform_pager_count, sp, widgetSize.pagerCount)
             views.setTextViewTextSize(R.id.status_severity, sp, widgetSize.status)
             views.setTextViewTextSize(R.id.status_reason, sp, widgetSize.status)
             views.setTextViewTextSize(R.id.status_separator, sp, widgetSize.status)
             applyRowPadding(context, views, widgetSize)
             views.setTextViewTextSize(R.id.clock, sp, widgetSize.clock)
             views.setTextViewTextSize(R.id.last_updated_timer, sp, widgetSize.ago)
+            // Over trains told by the clock, the clock is the railway's: London
+            // time wherever the phone is, as on the rail board in the app. A
+            // phone in India read 17:21 over the 11:50 to Woking (2026-12-16).
+            // Null is the phone's own zone, every other board's.
+            views.setString(R.id.clock, "setTimeZone", if (rail != null) com.stationly.core.util.RailBoard.LONDON_ZONE else null)
             // Compact drops the wall clock, as iOS small does: the status bar
             // already says the time, and the "ago" timer, which nothing else on
             // the phone says, gets the footer.
@@ -1693,6 +1814,13 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // both edges, which is what clipped the roundel on a 2x2.
             val stationTextDp = (headerWidthDp - stationStartDp - stationEndDp - stationIconDp -
                 STATION_ICON_GAP_DP - STATION_SLACK_DP).coerceAtLeast(24f)
+            // A rail station by a shorter name before it is cut off: "St
+            // Pancras International", not "London St Pancras Internat...".
+            val shownName = if (rail == null) stationName else WidgetText.firstThatFits(
+                context, com.stationly.core.util.RailOneLine.placeVariants(stationName),
+                widgetSize.station, bold = true, availableDp = stationTextDp,
+            )
+            views.setTextViewText(R.id.line_name, shownName)
             views.setInt(
                 R.id.line_name, "setMaxWidth",
                 (stationTextDp * context.resources.displayMetrics.density).toInt(),
@@ -1701,12 +1829,14 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 val dip = android.util.TypedValue.COMPLEX_UNIT_DIP
                 views.setViewLayoutWidth(R.id.mode_icon, stationIconDp, dip)
                 views.setViewLayoutHeight(R.id.mode_icon, stationIconDp, dip)
-                // Flush left: give the slack to the END margin, so the centred
-                // block lands at the start.
-                val nameDp = WidgetText.widthDp(context, stationName, widgetSize.station, bold = true)
+                // Flush left on compact: see StationLockup for the margin that
+                // puts a centred block at the start, and why it is not "all the
+                // slack" (2026-12-18: that pushed a short name off the edge).
+                val nameDp = WidgetText.widthDp(context, shownName, widgetSize.station, bold = true)
                     .coerceAtMost(stationTextDp)
+                val blockDp = nameDp + if (hasSelection && resolvedMode != null) stationIconDp + STATION_ICON_GAP_DP else 0f
                 val endDp = if (widgetSize.centresStation) stationEndDp
-                    else stationEndDp + (stationTextDp - nameDp).coerceAtLeast(0f)
+                    else StationLockup.flushStartEndMarginDp(headerWidthDp - STATION_SLACK_DP, blockDp, stationStartDp)
                 views.setViewLayoutMargin(R.id.station_lockup, RemoteViews.MARGIN_START, stationStartDp, dip)
                 views.setViewLayoutMargin(R.id.station_lockup, RemoteViews.MARGIN_END, endDp, dip)
             }
@@ -1753,17 +1883,27 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(R.id.status_container, android.view.View.VISIBLE)
             views.setViewVisibility(R.id.last_updated_timer, if (showsBoard) android.view.View.VISIBLE else android.view.View.INVISIBLE)
 
-            if (showsBoard) {
+            if (showsBoard && rail?.paused == true) {
+                // National Rail switched off: nothing is being updated, so no
+                // count. A format with no %s is shown as it is, stopped.
+                views.setChronometer(R.id.last_updated_timer, SystemClock.elapsedRealtime(), com.stationly.app.ui.util.RailCopy.PAUSED_FOOTER, false)
+                views.setTextColor(R.id.last_updated_timer, com.stationly.core.util.StaleColor.GREY)
+                scheduleEtaTickWatchdog(context)
+            } else if (showsBoard) {
                 // "X ago" = time since the backend gave us this data, NOT
                 // since this widget redraw fired. Anchor the chronometer
                 // base so its zero point sits at the wall-clock moment
                 // the SQL row was persisted.
                 val ageMs = (System.currentTimeMillis() - lastUpdatedMs).coerceAtLeast(0L)
+                // From an hour, in hours ("23h 2m ago"), as home says it: the
+                // chronometer would count "23:02:14". A format with no %s is
+                // shown as it is, stopped; the minute watchdog redraws it.
+                val hours = ageMs >= 60 * 60_000L
                 views.setChronometer(
                     R.id.last_updated_timer,
                     SystemClock.elapsedRealtime() - ageMs,
-                    "%s ago",
-                    true,
+                    if (hours) StationlyFormatters.formatAgo(ageMs) else "%s ago",
+                    !hours,
                 )
                 // Paint the chronometer colour for the data's true age.
                 // The watchdog (`scheduleEtaTickWatchdog` below) re-renders
@@ -1779,7 +1919,9 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 // disagree on colour at any wall-clock moment.
                 views.setTextColor(
                     R.id.last_updated_timer,
-                    com.stationly.core.util.StaleColor.colorForAge(ageMs),
+                    // A rail board has its own, longer ladder: the Syncer
+                    // sends an unchanged one only every 15 minutes.
+                    com.stationly.core.util.StaleColor.colorForAge(ageMs, rail = rail != null),
                 )
                 // Re-arm the watchdog. Whatever path got us here (FCM
                 // push, manual refresh, prior watchdog fire), we just
@@ -1798,12 +1940,29 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.status_container, android.view.View.GONE)
             } else {
                 views.setViewVisibility(R.id.status_container, android.view.View.VISIBLE)
+                // Rail has no line status to report: one scrolling line, with a
+                // warning sign when the station itself is saying something.
+                // Written both ways every time, as `reapply` keeps the last render's.
+                // Turning pages share one strip, about the whole station: a line
+                // that began again with every page would never be read to its end.
+                // Shared, it names where its train goes: it is under other pages too.
+                val sharedStrip = paged && turnMs != null
+                val railStrip = rail?.strip(if (paged && !sharedStrip) pagedRows else boardRows.orEmpty(), shared = sharedStrip)
+                views.setViewVisibility(R.id.status_separator, if (railStrip == null) android.view.View.VISIBLE else android.view.View.GONE)
+                views.setViewVisibility(
+                    R.id.status_severity,
+                    if (railStrip == null || railStrip.warns) android.view.View.VISIBLE else android.view.View.GONE,
+                )
                 val rowSeverity = stationStrip?.first ?: lineStatusSeverity
                 views.setTextViewCompoundDrawablesRelative(
-                    R.id.status_severity, if (stationStrip != null) R.drawable.ic_board_warning else 0, 0, 0, 0,
+                    R.id.status_severity,
+                    if (stationStrip != null || railStrip?.warns == true) R.drawable.ic_board_warning else 0, 0, 0, 0,
                 )
                 views.setInt(R.id.status_severity, "setMaxLines", if (stationStrip != null) 1 else Int.MAX_VALUE)
-                if (rowSeverity != null) {
+                if (railStrip != null) {
+                    views.setTextViewText(R.id.status_severity, "")
+                    views.setTextViewText(R.id.status_reason, railStrip.text)
+                } else if (rowSeverity != null) {
                     views.setTextViewText(R.id.status_severity, rowSeverity)
                     views.setTextViewText(R.id.status_reason, StationlyFormatters.formatStatusReason(stationStrip?.second ?: lineStatusReason ?: ""))
                 } else {
@@ -1935,59 +2094,93 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // ── The platform pager bar ───────────────────────────────────────
             //
             // Hidden entirely unless this widget is stepping AND has somewhere
-            // to step to. When it is shown the collection below holds one
-            // platform, so the bar is the only thing naming which.
-            if (stepping) {
-                views.setViewVisibility(R.id.platform_pager, android.view.View.VISIBLE)
-                val pagerChromeDp = applyPagerChrome(context, views, compact = widgetSize.isCompact)
-                // "2/3" rather than dots: a RemoteViews cannot draw a pager
-                // indicator without a view per dot, and the number says the
-                // same thing in less space on a control this size. Shown at
-                // EVERY size and never squeezed (iOS): the title gives way.
-                val pageMarker = "${safePage + 1}/$pageCount"
-                views.setTextViewText(R.id.platform_pager_count, pageMarker)
-                val markerDp = WidgetText.widthDp(context, pageMarker, widgetSize.pagerCount, bold = true) +
+            // to step to, or is a rail station of one page ([titled]: the bar
+            // names its company, with no arrows). When it is shown the
+            // collection below holds one platform, so the bar is the only
+            // thing naming which.
+            /** One page's bar: its name (or its company's mark), its place among the pages, and the arrows. */
+            fun drawBar(bar: RemoteViews, page: List<com.stationly.core.util.MultiLineBoardProcessor.Row>, index: Int, from: String?) {
+                val pagerChromeDp = applyPagerChrome(context, bar, compact = widgetSize.isCompact)
+                // No arrows on a page with nowhere to turn to. INVISIBLE, not
+                // GONE: the title stays centred where a paged widget's is.
+                // Written both ways every time, as `reapply` keeps the last render's.
+                val arrows = if (stepping) android.view.View.VISIBLE else android.view.View.INVISIBLE
+                bar.setViewVisibility(R.id.btn_platform_prev, arrows)
+                bar.setViewVisibility(R.id.btn_platform_next, arrows)
+                // Small dots, the page showing lit, as the home board and the
+                // screensaver show them (owner, 2026-12-24): one text of dot
+                // glyphs coloured per dot, since a RemoteViews has no view per
+                // dot. Past [WidgetDots.MOST] pages, "2/9", which stays short.
+                // Shown at EVERY size and never squeezed (iOS): the title gives way.
+                val dotted = stepping && pageCount <= WidgetDots.MOST
+                val markerSp = if (dotted) widgetSize.pagerCount * WidgetDots.SCALE else widgetSize.pagerCount
+                val pageMarker: CharSequence = when {
+                    !stepping -> ""
+                    dotted -> WidgetDots.of(context, index, pageCount)
+                    else -> "${index + 1}/$pageCount"
+                }
+                bar.setTextViewText(R.id.platform_pager_count, pageMarker)
+                bar.setTextViewTextSize(R.id.platform_pager_count, sp, markerSp)
+                bar.setContentDescription(R.id.platform_pager_count, if (stepping) "Page ${index + 1} of $pageCount" else null)
+                bar.setViewVisibility(R.id.platform_pager_count, if (stepping) android.view.View.VISIBLE else android.view.View.GONE)
+                val markerDp = if (!stepping) 0f else WidgetText.widthDp(context, pageMarker.toString(), markerSp, bold = true) +
                     PAGER_COUNT_GAP_DP
                 // The ladder from its short rung (the pager always shows the
                 // short forms, S019: "DLR Plat. 9", as the in-app board prints
                 // it), narrowed further when the arrows and the marker leave
                 // too little room, and shrunk to 70% as a last resort, as
                 // iOS's pager header does.
+                val titleRoomDp = (widgetWidthDp.takeIf { it > 0 }
+                    ?.minus(pagerChromeDp + markerDp + HEADER_SLACK_DP)) ?: 0f
                 val pagerTitle = WidgetText.fit(
                     context,
-                    com.stationly.core.util.MultiLineBoardProcessor
-                        .headerVariants(PlatformPages.title(pagedRows)).drop(1)
-                        .ifEmpty { listOf(PlatformPages.compactTitle(pagedRows)) },
+                    if (rail != null) com.stationly.core.util.RailPages.headingVariants(PlatformPages.title(page))
+                    else com.stationly.core.util.MultiLineBoardProcessor
+                        .headerVariants(PlatformPages.title(page)).drop(1)
+                        .ifEmpty { listOf(PlatformPages.compactTitle(page)) },
                     widgetSize.platform, bold = true,
-                    availableDp = (widgetWidthDp.takeIf { it > 0 }
-                        ?.minus(pagerChromeDp + markerDp + HEADER_SLACK_DP)) ?: 0f,
+                    availableDp = titleRoomDp,
                 )
-                views.setTextViewText(R.id.platform_pager_title, pagerTitle.text)
-                views.setTextViewTextSize(R.id.platform_pager_title, sp, pagerTitle.sp)
-                views.setOnClickPendingIntent(
-                    R.id.btn_platform_prev,
-                    platformStepIntent(context, appWidgetId, delta = -1),
+                // A train company's page wears its wordmark in the board's amber
+                // (as the home board's tabs do), or its name where it has none.
+                val mark = if (rail == null) null else WidgetRail.mark(
+                    context, com.stationly.core.util.RailPages.companyOf(PlatformPages.key(page)),
+                    titleSp = widgetSize.platform,
+                    maxWidthDp = titleRoomDp.takeIf { it > 0f }?.coerceAtMost(WidgetRail.MARK_MAX_DP) ?: WidgetRail.MARK_MAX_DP,
                 )
-                views.setOnClickPendingIntent(
-                    R.id.btn_platform_next,
-                    platformStepIntent(context, appWidgetId, delta = 1),
-                )
-                // The bigger chevron targets, only while the bar is showing.
-                views.setViewVisibility(R.id.zone_platform_prev, android.view.View.VISIBLE)
-                views.setViewVisibility(R.id.zone_platform_next, android.view.View.VISIBLE)
-                views.setOnClickPendingIntent(
-                    R.id.zone_platform_prev,
-                    platformStepIntent(context, appWidgetId, delta = -1),
-                )
-                views.setOnClickPendingIntent(
-                    R.id.zone_platform_next,
-                    platformStepIntent(context, appWidgetId, delta = 1),
-                )
-            } else {
-                views.setViewVisibility(R.id.platform_pager, android.view.View.GONE)
-                views.setViewVisibility(R.id.zone_platform_prev, android.view.View.GONE)
-                views.setViewVisibility(R.id.zone_platform_next, android.view.View.GONE)
+                if (mark != null) {
+                    bar.setImageViewBitmap(R.id.platform_pager_logo, mark)
+                    bar.setContentDescription(R.id.platform_pager_logo, PlatformPages.title(page))
+                }
+                bar.setViewVisibility(R.id.platform_pager_logo, if (mark != null) android.view.View.VISIBLE else android.view.View.GONE)
+                bar.setTextViewText(R.id.platform_pager_title, if (mark != null) "" else pagerTitle.text)
+                bar.setTextViewTextSize(R.id.platform_pager_title, sp, pagerTitle.sp)
+                val turns = if (rail != null) "page" else "platform"
+                bar.setContentDescription(R.id.btn_platform_prev, "Previous $turns")
+                bar.setContentDescription(R.id.btn_platform_next, "Next $turns")
+                bar.setOnClickPendingIntent(R.id.btn_platform_prev, platformStepIntent(context, appWidgetId, delta = -1, from = from))
+                bar.setOnClickPendingIntent(R.id.btn_platform_next, platformStepIntent(context, appWidgetId, delta = 1, from = from))
             }
+
+            /** The bigger targets laid over a page's arrows. */
+            fun drawArrowZones(target: RemoteViews, prev: Int, next: Int, from: String?) {
+                val turns = if (rail != null) "page" else "platform"
+                listOf(Triple(prev, -1, "Previous $turns"), Triple(next, 1, "Next $turns")).forEach { (id, delta, label) ->
+                    target.setContentDescription(id, label)
+                    target.setOnClickPendingIntent(id, platformStepIntent(context, appWidgetId, delta, from))
+                }
+            }
+
+            // The board's own bar and zones: a widget whose pages turn by
+            // themselves has a bar on every page instead (applyTurningPages).
+            val showsBar = paged && !turning
+            views.setViewVisibility(R.id.platform_pager, if (showsBar) android.view.View.VISIBLE else android.view.View.GONE)
+            if (showsBar) drawBar(views, pagedRows, safePage, from = null)
+            val zones = if (showsBar && stepping) android.view.View.VISIBLE else android.view.View.GONE
+            views.setViewVisibility(R.id.zone_platform_prev, zones)
+            views.setViewVisibility(R.id.zone_platform_next, zones)
+            if (showsBar && stepping) drawArrowZones(views, R.id.zone_platform_prev, R.id.zone_platform_next, from = null)
+
             val refreshing = appWidgetId in refreshingIds
             val refreshFailed = RefreshFailures.isFailed(context, boundSelection?.groupingId)
             views.setImageViewResource(
@@ -2014,7 +2207,9 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             val headerAvailDp = (widgetWidthDp.takeIf { it > 0 }?.minus(2 * ROW_TEXT_INSET_DP + HEADER_SLACK_DP)) ?: 0f
             fun fitHeader(header: RemoteViews, text: String) {
                 val fitted = WidgetText.fit(
-                    context, com.stationly.core.util.MultiLineBoardProcessor.headerVariants(text),
+                    context,
+                    if (rail != null) com.stationly.core.util.RailPages.headingVariants(text)
+                    else com.stationly.core.util.MultiLineBoardProcessor.headerVariants(text),
                     widgetSize.platform, bold = true, availableDp = headerAvailDp,
                 )
                 header.setTextViewText(R.id.platform_name, fitted.text)
@@ -2034,7 +2229,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 ?.count { it is com.stationly.core.model.sdui.SduiWidgetComponent.Header }
                 ?: drawnRows?.count { it is com.stationly.core.util.MultiLineBoardProcessor.Row.PlatformHeader }
                 ?: 0
-            val fitsAll = !stepping && ScrollFit.allRowsFit(
+            val fitsAll = !paged && ScrollFit.allRowsFit(
                 rowCountEstimate, widgetHeightDpMeasured, context.resources.configuration.fontScale,
                 rowScale = widgetSize.rowScale, headerCount = headerCountEstimate, size = widgetSize, sdk = sdk,
             )
@@ -2149,16 +2344,18 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                                 rowViews.add(header)
                             }
                             is com.stationly.core.util.MultiLineBoardProcessor.Row.Departure -> {
+                                val train = row.rail
+                                if (train != null && railColumns != null) {
+                                    rowViews.add(WidgetRailRow.views(context, train, widgetSize.row, railColumns, fill = fitsAll))
+                                    return@forEach
+                                }
                                 val dep = newRow(context, rowLayout, widgetSize)
                                 val destination = if (row.linePrefix.isBlank()) row.destination
                                 else row.linePrefix + " " + row.destination
                                 dep.setTextViewText(R.id.destination_text, destination)
                                 dep.setTextViewText(R.id.eta_text, row.eta)
                                 tintDeparted(context, dep, row.departed)
-                                dep.setInt(
-                                    R.id.destination_text, "setGravity",
-                                    android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL,
-                                )
+                                dep.setInt(R.id.destination_text, "setGravity", lineGravity(note = rail != null))
                                 // Tapping a departure opens the app — see the
                                 // template on `rows_list`.
                                 dep.setOnClickFillInIntent(R.id.departure_row_root, Intent())
@@ -2246,9 +2443,25 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                             widgetWidthDp > 0 && WidgetText.widthDp(context, it, messageSp, bold = false) <= widgetWidthDp - 2 * ROW_TEXT_INSET_DP - MESSAGE_SLACK_DP
                         },
                     )
+                } else if (rail?.empty != null) {
+                    // The end of service, a quiet line, companies with no train:
+                    // why a rail board is empty, in the app's own words. The
+                    // station's notice goes under the title where its rows hold
+                    // it, measured as a closure's are; else "The next one will
+                    // show here" (UX review round 2: home and widget said two
+                    // things for one board).
+                    BoardFallbackState(
+                        BoardFallbackKind.valueOf(rail.empty.kind.name),
+                        message = rail.empty.message?.let { m ->
+                            m.title to m.rows {
+                                widgetWidthDp > 0 && WidgetText.widthDp(context, it, messageSp, bold = false) <= widgetWidthDp - 2 * ROW_TEXT_INSET_DP - MESSAGE_SLACK_DP
+                            }
+                        },
+                        warns = rail.empty.warns,
+                    )
                 } else {
                     computeBoardFallbackState(
-                        hasPredictions = predictions.isNotEmpty(),
+                        hasPredictions = if (rail != null) rail.boardRows.isNotEmpty() else predictions.isNotEmpty(),
                         isOnline = NetworkState.isOnline.value,
                         lastUpdatedMs = lastUpdatedMs,
                         nowMs = nowMs,
@@ -2291,26 +2504,69 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 } else rowViews
             }
 
+            // ── Row proportions: the hierarchy at any size (BoardProportions) ──
+            //
+            // Only a board whose rows STRETCH is proportioned. Stepping pages
+            // always stretch (rowsPerPage rows under the pager); the other
+            // containers stretch when they hold a message or everything fits. A
+            // scrolling list keeps natural heights: its rows are fixed and the
+            // space is theirs to scroll through.
+            val paging = paged && finalRowViews === rowViews
+            fun solve(rows: Int, headers: Int) = BoardProportions.solve(
+                heightDp = widgetHeightDpMeasured, size = widgetSize,
+                fontScale = context.resources.configuration.fontScale,
+                rows = rows, headers = headers, pager = paged, status = showsBoard && !(paging && dropsStatus),
+            )
+            val proportions = when {
+                paging -> solve(rows = rowsPerPage, headers = 0)
+                finalRowViews !== rowViews || fitsAll -> {
+                    val headers = finalRowViews.count { it in headerViews }
+                    solve(rows = finalRowViews.size - headers, headers = headers)
+                }
+                else -> null
+            }
             // ── Stepping goes to the flipper, scrolling to the list ─────────
             //
             // Only when there is more than one platform AND real rows to show.
             // A fallback board (no upcoming departures, signal lost) keeps the
             // ordinary path: its rows are a MESSAGE, and cross-fading a message
             // between two identical pages would be motion for its own sake.
-            if (stepping && finalRowViews === rowViews) {
+            views.removeAllViews(R.id.pages_stage)
+            views.setViewVisibility(R.id.pages_stage, android.view.View.GONE)
+            if (paging && turning) {
+                applyTurningPages(
+                    context, views,
+                    pages = PlatformPages.split(boardRows.orEmpty()),
+                    startAt = if (canKeepPages) safePage else turnAt(System.currentTimeMillis(), turnMs ?: 0L, pageCount),
+                    turnMs = turnMs ?: 0L,
+                ) { page, index ->
+                    val from = PlatformPages.key(page)
+                    drawBar(this, page, index, from)
+                    drawArrowZones(this, R.id.turning_zone_prev, R.id.turning_zone_next, from)
+                    sizePage(this, proportions, widgetSize)
+                    addView(
+                        R.id.turning_page_rows,
+                        pageViews(context, page, rowsPerPage, widgetSize, arrivingPageLayout(motion), pageRowSp, railColumns),
+                    )
+                }
+                if (dropsStatus) views.setViewVisibility(R.id.status_container, android.view.View.GONE)
+                if (motion == WidgetMotion.REFRESH) settleAfterRoll(context, appWidgetId)
+            } else if (paging) {
                 applyPagesToFlipper(
                     context = context,
                     views = views,
                     pages = PlatformPages.split(boardRows.orEmpty()),
                     page = safePage,
-                    rowCap = ROWS_PER_PLATFORM,
+                    rowCap = rowsPerPage,
                     motion = motion,
                     fromPage = PlatformPages.clamp(fromPage ?: safePage, pageCount),
                     size = widgetSize,
                     rowSp = pageRowSp,
+                    railColumns = railColumns,
                 )
                 if (dropsStatus) views.setViewVisibility(R.id.status_container, android.view.View.GONE)
-                if (motion == WidgetMotion.REFRESH) settleAfterRoll(context, appWidgetId)
+                // Still again after a roll, and turning again after an arrow's slide.
+                if (motion == WidgetMotion.REFRESH || (slides && turnMs != null)) settleAfterRoll(context, appWidgetId)
             } else if (
                 motion == WidgetMotion.REFRESH &&
                 finalRowViews === rowViews && rowViews.isNotEmpty() &&
@@ -2332,35 +2588,21 @@ class DepartureWidgetProvider : AppWidgetProvider() {
                 applyRowsToWidget(views, finalRowViews, fill = finalRowViews !== rowViews || fitsAll)
             }
 
-            // ── Row proportions: the hierarchy at any size (BoardProportions) ──
-            //
-            // Only a board whose rows STRETCH is proportioned. Stepping pages
-            // always stretch (ROWS_PER_PLATFORM rows under the pager); the other
-            // containers stretch when they hold a message or everything fits. A
-            // scrolling list keeps natural heights: its rows are fixed and the
-            // space is theirs to scroll through.
-            val paging = stepping && finalRowViews === rowViews
-            fun solve(rows: Int, headers: Int) = BoardProportions.solve(
-                heightDp = widgetHeightDpMeasured, size = widgetSize,
-                fontScale = context.resources.configuration.fontScale,
-                rows = rows, headers = headers, pager = stepping, status = showsBoard && !(paging && dropsStatus),
-            )
-            val proportions = when {
-                paging -> solve(rows = ROWS_PER_PLATFORM, headers = 0)
-                finalRowViews !== rowViews || fitsAll -> {
-                    val headers = finalRowViews.count { it in headerViews }
-                    solve(rows = finalRowViews.size - headers, headers = headers)
-                }
-                else -> null
-            }
+            // Turning pages draw their own arrows in the same band, under this
+            // board's refresh zone, so they count as arrows here too.
             applyProportions(views, proportions, widgetSize, stepping)
 
-            // Important: Handle appWidgetId correctly if updating all from invalid
+            deliver(views)
+        }
+
+        /** Send a drawing to the launcher, and to the settings page if it is open on this widget. */
+        private fun push(context: Context, manager: AppWidgetManager, appWidgetId: Int, views: RemoteViews) {
+            // An invalid id means every widget: the initial and the cleared state.
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                appWidgetManager.updateAppWidget(appWidgetId, views)
+                manager.updateAppWidget(appWidgetId, views)
+                WidgetPreviews.drawn(appWidgetId, views)
             } else {
-                val componentName = android.content.ComponentName(context, DepartureWidgetProvider::class.java)
-                appWidgetManager.updateAppWidget(componentName, views)
+                manager.updateAppWidget(android.content.ComponentName(context, DepartureWidgetProvider::class.java), views)
             }
         }
         
@@ -2421,6 +2663,7 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             fromPage: Int,
             size: WidgetSize = WidgetSize.MEDIUM,
             rowSp: Float = size.row,
+            railColumns: com.stationly.core.util.RailColumns? = null,
         ) {
             views.setViewVisibility(R.id.rows_list, android.view.View.GONE)
             views.setViewVisibility(R.id.rows_container, android.view.View.GONE)
@@ -2436,15 +2679,15 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(stage, android.view.View.VISIBLE)
 
             if (!motion.animates) {
-                views.addView(stage, pageViews(context, pages.getOrNull(page), rowCap, size, rowSp = rowSp))
+                views.addView(stage, pageViews(context, pages.getOrNull(page), rowCap, size, rowSp = rowSp, railColumns = railColumns))
                 // NO `setDisplayedChild`. A flipper with one child is already
                 // showing it, and asking again is exactly what flashed.
                 return
             }
 
             // The board being left, then the board arriving.
-            views.addView(stage, pageViews(context, pages.getOrNull(fromPage), rowCap, size, rowSp = rowSp))
-            views.addView(stage, pageViews(context, pages.getOrNull(page), rowCap, size, arrivingPageLayout(motion), rowSp))
+            views.addView(stage, pageViews(context, pages.getOrNull(fromPage), rowCap, size, rowSp = rowSp, railColumns = railColumns))
+            views.addView(stage, pageViews(context, pages.getOrNull(page), rowCap, size, arrivingPageLayout(motion), rowSp, railColumns))
             // ── Two calls, and both are needed ──────────────────────────────
             //
             // `ViewAnimator.showOnly` animates when `!mFirstTime ||
@@ -2455,6 +2698,80 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             // call alone would be the silent one, and the board would cut.
             views.setDisplayedChild(stage, 0)
             views.setDisplayedChild(stage, 1)
+        }
+
+        /** Android 12+ keeps a stable view across redraws, so a push cannot turn the page back. */
+        private val canKeepPages = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+
+        /** `pages_stage` holds one flipper; any constant will do. */
+        private const val TURNING_PAGES_ID = 1
+
+        /**
+         * Every page of the board in one flipper that the launcher turns
+         * (widget_turning_pages), starting from [startAt].
+         *
+         * ## Why a push does not send it back to the first page
+         * The flipper, and each page in it by its block, is a STABLE view: the
+         * launcher finds the ones it already has and writes the new trains into
+         * them, so the page on show and its place in time both survive. Below
+         * Android 12 there is no such thing and every redraw is a new flipper,
+         * which is why [startAt] is then the page the clock says is up
+         * ([turnAt]) rather than the first.
+         *
+         * ## Why the first child is the page to start from
+         * A new flipper shows its first child, and an old one is never told
+         * where to go. Rotating the pages says "start here" once, to a flipper
+         * that is only just being made, and nothing to one that is turning.
+         */
+        private fun applyTurningPages(
+            context: Context,
+            views: RemoteViews,
+            pages: List<List<com.stationly.core.util.MultiLineBoardProcessor.Row>>,
+            startAt: Int,
+            turnMs: Long,
+            draw: RemoteViews.(page: List<com.stationly.core.util.MultiLineBoardProcessor.Row>, index: Int) -> Unit,
+        ) {
+            views.setViewVisibility(R.id.rows_list, android.view.View.GONE)
+            views.setViewVisibility(R.id.rows_container, android.view.View.GONE)
+            WidgetMotion.flippers.forEach { id ->
+                views.removeAllViews(id)
+                views.setViewVisibility(id, android.view.View.GONE)
+            }
+            val flipper = RemoteViews(context.packageName, R.layout.widget_turning_pages)
+            flipper.setInt(R.id.turning_pages, "setFlipInterval", turnMs.toInt())
+            flipper.removeAllViews(R.id.turning_pages)
+            pages.indices.map { (startAt + it) % pages.size }.forEach { index ->
+                val page = RemoteViews(context.packageName, R.layout.widget_turning_page)
+                page.removeAllViews(R.id.turning_page_rows)
+                page.draw(pages[index], index)
+                flipper.keep(R.id.turning_pages, page, PlatformPages.key(pages[index]).hashCode())
+            }
+            views.keep(R.id.pages_stage, flipper, TURNING_PAGES_ID)
+            views.setViewVisibility(R.id.pages_stage, android.view.View.VISIBLE)
+        }
+
+        /** Adds [child] as a view the next redraw updates rather than replaces, where Android can. */
+        private fun RemoteViews.keep(parent: Int, child: RemoteViews, id: Int) {
+            if (canKeepPages) addStableView(parent, child, if (id == android.view.View.NO_ID) 0 else id) else addView(parent, child)
+        }
+
+        /** Which of [count] pages is up at [nowMs], when each has [turnMs]. Pure; see the test. */
+        internal fun turnAt(nowMs: Long, turnMs: Long, count: Int): Int =
+            if (count <= 0 || turnMs <= 0L) 0 else ((nowMs / turnMs) % count).toInt()
+
+        /** A turning page's bar and arrow zones at the heights [applyProportions] gives the still ones. */
+        private fun sizePage(page: RemoteViews, heights: BoardProportions.Heights?, size: WidgetSize) {
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return
+            val dip = android.util.TypedValue.COMPLEX_UNIT_DIP
+            val bar = heights?.pagerDp
+            if (bar == null) page.setViewLayoutHeight(
+                R.id.platform_pager, android.view.ViewGroup.LayoutParams.WRAP_CONTENT.toFloat(), android.util.TypedValue.COMPLEX_UNIT_PX,
+            ) else page.setViewLayoutHeight(R.id.platform_pager, bar, dip)
+            val zone = if (size.isCompact) COMPACT_CHEVRON_ZONE_DP else CHEVRON_ZONE_DP
+            listOf(R.id.turning_zone_prev, R.id.turning_zone_next).forEach { id ->
+                page.setViewLayoutWidth(id, zone, dip)
+                page.setViewLayoutHeight(id, BoardProportions.GAP_DP + (bar ?: NATURAL_PAGER_DP) + CHEVRON_ZONE_OVERHANG_DP, dip)
+            }
         }
 
         /**
@@ -2625,13 +2942,14 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             size: WidgetSize = WidgetSize.MEDIUM,
             layout: Int = R.layout.widget_platform_page,
             rowSp: Float = size.row,
+            railColumns: com.stationly.core.util.RailColumns? = null,
         ): RemoteViews {
             val pageViews = RemoteViews(context.packageName, layout)
             // `bodyPadded`: the pager bar names the platform, so the header comes
             // off, and every page is the same height whatever the data does.
             com.stationly.core.util.PlatformPages.bodyPadded(page.orEmpty(), rowCap)
                 .forEach { row ->
-                    departureRowViews(context, row, rowSp)?.let {
+                    departureRowViews(context, row, rowSp, railColumns)?.let {
                         pageViews.addView(R.id.platform_page_rows, it)
                     }
                 }
@@ -2643,8 +2961,12 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             context: Context,
             row: com.stationly.core.util.MultiLineBoardProcessor.Row,
             rowSp: Float,
+            railColumns: com.stationly.core.util.RailColumns? = null,
         ): RemoteViews? {
             if (row !is com.stationly.core.util.MultiLineBoardProcessor.Row.Departure) return null
+            row.rail?.let { train ->
+                if (railColumns != null) return WidgetRailRow.views(context, train, rowSp, railColumns, fill = true)
+            }
             // The FILL row: a page never scrolls, so its rows share the slot's
             // height equally, as the iOS widget's cells do.
             val dep = newRow(context, R.layout.widget_departure_row_fill, rowSp)
@@ -2654,13 +2976,14 @@ class DepartureWidgetProvider : AppWidgetProvider() {
             dep.setTextViewText(R.id.destination_text, destination)
             dep.setTextViewText(R.id.eta_text, row.eta)
             tintDeparted(context, dep, row.departed)
-            dep.setInt(
-                R.id.destination_text, "setGravity",
-                android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL,
-            )
+            dep.setInt(R.id.destination_text, "setGravity", lineGravity(note = railColumns != null))
             dep.setOnClickFillInIntent(R.id.departure_row_root, Intent())
             return dep
         }
+
+        /** A rail board's line with no train on it is its own words (RailQuiet), in the middle as its messages are; a departure starts at the left. */
+        private fun lineGravity(note: Boolean): Int = android.view.Gravity.CENTER_VERTICAL or
+            (if (note) android.view.Gravity.CENTER_HORIZONTAL else android.view.Gravity.START)
 
         /**
          * A retained already-departed train ("Gone", [BoardTicker]'s label) in

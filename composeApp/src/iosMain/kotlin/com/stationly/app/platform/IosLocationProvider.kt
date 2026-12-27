@@ -5,6 +5,7 @@ import kotlinx.cinterop.useContents
 import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.CoreLocation.*
 import platform.Foundation.NSError
+import platform.Foundation.timeIntervalSinceNow
 import platform.darwin.NSObject
 import kotlin.coroutines.resume
 
@@ -17,7 +18,19 @@ actual fun platformLocationProvider(): LocationProvider = IosLocationProvider()
  */
 class IosLocationProvider : LocationProvider {
 
+    /**
+     * On the main thread, whoever asks: Core Location answers a manager's delegate
+     * on the run loop of the thread that created it, and a background thread has
+     * none, so a fix asked for from `Dispatchers.Default` (the home screen's
+     * "National Rail near you") never came (2026-12-27). Given up after
+     * [FIX_TIMEOUT_MS], as a phone that cannot get a fix says nothing either.
+     */
     override suspend fun getCurrentLocation(): Pair<Double, Double>? =
+        kotlinx.coroutines.withTimeoutOrNull(FIX_TIMEOUT_MS) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { fix() }
+        }
+
+    private suspend fun fix(): Pair<Double, Double>? =
         suspendCancellableCoroutine { cont ->
             val fetcher = LocationFetcher { result -> cont.resume(result) }
             // Keep a strong reference — CLLocationManager holds its delegate weakly,
@@ -30,8 +43,31 @@ class IosLocationProvider : LocationProvider {
             fetcher.start()
         }
 
+    override fun allowedWithoutAsking(): Boolean = when (CLLocationManager().authorizationStatus) {
+        kCLAuthorizationStatusAuthorizedWhenInUse, kCLAuthorizationStatusAuthorizedAlways -> true
+        else -> false
+    }
+
+    /**
+     * The fix the phone already holds when it is under [FRESH_S] old, else one
+     * quick fix; never asks (see [allowedWithoutAsking]).
+     */
+    @OptIn(ExperimentalForeignApi::class)
+    override suspend fun locationIfAllowed(): com.stationly.app.ui.selection.HeldFix? {
+        if (!allowedWithoutAsking()) return null
+        val held = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CLLocationManager().location }
+        if (held == null || -held.timestamp.timeIntervalSinceNow !in 0.0..FRESH_S) getCurrentLocation() ?: return null
+        // After a fresh fix the manager holds it, with how sure it is: "Precise
+        // Location" off gives thousands of metres. A negative accuracy is no fix.
+        val now = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { CLLocationManager().location } ?: return null
+        val accuracy = now.horizontalAccuracy.takeIf { it >= 0.0 } ?: return null
+        return now.coordinate.useContents { com.stationly.app.ui.selection.HeldFix(latitude, longitude, accuracy) }
+    }
+
     companion object {
         private var activeRequest: LocationFetcher? = null
+        private const val FRESH_S = 30 * 60.0
+        private const val FIX_TIMEOUT_MS = 20_000L
     }
 }
 

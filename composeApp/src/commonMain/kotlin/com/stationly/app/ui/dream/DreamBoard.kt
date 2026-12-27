@@ -71,6 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stationly.app.ui.summary.components.BoardWarning
+import com.stationly.app.ui.summary.components.FittedText
+import com.stationly.app.ui.summary.components.fullestOf
+import com.stationly.app.ui.summary.components.rememberRowMeasure
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -98,6 +101,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import com.stationly.core.util.BoardTicker
 import com.stationly.core.config.BoardPolicyStore
+import com.stationly.core.model.RailStatus
+import com.stationly.core.util.RailColumns
+import com.stationly.core.util.RailOneLine
+import com.stationly.core.util.RailPages
+import com.stationly.app.ui.summary.components.LoadRailOperatorLogos
+import com.stationly.app.ui.util.RailCopy
 import com.stationly.app.ui.common.StationlyLogo
 import com.stationly.app.ui.common.pressScale
 import com.stationly.app.platform.HapticType
@@ -238,6 +247,11 @@ fun DreamBoard(
     // Same wall-clock minute tick drives the ago-colour (amber → grey → red)
     // in lockstep with the home Board and the widget.
     val nowMs by rememberMinuteTick()
+    // A National Rail station keeps this board's frame, pages and split-flap
+    // lines, and takes none of the TfL rules for what goes on them. DreamRail.kt.
+    val rail = snapshot.rail
+    val railRows = remember(rail, nowMs) { rail?.rows(nowMs).orEmpty() }
+    if (rail != null) LoadRailOperatorLogos()
 
     // Both labels are pure functions of the selection, and the dream board
     // recomposes on every minute tick behind a screensaver that runs all night —
@@ -266,12 +280,13 @@ fun DreamBoard(
 
     // Same fallback rules as home + widget so the three surfaces never
     // disagree about why the board is empty.
-    val fallbackState = if (sel == null) null else remember(predictions, lastUpdated, nowMs, lineStatus, notice) {
+    val fallbackState = if (sel == null) null else remember(predictions, lastUpdated, nowMs, lineStatus, notice, rail, sduiStrings) {
         if (notice?.hides == true && !snapshot.someOpen) return@remember notice.asFallback()
+        rail?.let { RailCopy.empty(it, nowMs, sduiStrings) }?.let { return@remember it }
         val londonTime = Instant.fromEpochMilliseconds(nowMs)
             .toLocalDateTime(TimeZone.of("Europe/London")).time
         computeBoardFallbackState(
-            hasPredictions = predictions.isNotEmpty(),
+            hasPredictions = if (rail != null) railRows.isNotEmpty() else predictions.isNotEmpty(),
             isOnline = true,   // dream reads SQL only; age-based SIGNAL_LOST covers drops
             lastUpdatedMs = lastUpdated,
             nowMs = nowMs,
@@ -359,10 +374,20 @@ fun DreamBoard(
     // the board turns through. Nobody touches a screensaver, so the board
     // never asks to be scrolled or tapped (owner, 2026-12-05).
     val lineBudget = LocalBoardLines.current
+    val stationKey = sel?.groupingId
+    // A rail station's pages (RailPages), each kept in the place it first had.
+    val seenPages = remember(stationKey) { mutableListOf<String>() }
+    val railPages = remember(railRows, seenPages, rail, nowMs, sduiStrings) {
+        val pages = PlatformPages.split(
+            RailPages.paged(railRows, perPage = BoardLinePlan.MOST_LINES_LARGE, quiet = rail?.quiet(nowMs, sduiStrings)),
+        )
+        pages.forEach { p -> PlatformPages.key(p).let { if (it !in seenPages) seenPages += it } }
+        RailPages.inOrderSeen(pages, seenPages)
+    }
     // Each platform's header and real trains; the processor's blank padding
     // rows are the plan's to add, not the feed's.
-    val grownPlatforms = remember(snapshot.feeds, nowMs, lastUpdated, growToFit) {
-        if (!growToFit) emptyList() else PlatformPages.split(rowsAt(MAX_GROWN_ROWS_PER_PLATFORM)).map { p ->
+    val grownPlatforms = remember(snapshot.feeds, nowMs, lastUpdated, growToFit, railPages) {
+        if (!growToFit) emptyList() else if (rail != null) railPages else PlatformPages.split(rowsAt(MAX_GROWN_ROWS_PER_PLATFORM)).map { p ->
             p.filterNot { it is MultiLineBoardProcessor.Row.Departure && it.destination.isBlank() && it.eta.isBlank() }
         }
     }
@@ -375,7 +400,6 @@ fun DreamBoard(
     // The board's size is settled once, from the station as it first shows,
     // and holds while its trains come and go: only a new screen, layout or
     // station changes it (owner, 2026-12-05: "it should look stable").
-    val stationKey = sel?.groupingId
     // A first read with no trains (before service starts, or before the
     // data lands) is not the station's shape: the size is taken again, once,
     // when its first trains show, rather than holding it at its smallest all day.
@@ -384,7 +408,9 @@ fun DreamBoard(
     if (hasTrains && !seenTrains) SideEffect { seenTrains = true }
     val firstShape = remember(stationKey, growToFit, seenTrains) { planShape }
     val ownLines = remember(firstShape, roomForRows, lineBudget, growToFit) {
-        if (!growToFit) lineBudget else BoardLinePlan.budget(firstShape, lineBudget, roomForRows, BoardLinePlan.mostFor(lineBudget))
+        if (!growToFit) lineBudget
+        else if (rail != null) BoardLinePlan.listLines(firstShape, lineBudget, roomForRows)
+        else BoardLinePlan.budget(firstShape, lineBudget, roomForRows, BoardLinePlan.mostFor(lineBudget))
     }
     // In a layout of several boards, the layout shares the lines out.
     val rowLines = LocalRowLines.current?.takeIf { growToFit }
@@ -400,7 +426,7 @@ fun DreamBoard(
             val line = with(density) { lp.second.toDp().value }
             val chrome = with(density) { (boardPx - lp.first * lp.second).toDp().value }
             val demand = BoardDemand(
-                BoardLinePlan.need(firstShape),
+                if (rail != null) BoardLinePlan.listNeed(firstShape, lineBudget) else BoardLinePlan.need(firstShape),
                 (line * 2f).roundToInt() / 2f, (chrome * 2f).roundToInt() / 2f,
                 BoardLinePlan.mostFor(lineBudget),
             )
@@ -422,7 +448,8 @@ fun DreamBoard(
         remember(grownPlatforms, boardLines, growToFit) {
             if (!growToFit) emptyList() else {
                 val platforms = grownPlatforms
-                BoardLinePlan.plan(planShape, boardLines).map { page ->
+                val plan = if (rail != null) BoardLinePlan.listPages(planShape, boardLines) else BoardLinePlan.plan(planShape, boardLines)
+                plan.map { page ->
                     page.flatMap { slot ->
                         val p = platforms[slot.platform]
                         // No name on a one-line board, as BoardLinePlan.plan plans it.
@@ -435,8 +462,8 @@ fun DreamBoard(
         }
     val planPages: List<List<MultiLineBoardProcessor.Row>> = remember(planSlots) { planSlots.map { it.filterNotNull() } }
     val boardRows: List<MultiLineBoardProcessor.Row> =
-        remember(snapshot.feeds, snapshot.rowCap, nowMs, lastUpdated, growToFit) {
-            if (growToFit) emptyList() else rowsAt(snapshot.rowCap)
+        remember(snapshot.feeds, snapshot.rowCap, nowMs, lastUpdated, growToFit, railPages) {
+            if (growToFit) emptyList() else if (rail != null) railPages.flatten() else rowsAt(snapshot.rowCap)
         }
 
     val legacyRows: List<LegacyRow> = remember(sel, predictions, lineStatus, nowMs) {
@@ -491,16 +518,22 @@ fun DreamBoard(
     val pageCount = if (growToFit) planPages.size else PlatformPages.count(boardRows)
     // The old screensaver (designer off) is exactly what it was: it steps
     // only when set to, with its chevrons. The designer's board turns its own
-    // pages (below) whatever the setting.
-    val stepping = !growToFit && platformNav == PlatformNav.STEP && pageCount > 1
+    // pages (below) whatever the setting, and so does a rail station on either:
+    // its pages are how it names the train company (owner, 2026-12-15).
+    val stepping = !growToFit && (platformNav == PlatformNav.STEP || rail != null) && pageCount > 1
     val reportPages = LocalBoardPages.current
     if (growToFit && reportPages != null) {
         val station = sel?.stationName.orEmpty()
-        LaunchedEffect(station, pageCount) { reportPages(station, pageCount) }
+        // Rail's pages are companies, which no bigger space would show at once.
+        val pagesForSpace = if (rail != null) 1 else pageCount
+        LaunchedEffect(station, pagesForSpace) { reportPages(station, pagesForSpace) }
     }
     // Growing, the board turns its pages by itself whatever the setting:
     // nobody taps a screensaver. A preview not in view holds still.
     val turning = growToFit && pageCount > 1
+    // The page dots, and the room they need at the end of a line.
+    val dotSize = (5f * fitScale).dp
+    val dotsRoom = com.stationly.app.ui.common.pageDotsWidth(pageCount, dotSize) + DOTS_END + 6.dp
     val still = LocalStillFrame.current
     // The designer's page count follows the live trains (a platform going
     // quiet can drop a page), so it is not a reset: the rotation carries on
@@ -568,14 +601,21 @@ fun DreamBoard(
                 // middle, clear of the page dots on both sides.
                 val markDp = (18f * fitScale).dp
                 DreamActiveStrip {
-                    // Which page is showing, at the end of the station line (owner, 2026-12-05).
-                    if (turning) BoardPageDots(
-                        page = PlatformPages.clamp(page, pageCount), count = pageCount, size = (5f * fitScale).dp,
-                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 8.dp),
+                    // Which page is showing, at the end of the station line
+                    // (owner, 2026-12-05). A rail board's stand with the
+                    // page's own name below: RailHeading.
+                    if (turning && rail == null) com.stationly.app.ui.common.BoardPageDots(
+                        page = PlatformPages.clamp(page, pageCount), count = pageCount, size = dotSize,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = DOTS_END),
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
-                            .padding(horizontal = if (growToFit) markDp + 12.dp else 0.dp),
+                            .padding(horizontal = when {
+                                !growToFit -> 0.dp
+                                rail != null -> DOTS_END
+                                // Four pages and more need more than the mark did.
+                                else -> maxOf(markDp + 12.dp, if (turning) dotsRoom else 0.dp)
+                            }),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -594,11 +634,15 @@ fun DreamBoard(
                             DreamTflRoundel(BoardAmber, (22f * fitScale).dp)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Text(
-                            // Growing, the name people say ("Earl's Court"), so
-                            // a narrow board does not cut it off.
-                            sel?.stationName?.let { if (growToFit) shortStationName(it) else it } ?: "Stationly",
-                            color = BoardAmber, fontSize = headerSp, fontWeight = FontWeight.Bold,
+                        // Growing, the name people say ("Earl's Court"), so a
+                        // narrow board does not cut it off; a rail station's as
+                        // full as fits ("St Pancras International").
+                        val name = sel?.stationName?.let { if (growToFit) shortStationName(it) else it } ?: "Stationly"
+                        if (rail != null) FittedText(
+                            name, color = BoardAmber, fontSize = headerSp, fontWeight = FontWeight.Bold,
+                            pick = fullestOf(RailOneLine.placeVariants(name)),
+                        ) else Text(
+                            name, color = BoardAmber, fontSize = headerSp, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
@@ -626,7 +670,9 @@ fun DreamBoard(
             // real sign is a fixed number of lines, the empty ones dark at the
             // bottom, never a black hole under the last train.
             val blankLines = growToFit
-            val rowsContent: @Composable () -> Unit = {
+            val measureRow = rememberRowMeasure()
+            // The columns a rail board's trains line up in; null on every other board.
+            val rowsContent: @Composable (RailColumns?) -> Unit = { columns ->
                 if (fallbackCopy != null) BoxWithConstraints(Modifier.fillMaxWidth().then(if (blankLines) Modifier.layoutId(FIT_BLOCK) else Modifier)) {
                     val roomPx = with(LocalDensity.current) { (maxWidth - 8.dp).toPx() }
                     val measurer = rememberTextMeasurer()
@@ -645,7 +691,7 @@ fun DreamBoard(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                val warn = bold && fallbackState?.message != null
+                                val warn = bold && fallbackState?.message != null && fallbackState.warns
                                 val sign = with(LocalDensity.current) { rowSp.toDp() }
                                 if (warn) BoardWarning(sign, Modifier.padding(end = 8.dp))
                                 Text(
@@ -690,16 +736,30 @@ fun DreamBoard(
                         // a change on a settled board rolls.
                         key(boardLines) {
                             slots.forEachIndexed { i, row ->
-                                FlipLine(
-                                    row = row, index = i, rowSp = rowSp,
-                                    modifier = if (row is MultiLineBoardProcessor.Row.PlatformHeader) Modifier.layoutId(FIT_HEADER) else Modifier,
-                                )
+                                val id = if (row is MultiLineBoardProcessor.Row.PlatformHeader) Modifier.layoutId(FIT_HEADER) else Modifier
+                                // Over the line, not on it: the line turns, the dots do not.
+                                val dotted = rail != null && turning && row is MultiLineBoardProcessor.Row.PlatformHeader
+                                if (dotted) Box(id) {
+                                    FlipLine(row, i, rowSp, Modifier, columns, measureRow, dots = dotsRoom)
+                                    com.stationly.app.ui.common.BoardPageDots(
+                                        page = PlatformPages.clamp(page, pageCount), count = pageCount, size = dotSize,
+                                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = DOTS_END),
+                                    )
+                                } else FlipLine(row, i, rowSp, id, columns, measureRow)
                             }
                         }
-                    } else (if (stepping) PlatformPages.body(pagedRows) else pagedRows).forEach { row ->
+                    } else when {
+                        // As tall on every page: a company with two trains must
+                        // not shrink the board (owner, 2026-12-15).
+                        stepping && rail != null -> PlatformPages.bodyPadded(pagedRows, railPages.maxOf { it.size - 1 }.coerceAtLeast(BOARD_FALLBACK_ROW_COUNT - 1))
+                        stepping -> PlatformPages.body(pagedRows)
+                        rail != null -> RailPages.filled(pagedRows, BOARD_FALLBACK_ROW_COUNT)
+                        else -> pagedRows
+                    }.forEach { row ->
                         when (row) {
                             is MultiLineBoardProcessor.Row.PlatformHeader -> DreamActiveStrip(Modifier.layoutId(FIT_HEADER)) {
-                                Text(
+                                if (columns != null) RailHeading(row, rowSp)
+                                else Text(
                                     row.title,
                                     color = BoardAmber, fontSize = rowSp, fontWeight = FontWeight.Bold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -708,7 +768,10 @@ fun DreamBoard(
                                 )
                             }
                             is MultiLineBoardProcessor.Row.Departure -> DreamActiveStrip {
-                                Row(
+                                val train = row.rail
+                                if (train != null && columns != null) RailTrainLine(train, columns, rowSp, measureRow, flapDelayMs = null)
+                                else if (columns != null && row.destination.isNotBlank()) RailNoteLine(row.destination, row.departed, rowSp)
+                                else Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
@@ -813,33 +876,62 @@ fun DreamBoard(
             // Growing: the board's lines (whole rows only, when the space is
             // short of them), as tall as they are, centred by whoever holds
             // the board. Otherwise the rows wrap, and scroll if they must.
-            if (blankLines) {
+            val lines: @Composable (Modifier, RailColumns?) -> Unit = { space, columns -> if (blankLines) {
                 val slot = with(LocalDensity.current) {
                     val style = LocalTextStyle.current
                     remember(rowSp, style) { measurer.measure("Ag", style.merge(TextStyle(fontSize = rowSp))).size.height }.toDp()
                 }
                 FixedLines(
                     lines = boardLines, block = BOARD_FALLBACK_ROW_COUNT, slot = slot, gap = rowGap,
-                    modifier = Modifier.weight(1f, fill = false).clipToBounds(),
+                    modifier = space.clipToBounds(),
                     onMeasured = { n, step ->
                         if (n < boardLines && n != fitCap) fitCap = n
                         if (rowLines != null) (n to step).let { if (it != linesPx) linesPx = it }
                     },
-                    content = rowsContent,
+                    content = { rowsContent(columns) },
                 )
             }
             else Column(
-                modifier = Modifier
-                    .weight(1f, fill = fullscreen || fillHeight)
-                    .verticalScroll(rememberScrollState()),
+                modifier = space.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(rowGap, Alignment.Top),
-            ) { rowsContent() }
+            ) { rowsContent(columns) } }
+            val space = Modifier.weight(1f, fill = !blankLines && (fullscreen || fillHeight))
+            if (rail == null) lines(space, null)
+            else BoxWithConstraints(space) {
+                // A rail row's parts depend on the width it has: RailColumns.
+                val width = maxWidth.value - 2 * 4f
+                val trains = remember(railPages) { railPages.flatten().mapNotNull { (it as? MultiLineBoardProcessor.Row.Departure)?.rail } }
+                lines(Modifier, remember(width, rowSp, trains, measureRow) { RailColumns.of(width, rowSp.value, trains, measureRow) })
+            }
 
             // ── Status strip: severity : reason ──
             val lineSeverity = lineStatus?.statusSeverityDescription?.takeIf { it.isNotBlank() } ?: "Good Service"
             val (severity, reason) = notice?.stripWith((lineSeverity to lineStatus?.reason.orEmpty()).takeIf { snapshot.someOpen }) ?: (lineSeverity to lineStatus?.reason.orEmpty())
+            // Rail has no line status. Its first page carries what the station
+            // says, and each page after it where its own next train calls.
+            val railStrip = rail?.let {
+                if (it.paused) RailCopy.Strip("", warns = false)
+                else RailCopy.strip(
+                    pagedRows, it.messages.takeIf { PlatformPages.clamp(page, pageCount) == 0 }.orEmpty(),
+                    stale = railRows.isNotEmpty() && it.isStale(nowMs),
+                    // The NRE credit, with their data (RailCopy.withCredit).
+                    credit = it.syncedAtMs != null,
+                )
+            }
             DreamActiveStrip {
-                Row(
+                if (railStrip != null) Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (railStrip.warns) BoardWarning(with(LocalDensity.current) { statusSp.toDp() }, Modifier.padding(end = 4.dp))
+                    // Keyed, so each page's line scrolls from its start.
+                    key(railStrip.text) {
+                        Text(
+                            railStrip.text.ifBlank { " " }, color = BoardAmber, fontSize = statusSp, maxLines = 1,
+                            modifier = Modifier.weight(1f).boardMarquee(),
+                        )
+                    }
+                } else Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -890,10 +982,17 @@ fun DreamBoard(
                 // age (amber < 60s, grey < 180s, red beyond), shared with
                 // home + widget.
                 val ageMs = (nowMs - lastUpdated).coerceAtLeast(0L)
-                val agoColor = Color(if (lastUpdated > 0L) StaleColor.colorForAge(ageMs) else StaleColor.AMBER)
-                val agoSecs = ((nowMs - lastUpdated) / 1000).coerceAtLeast(0L)
+                // National Rail switched off: nothing is being updated, so no count.
+                val railPaused = rail?.paused == true
+                val agoColor = Color(if (railPaused) StaleColor.GREY else if (lastUpdated > 0L) StaleColor.colorForAge(ageMs, rail = rail != null) else StaleColor.AMBER)
                 if (!growToFit) Text(
-                    "${agoSecs / 60}:${(agoSecs % 60).toString().padStart(2, '0')} ago",
+                    // Never synced: no count, not "490,000h ago" from 1970
+                    // (code review, 2026-12-25).
+                    when {
+                        railPaused -> RailCopy.PAUSED_FOOTER
+                        lastUpdated <= 0L -> ""
+                        else -> com.stationly.core.util.StationlyFormatters.formatAgo(nowMs - lastUpdated)
+                    },
                     color = agoColor, fontSize = agoSp, fontStyle = FontStyle.Italic,
                     modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
                 )
@@ -903,19 +1002,8 @@ fun DreamBoard(
     }
 }
 
-/** A board's pages as dots, the one showing lit. Nothing to press: a screensaver is only looked at. */
-@Composable
-private fun BoardPageDots(page: Int, count: Int, size: Dp, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(size * 0.9f), verticalAlignment = Alignment.CenterVertically) {
-        repeat(count) { i ->
-            Box(
-                Modifier
-                    .size(size)
-                    .background(if (i == page) BoardAmber else BoardAmber.copy(alpha = 0.25f), CircleShape),
-            )
-        }
-    }
-}
+/** The page dots' distance from the end of their line. */
+private val DOTS_END = 8.dp
 
 /**
  * A split-flap line, like the old airport and station boards (owner,
@@ -923,7 +1011,7 @@ private fun BoardPageDots(page: Int, count: Int, size: Dp, modifier: Modifier = 
  * takes, and how far behind the line above each line starts.
  */
 private const val FLAP_MS = 1100
-private const val FLAP_STAGGER_MS = 240
+internal const val FLAP_STAGGER_MS = 240
 
 /** A face with nothing on it, which a line rolls through on its way to a new train. */
 /**
@@ -961,7 +1049,7 @@ private val BottomHalf = GenericShape { size, _ -> addRect(Rect(0f, size.height 
  * flap. At rest it draws one face; never moves in a still preview.
  */
 @Composable
-private fun <T> Flap(
+internal fun <T> Flap(
     value: T,
     delayMs: Int,
     modifier: Modifier = Modifier,
@@ -1030,9 +1118,15 @@ private fun <T> Flap(
     }
 }
 
-/** The train a line shows, without its time: what makes a line turn over. */
+/**
+ * The train a line shows, without its time: what makes a line turn over. On a
+ * rail row that is everything but the platform and the status, which turn over
+ * on their own.
+ */
 private fun lineIdentity(row: MultiLineBoardProcessor.Row?): Any? = when (row) {
-    is MultiLineBoardProcessor.Row.Departure -> Triple(row.linePrefix, row.destination, row.departed)
+    is MultiLineBoardProcessor.Row.Departure ->
+        row.rail?.let { listOf(it.key, it.scheduled, it.destination, it.status == RailStatus.CANCELLED) }
+            ?: Triple(row.linePrefix, row.destination, row.departed)
     else -> row
 }
 
@@ -1041,7 +1135,10 @@ private fun lineIdentity(row: MultiLineBoardProcessor.Row?): Any? = when (row) {
  * over when its train changes; when only the time changes, only the time does.
  */
 @Composable
-private fun FlipLine(row: MultiLineBoardProcessor.Row?, index: Int, rowSp: TextUnit, modifier: Modifier) {
+private fun FlipLine(
+    row: MultiLineBoardProcessor.Row?, index: Int, rowSp: TextUnit, modifier: Modifier,
+    columns: RailColumns?, measure: (String, Float, Boolean) -> Float, dots: Dp = 0.dp,
+) {
     Flap(
         value = row,
         delayMs = index * FLAP_STAGGER_MS,
@@ -1051,13 +1148,17 @@ private fun FlipLine(row: MultiLineBoardProcessor.Row?, index: Int, rowSp: TextU
     ) { r ->
         DreamActiveStrip {
             when (r) {
-                is MultiLineBoardProcessor.Row.PlatformHeader -> Text(
+                is MultiLineBoardProcessor.Row.PlatformHeader -> if (columns != null) RailHeading(r, rowSp, dots) else Text(
                     r.title,
                     color = BoardAmber, fontSize = rowSp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 )
-                is MultiLineBoardProcessor.Row.Departure -> Row(
+                is MultiLineBoardProcessor.Row.Departure -> if (r.rail != null && columns != null) {
+                    RailTrainLine(r.rail!!, columns, rowSp, measure, flapDelayMs = index * FLAP_STAGGER_MS)
+                } else if (columns != null && r.destination.isNotBlank()) {
+                    RailNoteLine(r.destination, r.departed, rowSp)
+                } else Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

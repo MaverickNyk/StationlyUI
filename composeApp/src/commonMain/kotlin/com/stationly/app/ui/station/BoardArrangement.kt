@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -209,6 +211,9 @@ private val DETENT_SIZE = 3.dp
  */
 private val TICK_INSET = 9.5.dp
 
+/** A named stop's box under the track ("Off", "30"): wider than the thumb, so a large text size still fits. */
+private val LABEL_BOX = 40.dp
+
 /**
  * How deep each platform goes, on a slider rather than a stepper.
  *
@@ -239,9 +244,17 @@ private val TICK_INSET = 9.5.dp
  * a graphic that happens to move.
  */
 @Composable
-private fun DepthSlider(rows: Int, label: String, onChange: (Int) -> Unit) {
-    val min = BoardConfig.MIN_ROWS_PER_PLATFORM
-    val max = BoardConfig.MAX_ROWS_PER_PLATFORM
+internal fun DepthSlider(
+    rows: Int,
+    label: String,
+    onChange: (Int) -> Unit,
+    min: Int = BoardConfig.MIN_ROWS_PER_PLATFORM,
+    max: Int = BoardConfig.MAX_ROWS_PER_PLATFORM,
+    /** What each stop is called under the track, when not its number ("Off", "5", ... for minutes). */
+    labelOf: ((Int) -> String)? = null,
+    /** What VoiceOver and TalkBack say for a stop, when not its number ("10 minutes"). */
+    valueText: ((Int) -> String)? = null,
+) {
     val accent = MaterialTheme.colorScheme.primary
     val onBackground = MaterialTheme.colorScheme.onBackground
     val onAccent = MaterialTheme.colorScheme.onPrimary
@@ -319,6 +332,7 @@ private fun DepthSlider(rows: Int, label: String, onChange: (Int) -> Unit) {
                     )
                     .semantics {
                         contentDescription = label
+                        valueText?.let { stateDescription = it(rows) }
                         setProgress { target ->
                             val next = target.roundToInt().coerceIn(min, max)
                             if (next != currentRows) {
@@ -421,22 +435,40 @@ private fun DepthSlider(rows: Int, label: String, onChange: (Int) -> Unit) {
         //  - **The size never changes.** Scaling the selected number up reflows
         //    its neighbours under the finger mid-drag. Selection is weight and
         //    colour, which cost no width.
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = TICK_INSET),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            (min..max).forEach { value ->
-                val selected = value == rows
-                val tint by animateColorAsState(
-                    if (selected) accent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f),
-                    label = "rows_tick",
-                )
-                Text(
-                    value.toString(),
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = tint,
-                )
+        //  - **Words wider than a digit ("Off", "30") sit in equal boxes**,
+        //    centred, wider than the thumb so "Off" still fits at large text
+        //    sizes. The row is widened by the difference (half each side, which
+        //    `requiredWidth` does by centring), so each centre lands on its stop.
+        val tick: @Composable (Int) -> Unit = { value ->
+            val selected = value == rows
+            val tint by animateColorAsState(
+                if (selected) accent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.35f),
+                label = "rows_tick",
+            )
+            Text(
+                labelOf?.invoke(value) ?: value.toString(),
+                fontSize = 13.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = tint,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        if (labelOf == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = TICK_INSET),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) { (min..max).forEach { tick(it) } }
+        } else {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.requiredWidth(maxWidth + (LABEL_BOX - THUMB_SIZE)),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    (min..max).forEach { value ->
+                        Box(Modifier.width(LABEL_BOX), contentAlignment = Alignment.Center) { tick(value) }
+                    }
+                }
             }
         }
     }

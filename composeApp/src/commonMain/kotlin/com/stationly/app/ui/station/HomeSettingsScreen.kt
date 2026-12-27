@@ -59,6 +59,11 @@ import com.stationly.app.ui.common.SettingsCaption
 import com.stationly.app.ui.common.SettingsCard
 import com.stationly.app.ui.common.SettingsDivider
 import com.stationly.app.ui.common.SettingsSectionLabel
+import com.stationly.app.ui.summary.components.BoardTextSample
+import com.stationly.core.config.SduiConfig
+import com.stationly.core.model.user.BoardText
+import com.stationly.app.ui.common.boardText
+import com.stationly.core.model.RailMode
 import com.stationly.app.ui.theme.AppTheme
 import com.stationly.app.ui.theme.LocalAppTheme
 import com.stationly.core.model.user.HomeLayout
@@ -270,6 +275,9 @@ fun HomeSettingsScreen(
                 Spacer(Modifier.height(28.dp))
             }
 
+            BoardTextSetting(rail = stations.isNotEmpty() && stations.all { it.mode == RailMode.ID })
+            Spacer(Modifier.height(28.dp))
+
             // ── Elsewhere ──
             //
             // No station-wide board section. It held bulk versions of the
@@ -345,6 +353,38 @@ fun HomeSettingsScreen(
     }
 }
 
+
+/* ── Board text ─────────────────────────────────────────────────────────── */
+
+/**
+ * What the boards are set in, chosen by looking at a real line of each: a TfL
+ * platform, or a National Rail station's trains where that is all there is here.
+ */
+@Composable
+private fun BoardTextSetting(rail: Boolean) {
+    val current = boardText()
+    val scope = rememberCoroutineScope()
+    SettingsSectionLabel(SduiConfig.text("settings.board_text.title", "Board text"))
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        BoardText.entries.forEach { option ->
+            PickerTile(
+                label = SduiConfig.text("settings.board_text.${option.wire}", option.label),
+                selected = option == current,
+                onClick = {
+                    if (option != current) {
+                        performHaptic(HapticType.TAP)
+                        scope.launch { UserSettings.setBoardText(option) }
+                        ActivityLog.record(ActivityEvents.SETTINGS_BOARD_TEXT, "text", option.wire)
+                    }
+                },
+                modifier = Modifier.weight(1f).testTag(TestTags.HomeSettings.boardText(option.wire)),
+                contentPadding = 8.dp,
+                showTick = true,
+            ) { BoardTextSample(rail, option) }
+        }
+    }
+    SettingsCaption(SduiConfig.text("settings.board_text.caption", "For every board in the app. Dot matrix draws them in lamps, like the signs on a platform."))
+}
 
 /* ── Line alerts ────────────────────────────────────────────────────────── */
 

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.stationly.app.ui.theme.LocalThemeTokens
+import com.stationly.app.ui.util.RailNetwork
 import com.stationly.app.ui.util.rememberMinuteTick
 import com.stationly.core.config.BoardPolicyStore
 import com.stationly.core.util.LineStatusRanker
@@ -82,10 +84,14 @@ private val FALLBACK_UK_BANK_HOLIDAYS: Set<LocalDate> = listOf(
 internal data class FareState(val isPeak: Boolean, val untilLabel: String)
 
 @Composable
-fun StationExploreSection(
+internal fun StationExploreSection(
     lineStatuses: Map<String, String> = emptyMap(),
     strings: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    /** How the user's National Rail stations are running; null without any. */
+    rail: RailNetwork? = null,
+    /** Every station is National Rail: there is no line to wait for. */
+    railOnly: Boolean = false,
 ) {
     // Parsed ONCE, here, and shared by the card and the sheet behind it — see
     // [NetworkStatus]. The card used to run its own `startsWith("good
@@ -93,7 +99,14 @@ fun StationExploreSection(
     // announced "4 Disruptions" over a sheet that then showed one event; the
     // fix made them agree but did the same grouping and sorting twice.
     val status = remember(lineStatuses, strings) { buildNetworkStatus(lineStatuses, strings) }
-    val summary = remember(status, strings) { networkSummary(status, strings) }
+    val lines = remember(status, strings, rail != null) { networkSummary(status, strings, tflNamed = rail != null) }
+    // One card for both networks: the lines', unless there are none, or they
+    // are all well and a rail station is not. It must never say "Good service"
+    // over a station whose trains are being cancelled.
+    val railSpeaks = rail != null && (railOnly || (lines.hasData && lines.tone == LineStatusRanker.Tone.GREEN && rail.disrupted.isNotEmpty()))
+    val summary = if (rail != null && railSpeaks) remember(rail, strings) {
+        NetworkSummary(tone = rail.tone, title = rail.cardTitle(strings), subtitle = rail.cardSubtitle(strings), hasData = rail.known, paused = rail.paused)
+    } else lines
 
     val nowMs by rememberMinuteTick()
     val bankHolidays = remember(strings["explore.fares.bankHolidays"]) {
@@ -106,6 +119,12 @@ fun StationExploreSection(
             Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(LONDON),
             bankHolidays,
         )
+    }
+
+    // National Rail's, beside any rail station (RailFares.kt): the card of a
+    // rail-only home, and a section of the sheet beside TfL's.
+    val railFare = if (rail == null) null else remember(nowMs, bankHolidays) {
+        railFareState(Instant.fromEpochMilliseconds(nowMs).toLocalDateTime(LONDON), bankHolidays)
     }
 
     var showFares by remember { mutableStateOf(false) }
@@ -133,14 +152,14 @@ fun StationExploreSection(
             // Three states, not two. A closure and a minor delay used to
             // share one red triangle, which is the opposite of the rule the
             // rest of the app follows: amber means a train is still coming.
-            icon = when (summary.tone) {
+            icon = if (summary.paused) Icons.Outlined.PauseCircle else when (summary.tone) {
                 LineStatusRanker.Tone.GREEN -> Icons.Outlined.CheckCircle
                 LineStatusRanker.Tone.AMBER -> Icons.Outlined.Info
                 LineStatusRanker.Tone.RED   -> Icons.Outlined.Warning
             },
             title = summary.title,
             subtitle = summary.subtitle,
-            accentColor = networkAccent(summary.tone),
+            accentColor = if (summary.paused) tokens.textMuted else networkAccent(summary.tone),
             // Tappable as soon as there is anything to show. It used to be
             // inert while `lineStatuses` was empty — which is exactly the
             // moment on a cold launch when a user taps it — and a dead card
@@ -149,10 +168,15 @@ fun StationExploreSection(
             modifier = Modifier.weight(1f).fillMaxHeight()
         )
 
-        val fareTitle = if (fareState.isPeak)
-            strings["explore.fares.peak.title"] ?: "Peak Hours"
-        else
-            strings["explore.fares.offpeak.title"] ?: "Off-Peak"
+        // TfL's fares, named so beside National Rail stations, whose off-peak
+        // hours are their own (UX review, 2026-12-25). A home of TfL stations
+        // reads as before; one of rail stations only has no card for it.
+        val fareTitle = when {
+            rail != null && fareState.isPeak -> strings["explore.fares.peak.title_tfl"] ?: "TfL Peak"
+            rail != null -> strings["explore.fares.offpeak.title_tfl"] ?: "TfL Off-Peak"
+            fareState.isPeak -> strings["explore.fares.peak.title"] ?: "Peak Hours"
+            else -> strings["explore.fares.offpeak.title"] ?: "Off-Peak"
+        }
 
         // Short form, because the subtitle now gets ONE line.
         //
@@ -170,12 +194,21 @@ fun StationExploreSection(
         else
             strings["explore.fares.offpeak.subtitle_short"] ?: "Until "
 
-        ExploreCard(
+        if (!railOnly) ExploreCard(
             icon = if (fareState.isPeak) Icons.AutoMirrored.Outlined.TrendingUp
                    else Icons.AutoMirrored.Outlined.TrendingDown,
             title = fareTitle,
             subtitle = farePrefix + fareState.untilLabel,
             accentColor = if (fareState.isPeak) tokens.error else tokens.live,
+            onClick = { showFares = true },
+            modifier = Modifier.weight(1f).fillMaxHeight()
+        ) else if (railFare != null) ExploreCard(
+            // A home of National Rail stations only: the trains' own peak, not TfL's.
+            icon = if (railFare.isPeak) Icons.AutoMirrored.Outlined.TrendingUp
+                   else Icons.AutoMirrored.Outlined.TrendingDown,
+            title = railFareCardTitle(railFare, strings),
+            subtitle = railFareCardSubtitle(railFare, strings),
+            accentColor = if (railFare.isPeak) tokens.error else tokens.live,
             onClick = { showFares = true },
             modifier = Modifier.weight(1f).fillMaxHeight()
         )
@@ -185,16 +218,20 @@ fun StationExploreSection(
         FareSheet(
             fareState = fareState,
             strings = strings,
-            onDismiss = { showFares = false }
+            onDismiss = { showFares = false },
+            rail = railFare,
+            railOnly = railOnly,
         )
     }
 
     if (showStatus) {
-        LineStatusSheet(
+        if (rail != null && railOnly) RailStatusSheet(rail, strings, onDismiss = { showStatus = false })
+        else LineStatusSheet(
             status = status,
             strings = strings,
             isDark = isDark,
-            onDismiss = { showStatus = false }
+            onDismiss = { showStatus = false },
+            rail = rail,
         )
     }
 }
@@ -322,7 +359,7 @@ private fun isPeakChargingDay(date: LocalDate, bankHolidays: Set<LocalDate>): Bo
     return date !in bankHolidays
 }
 
-private fun parseBankHolidays(csv: String?): Set<LocalDate> {
+internal fun parseBankHolidays(csv: String?): Set<LocalDate> {
     if (csv.isNullOrBlank()) return FALLBACK_UK_BANK_HOLIDAYS
     val parsed = csv.splitToSequence(',')
         .map { it.trim() }
@@ -352,7 +389,7 @@ internal fun formatHhMm(time: LocalTime): String {
     return "$h:$m"
 }
 
-private fun shortDayName(day: DayOfWeek): String = when (day) {
+internal fun shortDayName(day: DayOfWeek): String = when (day) {
     DayOfWeek.MONDAY    -> "Mon"
     DayOfWeek.TUESDAY   -> "Tue"
     DayOfWeek.WEDNESDAY -> "Wed"

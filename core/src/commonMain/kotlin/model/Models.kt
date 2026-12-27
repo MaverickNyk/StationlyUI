@@ -334,6 +334,18 @@ data class PredictionsPayload(
      * the backend. Empty on every TfL payload.
      */
     val messages: List<StationMessage> = emptyList(),
+    /**
+     * National Rail: every train due before this (ISO) is in the payload. Null
+     * when the list was cut short, and on every TfL payload. See
+     * [com.stationly.core.util.RailQuiet].
+     */
+    val coversUntil: String? = null,
+    /**
+     * National Rail: true on a push cut down to fit FCM (Syncer `RailFcmTrim`):
+     * no stops, maybe fewer trains. It refreshes the head of the board this
+     * device holds; it is never the whole board. Absent everywhere else.
+     */
+    val trimmed: Boolean? = null,
 )
 
 /**
@@ -412,6 +424,8 @@ data class PredictionItem(
     val lineHint: String? = null,
     val circular: Boolean? = null,
     val serviceId: String? = null,
+    /** Every later stop with its times. The FCM copy leaves it out to stay small. */
+    val stops: List<RailStop>? = null,
 )
 
 /**

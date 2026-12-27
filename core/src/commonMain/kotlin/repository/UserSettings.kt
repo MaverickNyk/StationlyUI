@@ -2,6 +2,7 @@ package com.stationly.core.repository
 import com.stationly.core.session.SessionStore
 
 import com.stationly.core.model.user.BoardConfig
+import com.stationly.core.model.user.BoardText
 import com.stationly.core.model.user.HomeLayout
 import com.stationly.core.model.user.WidgetPlacement
 import com.stationly.core.platform.Platform
@@ -95,9 +96,10 @@ object UserSettings {
      */
     private const val CONFIGS_KEY = "board_configs_v2"
     private const val LAYOUT_KEY = "home_layout_v2"
+    private const val TEXT_KEY = "board_text"
 
     /** Every namespaced key this store owns — see [forgetAccount]. */
-    private val ALL_KEYS = listOf(CONFIGS_KEY, LAYOUT_KEY)
+    private val ALL_KEYS = listOf(CONFIGS_KEY, LAYOUT_KEY, TEXT_KEY)
 
     /** Signed out, or not yet loaded. Keys are namespaced by this. */
     const val NO_USER = "anon"
@@ -125,6 +127,13 @@ object UserSettings {
     /** List or carousel — see [HomeLayout]. Stored by NAME, never by ordinal. */
     private val _layout = MutableStateFlow(HomeLayout.LIST)
     val layout: StateFlow<HomeLayout> = _layout.asStateFlow()
+
+    /**
+     * What the home screen's boards are set in; null until the user chooses,
+     * which follows the served default ([BoardPolicy.text][com.stationly.core.config.BoardPolicy.text]).
+     */
+    private val _boardText = MutableStateFlow<BoardText?>(null)
+    val boardText: StateFlow<BoardText?> = _boardText.asStateFlow()
 
     /**
      * Which boards are showing on a home-screen widget right now.
@@ -270,6 +279,7 @@ object UserSettings {
             Platform.storageManager.loadDurable(key(LAYOUT_KEY))
                 ?.let { name -> HomeLayout.entries.firstOrNull { it.name == name } }
         }.getOrNull() ?: HomeLayout.LIST
+        _boardText.value = BoardText.of(runCatching { Platform.storageManager.loadDurable(key(TEXT_KEY)) }.getOrNull())
         // ── Widget placement is NOT cleared here, and that is the fix ──
         //
         // It is a fact about the DEVICE — which widgets are on this home screen
@@ -336,6 +346,11 @@ object UserSettings {
         runCatching { Platform.storageManager.saveDurable(key(LAYOUT_KEY), layout.name) }
     }
 
+    suspend fun setBoardText(text: BoardText) {
+        _boardText.value = text
+        runCatching { Platform.storageManager.saveDurable(key(TEXT_KEY), text.wire) }
+    }
+
     // ── Widget placement ────────────────────────────────────────────────────
 
     /**
@@ -388,6 +403,7 @@ object UserSettings {
         this.uid = NO_USER
         _configs.value = emptyMap()
         _layout.value = HomeLayout.LIST
+        _boardText.value = null
         _widgets.value = emptyMap()
         _widgetTotal.value = 0
         _loaded.value = false
@@ -411,6 +427,7 @@ object UserSettings {
     suspend fun reset() {
         _configs.value = emptyMap()
         _layout.value = HomeLayout.LIST
+        _boardText.value = null
         _widgets.value = emptyMap()
         _widgetTotal.value = 0
         _loaded.value = false

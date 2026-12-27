@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: the board gallery (composeApp/src/androidDebug). Declared
+     here because the shared module does not merge a manifest of its own for debug. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Exported so that `adb shell am start` can open it. Made-up trains
+             only, never the account's stations, which is also why it may show
+             over the lock screen of a test phone. -->
+        <activity
+            android:name="com.stationly.app.gallery.BoardGalleryActivity"
+            android:exported="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|uiMode|fontScale|density"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+    </application>
+</manifest>

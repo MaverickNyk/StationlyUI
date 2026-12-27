@@ -31,6 +31,30 @@ object RailMode {
 @Serializable
 data class RailDestination(val id: String = "", val name: String = "")
 
+/** "18:14": a time, not a word like "On time". Built once: read for every stop drawn. */
+private val CLOCK_TIME = Regex("^\\d{1,2}:\\d{2}$")
+
+/**
+ * One later stop of a train, as Darwin gave it: name, timetabled "HH:mm", and
+ * the live word or time ("On time", "18:14", "Delayed", "Cancelled"). Clock
+ * strings, because they are only ever shown.
+ */
+@Serializable
+data class RailStop(
+    val name: String = "",
+    /** Our station id ("9100…") when the backend knew the stop's CRS. */
+    val id: String? = null,
+    val st: String = "",
+    val et: String? = null,
+    val at: String? = null,
+    val cancelled: Boolean? = null,
+) {
+    /** What to print beside the stop: the live time when it differs, else the timetabled one. */
+    val shownTime: String get() = (at ?: et)?.takeIf { CLOCK_TIME.matches(it) } ?: st
+    val isLate: Boolean get() = shownTime != st
+    val isCancelled: Boolean get() = cancelled == true || et.equals("Cancelled", ignoreCase = true)
+}
+
 /** One station message (Darwin NRCC), plain text. */
 @Serializable
 data class StationMessage(val text: String = "")
@@ -67,6 +91,8 @@ data class RailInfo(
     val lineHint: String? = null,
     val circular: Boolean = false,
     val serviceId: String = "",
+    /** Every later stop with times; empty when the payload carried none (an FCM copy). */
+    val stops: List<RailStop> = emptyList(),
 ) {
     val railStatus: RailStatus get() = RailStatus.fromWire(status)
     val isBus: Boolean get() = serviceType.equals("bus", ignoreCase = true)
@@ -102,6 +128,7 @@ data class RailInfo(
                 lineHint = item.lineHint?.trim()?.ifEmpty { null },
                 circular = item.circular == true,
                 serviceId = item.serviceId?.trim().orEmpty(),
+                stops = item.stops.orEmpty().filter { it.name.isNotBlank() && it.st.isNotBlank() },
             )
         }
 
@@ -119,3 +146,84 @@ data class RailInfo(
                 .orEmpty()
     }
 }
+
+/**
+ * GET /api/v1/stations/operators/{id}: every train company that serves a
+ * National Rail station, as codes, not only those on its board right now.
+ */
+@Serializable
+data class RailStationOperatorsResponse(
+    val id: String = "",
+    val operators: List<String> = emptyList(),
+)
+
+/** GET /api/v1/rail/operators: the train companies, server-driven (names, colours, logos). */
+@Serializable
+data class RailOperatorsResponse(
+    val version: String = "",
+    val operators: List<RailOperatorDto> = emptyList(),
+)
+
+@Serializable
+data class RailOperatorDto(
+    val code: String = "",
+    val name: String = "",
+    val color: String = "",
+    val logoUrl: String? = null,
+    /** The mark for a board that draws it in one colour; null where [logoUrl] does for both. */
+    val boardLogoUrl: String? = null,
+    /** The picture for the small company plates (a one-line wordmark, or the symbol drawn beside the name); null where [logoUrl] does. */
+    val plateLogoUrl: String? = null,
+    /** How much of that mark's height its letters take (LNER's N hangs below the rest). */
+    val boardLetters: Float = 1f,
+    val logoWidth: Int? = null,
+    val logoHeight: Int? = null,
+    /** A one-line wordmark that still reads at row size; stacked logos and roundels show the name instead. */
+    val compact: Boolean = false,
+)
+
+/**
+ * One station trains from here go to, for the destination step's suggestions.
+ * [weight]: how many trains go there next to the busiest destination, 0 to 1.
+ */
+@Serializable
+data class RailReachStop(
+    val id: String = "",
+    val name: String = "",
+    val weight: Float = 0f,
+    /** TfL modes here, as a searched station has them (`alsoHere`), for its roundels. */
+    val alsoHere: List<String> = emptyList(),
+    /** "airport", "ferry". */
+    val badges: List<String> = emptyList(),
+    /** The station's code, "RDG". */
+    val crs: String = "",
+    /** From the station being set up, as search writes it ("36 mi"); null without coordinates. */
+    val distance: String? = null,
+    /** Operator codes whose trains call there, as far as is known. */
+    val operators: List<String> = emptyList(),
+)
+
+/**
+ * `GET /stations/reach/{id}`: where a rail station's trains go directly, learned
+ * over weeks rather than read off the board of the moment. [top] is where most
+ * of them go, most first. [confident] says whether a station missing from [to]
+ * can be called "no direct trains"; until then the app only hints.
+ */
+@Serializable
+data class RailStationReachResponse(
+    val id: String = "",
+    /** The station's own code, for "34 mi from PAD" under each suggestion. */
+    val crs: String? = null,
+    val to: List<String> = emptyList(),
+    val top: List<RailReachStop> = emptyList(),
+    val confident: Boolean = false,
+    val coverage: Double = 0.0,
+    /** [RailReachStop.weight] for every station reached that trains were counted to, by id. */
+    val weights: Map<String, Float> = emptyMap(),
+)
+
+/**
+ * One fetch of `GET /stations/rail-index` (every National Rail station's place):
+ * the [body] as sent, or [unchanged] when the copy with [etag] is still current.
+ */
+data class RailIndexFetch(val body: String?, val etag: String?, val unchanged: Boolean)

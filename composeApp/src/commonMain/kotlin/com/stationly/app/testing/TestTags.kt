@@ -33,6 +33,8 @@ object TestTags {
         const val SCREEN = "home.screen"
         const val PROFILE = "home.profile"
         const val ADD_STATION = "home.add_station"
+        const val RAIL_BANNER_ADD = "home.rail_banner.add"
+        const val RAIL_BANNER_HIDE = "home.rail_banner.hide"
         const val SETTINGS = "home.settings"
         /** The empty state's "add your first station" button. */
         const val EMPTY_ADD = "home.empty.add"
@@ -45,19 +47,31 @@ object TestTags {
         /** A National Rail station card. */
         const val RAIL_BOARD = "home.rail.board"
         /** One per rail departure row; tapping opens [RAIL_DETAIL]. */
+        const val RAIL_COLLAPSED = "home.rail.collapsed"
         const val RAIL_ROW = "home.rail.row"
+        /** A line of the board's own words: why it is empty, a long wait, the end of service. */
+        const val RAIL_NOTE = "home.rail.note"
+        const val RAIL_SECTION = "home.rail.section"
+        const val RAIL_MARQUEE = "home.rail.marquee"
+        const val RAIL_HERO = "home.rail.hero"
+        const val RAIL_COMPANIES = "home.rail.companies"
         /** The train detail sheet. */
         const val RAIL_DETAIL = "home.rail.detail"
+        /** What the status card opens when every station is National Rail. */
+        const val RAIL_STATUS = "home.rail.status"
     }
 
     object Selection {
         const val SCREEN = "selection.screen"
+        const val RAIL_BANNER = "selection.rail_banner"
         /** National Rail: the "only TfL trains call here" card on the station step. */
         const val RAIL_TFL_ONLY = "selection.rail.tfl_only"
         /** National Rail step 3, "Where are you going?". */
         const val RAIL_DESTINATION = "selection.rail.destination"
         const val RAIL_ALL = "selection.rail.all"
         const val RAIL_STOP_SEARCH = "selection.rail.stop_search"
+        /** "Show {count} more" under the destination suggestions. */
+        const val RAIL_MORE = "selection.rail.more"
         /** One per "calling at" choice (chip, chosen, or search result). */
         const val RAIL_STOP = "selection.rail.stop"
         const val BACK = "selection.back"
@@ -78,6 +92,18 @@ object TestTags {
         const val SCREEN = "station_settings.screen"
         const val BACK = "station_settings.back"
         const val DELETE = "station_settings.delete"
+        /** The page's last control: "Done", which goes back. */
+        const val DONE = "station_settings.done"
+        /** National Rail: the "Going to" row, which opens the destination step. */
+        const val GOING_TO = "station_settings.going_to"
+        /** National Rail: the held board, and the words over it that grow it back. */
+        const val PREVIEW = "station_settings.preview"
+        /** National Rail: one plate under "Trains to show" ("All" for All trains, else the company code). */
+        const val COMPANY_PLATE = "station_settings.company_plate"
+        /** "All trains" or "Choose" over the company plates; `.all` / `.choose` on each segment. */
+        const val COMPANIES_MODE = "station_settings.companies_mode"
+        /** "Show each company in turn" (Pages on or off). */
+        const val COMPANY_PAGES = "station_settings.company_pages"
     }
 
     /** Alert dialogs built from the shared confirm dialog. */
@@ -133,5 +159,6 @@ object TestTags {
     object HomeSettings {
         const val SCREEN = "home_settings.screen"
         const val BACK = "home_settings.back"
+        fun boardText(option: String) = "home_settings.board_text.$option"
     }
 }

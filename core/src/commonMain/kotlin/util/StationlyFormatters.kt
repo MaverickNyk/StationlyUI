@@ -188,11 +188,60 @@ object StationlyFormatters {
             val secs = (etaTime - now).inWholeSeconds
             when {
                 secs < 60 -> "Due"
-                else      -> "${secs / 60} min"
+                else      -> formatMinutes((secs / 60).toInt())
             }
         } catch (e: Exception) {
             "Due"
         }
+    }
+
+    /**
+     * A wait of [minutes] as every board says one: "5 min", then in hours once
+     * it is an hour or more: "1h", "2h 40m" (owner, 2026-12-18: "160 min" on a
+     * train sheet, "120 min" on a TfL board). The same style as "Last refresh
+     * 5h 12m ago". Read back by [parseMinutes].
+     */
+    fun formatMinutes(minutes: Int): String = when {
+        minutes < 60 -> "$minutes min"
+        minutes % 60 == 0 -> "${minutes / 60}h"
+        else -> "${minutes / 60}h ${minutes % 60}m"
+    }
+
+    /**
+     * A board's label back into whole minutes: "Due" 0, "5 min" 5, "2h 40m"
+     * 160, a bare "5" 5. Null for anything else. Every reader of a label goes
+     * through here, so a new way of saying it cannot be read as nothing.
+     */
+    fun parseMinutes(label: String): Int? {
+        val raw = label.trim().lowercase()
+        if (raw.isEmpty()) return null
+        if (raw == "due") return 0
+        HOURS.matchEntire(raw)?.let { m -> return m.groupValues[1].toInt() * 60 + (m.groupValues[2].toIntOrNull() ?: 0) }
+        return raw.removeSuffix("min").trim().toIntOrNull()
+    }
+
+    /**
+     * The hero's big number and the word under it: "12" over "min", or "2h"
+     * over "40m" once it is hours, as [formatMinutes] says it on one line.
+     * [minLabel] is the served word for minutes.
+     */
+    fun heroCountdown(minutes: Int, minLabel: String = "min"): Pair<String, String?> = when {
+        minutes < 60 -> "$minutes" to minLabel
+        else -> "${minutes / 60}h" to (minutes % 60).takeIf { it > 0 }?.let { "${it}m" }
+    }
+
+    private val HOURS = Regex("""(\d+)h(?: (\d+)m)?""")
+
+    /**
+     * How old a board's data is, as its footer says it: "4:07 ago" while it is
+     * minutes old, then in hours, "23h 2m ago", as [formatMinutes] says a wait.
+     * It read "1382:14 ago" on a board not refreshed for a day (Fold, 2026-12-18),
+     * beside "Last refresh 23h 2m ago" in the board's own message.
+     */
+    fun formatAgo(ageMs: Long): String {
+        val secs = (ageMs / 1000).coerceAtLeast(0L)
+        if (secs < 3600) return "${secs / 60}:${(secs % 60).toString().padStart(2, '0')} ago"
+        return "${formatMinutes((secs / 60).toInt())} ago"
     }
 
     /**
@@ -229,7 +278,7 @@ object StationlyFormatters {
         val secs = (targetEpochMs - nowMs) / 1000
         return when {
             secs < 60 -> "Due"
-            else      -> "${secs / 60} min"
+            else      -> formatMinutes((secs / 60).toInt())
         }
     }
 
@@ -265,12 +314,7 @@ object StationlyFormatters {
      */
     fun arrivalSortKey(prediction: com.stationly.core.model.PredictionDisplay): Long =
         prediction.targetEpochMs ?: run {
-            val raw = prediction.eta.lowercase().trim()
-            when {
-                raw.contains("due") -> 0L
-                raw.contains("min") -> (raw.replace(" min", "").toLongOrNull() ?: 999L) * 60_000L
-                else -> (raw.toLongOrNull() ?: 999L) * 60_000L
-            }
+            (parseMinutes(prediction.eta) ?: 999).toLong() * 60_000L
         }
 
     /**
@@ -294,7 +338,6 @@ object StationlyFormatters {
      */
     fun displayedMinutes(prediction: com.stationly.core.model.PredictionDisplay): Int = when {
         prediction.isDue -> 0
-        prediction.eta.trim().equals("Due", ignoreCase = true) -> 0
-        else -> prediction.eta.replace(" min", "").trim().toIntOrNull() ?: 0
+        else -> parseMinutes(prediction.eta) ?: 0
     }
 }

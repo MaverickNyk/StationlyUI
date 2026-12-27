@@ -1,0 +1,132 @@
+# Stationly Board, clock: the tall hours and minutes of a National Rail
+# platform clock, ten rows high. The seconds beside them are bold.txt's.
+# Row 1 is the top of a digit; row 10 stands on the line.
+
+= 0
+.XXXXX.
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+.XXXXX.
+= 1
+...XX..
+..XXX..
+.XXXX..
+...XX..
+...XX..
+...XX..
+...XX..
+...XX..
+...XX..
+.XXXXXX
+= 2
+.XXXXX.
+XX...XX
+.....XX
+.....XX
+....XX.
+...XX..
+..XX...
+.XX....
+XX.....
+XXXXXXX
+= 3
+.XXXXX.
+XX...XX
+.....XX
+.....XX
+..XXXX.
+.....XX
+.....XX
+.....XX
+XX...XX
+.XXXXX.
+= 4
+....XX.
+...XXX.
+..XXXX.
+.XX.XX.
+XX..XX.
+XX..XX.
+XXXXXXX
+....XX.
+....XX.
+....XX.
+= 5
+XXXXXXX
+XX.....
+XX.....
+XX.....
+XXXXXX.
+.....XX
+.....XX
+.....XX
+XX...XX
+.XXXXX.
+= 6
+..XXXX.
+.XX....
+XX.....
+XX.....
+XXXXXX.
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+.XXXXX.
+= 7
+XXXXXXX
+.....XX
+.....XX
+....XX.
+....XX.
+...XX..
+...XX..
+..XX...
+..XX...
+..XX...
+= 8
+.XXXXX.
+XX...XX
+XX...XX
+XX...XX
+.XXXXX.
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+.XXXXX.
+= 9
+.XXXXX.
+XX...XX
+XX...XX
+XX...XX
+XX...XX
+.XXXXXX
+.....XX
+.....XX
+....XX.
+.XXXX..
+= :
+..
+..
+XX
+XX
+..
+..
+XX
+XX
+= -
+......
+......
+......
+......
+XXXXXX
+XXXXXX
+= space
+...

@@ -1,5 +1,58 @@
 package com.stationly.app.ui.station
 
+import com.stationly.core.config.SduiConfig
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
+import kotlinx.coroutines.delay
+import com.stationly.app.ui.common.pressScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.clip
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Velocity
+import com.stationly.app.ui.common.SettingsDoneButton
+import com.stationly.app.ui.summary.components.OperatorMark
+import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,9 +61,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -19,6 +74,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +85,13 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Tune
+import com.stationly.app.ui.common.pressHighlight
+import com.stationly.app.ui.summary.components.RailOperatorLogos
+import com.stationly.app.ui.summary.components.LoadRailOperatorLogos
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ViewHeadline
+import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +109,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,6 +263,11 @@ fun StationSettingsScreen(
     // tapping Expanded.
     val config = configs[stationId] ?: BoardConfig()
     val startExpanded = config.expanded
+    // National Rail: no countdown hero, no platform blocks and one board per
+    // station, so the layout, arrangement and line sections are TfL settings
+    // that would change nothing there.
+    val isRail = com.stationly.core.model.RailMode.isRail(mode, boards.firstOrNull()?.line)
+    val railPreview by viewModel.railPreview.collectAsStateWithLifecycle()
     val isDark = isDarkTheme()
 
     // Re-read the boards whenever this screen comes back to the front — the
@@ -277,6 +346,11 @@ fun StationSettingsScreen(
         label = "station_header_collapse",
     )
 
+    // Done in reach at every scroll position (owner, 2026-12-24: "they don't
+    // always have to scroll all the way down"). Served, so "end" puts it back
+    // after Delete without a release.
+    val donePinned = com.stationly.core.config.SduiConfig.text("settings.done.placement", "pinned") != "end"
+
     Scaffold(
         modifier = Modifier.testTag(TestTags.StationSettings.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
@@ -296,7 +370,10 @@ fun StationSettingsScreen(
                         containerColor = Color.Transparent,
                     ),
                 )
-                StationIdentity(
+                // Not on a rail station: the live board under the bar names the
+                // station in its own header, and a second name above it was the
+                // same words twice and a hundred points of a small screen.
+                if (!isRail) StationIdentity(
                     stationName = stationName,
                     mode = mode,
                     boards = boards,
@@ -306,15 +383,72 @@ fun StationSettingsScreen(
                 )
             }
         },
+        bottomBar = {
+            // Gone while a delete is under way: the cover over the page stops
+            // at this bar, and a Done tapped mid-teardown would race its pop.
+            if (donePinned && !isDeleting && !deleted) {
+                DoneBar(ruled = scrollState.canScrollForward, onDone = onBack)
+            }
+        },
     ) { padding ->
-      Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+      androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize().padding(padding)) {
+       // Most of a tall phone's page for the board, less of a small one's, so
+       // the settings under it always have room to be read and reached.
+       val previewHeight = (maxHeight * RAIL_PREVIEW_SHARE).coerceIn(RAIL_PREVIEW_LEAST, RAIL_PREVIEW_MOST)
+       // ── The held board gives way as the settings scroll ──
+       //
+       // At rest it is the whole board. As the settings scroll it shrinks as a
+       // whole, smaller and smaller around its top, the way a messaging app's
+       // profile photo does (owner, 2026-12-24: "it minimises it ... in a very
+       // smooth way"), so more of the settings show and the board is still all
+       // there, in miniature. The scroll goes to the board first and then to the
+       // settings, both ways; let go between the two, it settles. The board is
+       // laid out once, at its full size: only its scale moves, so nothing in
+       // it reflows. Back at the top of the page it is whole again by itself
+       // (owner: "no need for a button").
+       val previewProgress = remember { mutableFloatStateOf(0f) }
+       val previewNatural = remember { mutableFloatStateOf(0f) }
+       val previewCollapse = remember {
+           PreviewCollapse(
+               progress = previewProgress,
+               mostPx = { previewNatural.floatValue },
+               leastPx = { previewNatural.floatValue * RAIL_PREVIEW_MIN_SCALE },
+               atTop = { scrollState.value == 0 },
+           )
+       }
+        // ── The board itself, live, above everything ──
+        //
+        // National Rail (owner, 2026-12-22: settings that look and feel the
+        // best they can): the station's own board, drawn with the choices on
+        // this screen, held in place while they scroll under it. Every choice
+        // below shows its effect here the moment it is made, the way the
+        // Android widget's settings show the widget.
+        val preview = railPreview
+        val showPreview = isRail && !preview.isNullOrEmpty()
+        // Where it is held depends on the window. On top suits a phone held
+        // upright. A wide one (a phone on its side, a tablet, a Fold opened)
+        // has it beside the settings at the page's full height: on top, a
+        // phone on its side left the settings a strip one row high and the
+        // board one train with its stops cut in half (Fold, 2026-12-23). A
+        // short upright one (split screen) cannot spare a held board, so
+        // there it leads the settings and scrolls away with them.
+        val beside = showPreview && maxWidth >= RAIL_PREVIEW_BESIDE_WIDTH
+        val pinned = showPreview && !beside && maxHeight >= RAIL_PREVIEW_PIN_HEIGHT
+        val besideHeight = maxHeight - RAIL_PREVIEW_PAD_TOP - RAIL_PREVIEW_PAD_BOTTOM
+        val settings: @Composable (Modifier) -> Unit = { placed ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
+            modifier = placed
                 .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 32.dp),
         ) {
+            if (showPreview && !beside && !pinned) {
+                RailSettingsPreview(
+                    stationName, mode, preview.orEmpty(), config, height = RAIL_PREVIEW_MOST,
+                    modifier = Modifier.fillMaxWidth().padding(top = RAIL_PREVIEW_PAD_TOP, bottom = RAIL_PREVIEW_PAD_BOTTOM),
+                    rowsScroll = false,
+                )
+            }
             // No station identity here: it is pinned in the top bar, so it stays
             // legible for the whole scroll rather than being the thing that
             // scrolls away first.
@@ -335,6 +469,11 @@ fun StationSettingsScreen(
             // months ago. When a widget exists the row goes to THAT widget's
             // settings; when none does, it offers to make one. One row, two
             // honest states, rather than one row that is wrong half the time.
+            // The home screen's two questions: a widget for this station, and
+            // whether its card opens. The widget comes first on every station
+            // (owner, 2026-12-24: "keep widget add to home screen on top"); how
+            // it opens follows the board's own choices on a rail one.
+            val widgetSection: @Composable ColumnScope.() -> Unit = {
             if (onAddWidget != null || onOpenWidgetSettings != null) {
                 val placement = widgetPlacement
                 val hasWidget = placement.placed
@@ -360,6 +499,8 @@ fun StationSettingsScreen(
                 }
                 Spacer(Modifier.height(28.dp))
             }
+            }
+            val opensSection: @Composable ColumnScope.() -> Unit = {
 
             // ── How this station appears on the home screen ──
             //
@@ -433,32 +574,245 @@ fun StationSettingsScreen(
                     // carousel every station already fills its own page, so this
                     // choice is stored and waiting rather than ignored.
                     SettingsCaption(
-                        "Your home screen is set to Carousel, where every station " +
-                            "fills its own page. This applies when you switch it to List."
+                        "Home is in Carousel, where every board opens in full. " +
+                            "This choice counts in List."
                     )
                 }
 
                 Spacer(Modifier.height(28.dp))
             }
+            }
+            widgetSection()
+            if (!isRail) opensSection()
 
-            // National Rail: no countdown hero, no platform blocks and one board
-            // per station, so the layout, arrangement and line sections are TfL
-            // settings that would change nothing. The board's one choice is
-            // where you are going.
-            val isRail = com.stationly.core.model.RailMode.isRail(mode, boards.firstOrNull()?.line)
+            // ── National Rail: two groups ──────────────────────────────────
+            //
+            // Which trains, then how the board draws them: a card each and a
+            // row per choice, so the page reads as two short lists instead of
+            // a heading over every control (owner, 2026-12-24, from the
+            // wireframes: "looks good neat"). A row that would change nothing
+            // here is left out: companies where one company runs every train,
+            // trains each way where the board does not split.
             if (isRail) {
-                SettingsSectionLabel("Where you're going")
+                LoadRailOperatorLogos()
+                val railChoices by viewModel.railChoices.collectAsStateWithLifecycle()
+                val picked = config.railCompanies.map { it.uppercase() }
+                val offersCompanies = railChoices.size >= 2 || picked.isNotEmpty()
+                // "Choose" is somewhere to be before anything is picked, so it is
+                // the screen's to hold rather than the config's: nothing picked
+                // is every train, whichever segment is lit.
+                var choosing by rememberSaveable(stationId) { mutableStateOf(picked.isNotEmpty()) }
+                LaunchedEffect(picked.isNotEmpty()) { if (picked.isNotEmpty()) choosing = true }
+                // What "All trains" cleared, so Choose puts it straight back.
+                var stash by remember(stationId) { mutableStateOf(emptyList<String>()) }
+                // The plates file in when Choose is tapped, not every time the
+                // page opens with it already chosen.
+                var platesArrive by remember { mutableStateOf(false) }
+
+                SettingsSectionLabel(railText("group.trains", "Which trains"))
                 SettingsCard {
-                    SettingsActionRow(
-                        icon = Icons.Rounded.Tune,
-                        title = boards.firstOrNull()?.let { com.stationly.app.ui.util.RailCopy.boardSubtitle(it) }
-                            ?: "All departures",
-                        subtitle = "Every train, or only the ones calling where you're going",
+                    RailValueRow(
+                        label = railText("dest.label", "Going to"),
+                        // The places alone: "Going to: Luton", not the board's
+                        // "Calling at Luton" again.
+                        value = run {
+                            val anywhere = railText("dest.anywhere", "Anywhere")
+                            boards.firstOrNull()?.let {
+                                com.stationly.app.ui.util.RailCopy.goingTo(it, anywhere, railText("dest.ends_at", "Ends at {places}"))
+                            } ?: anywhere
+                        },
+                        tag = TestTags.StationSettings.GOING_TO,
                         onClick = { onEditLines(com.stationly.core.model.RailMode.ID) },
                     )
+                    if (offersCompanies) {
+                        GroupDivider()
+                        RailGroupRow(label = railText("companies.label", "Operators")) {
+                            SegmentedRow(
+                                options = listOf(false, true),
+                                selected = choosing,
+                                onSelect = { wantsChoose ->
+                                    if (wantsChoose != choosing) {
+                                        choosing = wantsChoose
+                                        platesArrive = wantsChoose
+                                        if (!wantsChoose && picked.isNotEmpty()) {
+                                            stash = picked
+                                            viewModel.setRailCompanies(emptyList())
+                                        } else if (wantsChoose && picked.isEmpty()) {
+                                            val back = stash.filter { code -> railChoices.any { it.badge.code == code } }
+                                            if (back.isNotEmpty()) viewModel.setRailCompanies(back)
+                                        }
+                                    }
+                                },
+                                label = { if (it) railText("companies.choose", "Choose") else railText("companies.all", "All trains") },
+                                optionTag = { "${TestTags.StationSettings.COMPANIES_MODE}.${if (it) "choose" else "all"}" },
+                            )
+                            AnimatedVisibility(
+                                visible = choosing,
+                                enter = expandVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) +
+                                    fadeIn(tween(200, delayMillis = 40)),
+                                exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)) +
+                                    fadeOut(tween(120)),
+                            ) {
+                                RailCompanyPlates(
+                                    choices = railChoices,
+                                    picked = picked,
+                                    arrive = platesArrive,
+                                    onToggle = { code ->
+                                        performHaptic(HapticType.TAP)
+                                        viewModel.setRailCompanies(if (code in picked) picked - code else picked + code)
+                                    },
+                                    modifier = Modifier.padding(top = 12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                // A company that runs here: naming the Elizabeth line at St Pancras read as a mistake.
+                val example = railChoices.firstOrNull()?.badge?.name?.let { if (it.endsWith(" line")) "the $it" else it }
+                SettingsCaption(
+                    variants = if (offersCompanies) {
+                        listOf(
+                            if (example != null) {
+                                railText("companies.caption_all", "Every operator that runs here. Choose to keep only the trains you take, like just {company}.", "company" to example)
+                            } else {
+                                railText("companies.caption_all_plain", "Every operator that runs here. Choose to keep only the trains you take.")
+                            },
+                            railText("companies.caption_choose", "Tap the operators you travel with. Until you pick one, every train shows."),
+                            railText("companies.caption_picked", "Only the operators you picked. Tap one to add it or take it off."),
+                        )
+                    } else {
+                        listOf(railText("dest.subtitle", "Every train, or only the ones calling where you're going"))
+                    },
+                    selected = when {
+                        !offersCompanies || !choosing -> 0
+                        picked.isEmpty() -> 1
+                        else -> 2
+                    },
+                )
+                // Behind a backend flag (owner, 2026-12-22): hidden, it leaves
+                // no train off either (RailBoard.walkMin), and a time saved
+                // comes back with it.
+                val flagsOn by com.stationly.core.config.FeatureFlags.on.collectAsState()
+                if (com.stationly.core.config.FeatureFlags.RAIL_WALK_TIME in flagsOn) {
+                    Spacer(Modifier.height(28.dp))
+                    // Trains you could not catch, left off on every surface
+                    // (RailBoard.reachable, and the iOS widget's twin as the
+                    // minutes pass). Stops five minutes apart, Off to 30.
+                    val walkMin = config.railWalkMin.coerceIn(0, com.stationly.core.util.RailBoard.MAX_WALK_MIN)
+                    val walkStops = com.stationly.core.util.RailBoard.MAX_WALK_MIN / 5
+                    SettingsSectionLabel(if (walkMin > 0) railText("walk.title_set", "{min} min to get here", "min" to walkMin.toString()) else railText("walk.title", "Time to get here"))
+                    DepthSlider(
+                        rows = ((walkMin + 2) / 5).coerceIn(0, walkStops),
+                        label = railText("walk.title", "Time to get here"),
+                        onChange = { viewModel.setRailWalkMin(it * 5) },
+                        min = 0,
+                        max = walkStops,
+                        labelOf = { if (it == 0) railText("walk.off", "Off") else (it * 5).toString() },
+                        valueText = { if (it == 0) railText("walk.off", "Off") else railText("walk.value", "{min} minutes", "min" to (it * 5).toString()) },
+                    )
+                    SettingsCaption(
+                        variants = listOf(
+                            railText("walk.caption_off", "Every train shows. Set how long it takes you to get here, and trains you would miss come off the board."),
+                            railText("walk.caption_on", "Trains leaving in under {min} min come off the board, the widget and the screensaver, so the first one you see is one you can catch.", "min" to walkMin.toString()),
+                        ),
+                        selected = if (walkMin > 0) 1 else 0,
+                    )
+                }
+                Spacer(Modifier.height(28.dp))
+                SettingsSectionLabel(railText("group.board", "The board"))
+                // Only where the board splits by direction: on a board that is
+                // one list the slider would change nothing.
+                val splits = remember(preview, config.railCompanies, config.railWalkMin) {
+                    preview?.let { railBoardSplits(it, config) } ?: false
+                }
+                SettingsCard {
+                    RailGroupRow(label = railText("lead.title", "Next train")) {
+                        SegmentedRow(
+                            // Large first: it is the default (owner, 2026-12-22).
+                            options = listOf(true, false),
+                            selected = config.railLead,
+                            onSelect = { if (it != config.railLead) viewModel.setRailLead(it) },
+                            label = { if (it) railText("lead.large", "Large") else railText("lead.list", "In the list") },
+                            icon = { if (it) Icons.Rounded.ViewAgenda else Icons.Rounded.ViewHeadline },
+                            iconRotation = { 0f },
+                        )
+                        GroupCaption(
+                            variants = listOf(
+                                railText("lead.large_caption", "The next train leads in bold, with its stops scrolling under it."),
+                                railText("lead.list_caption", "Every train is one row. The strip at the bottom says where the next one calls."),
+                            ),
+                            selected = if (config.railLead) 0 else 1,
+                        )
+                    }
+                    AnimatedVisibility(
+                        visible = splits,
+                        enter = expandVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)) + fadeOut(tween(120)),
+                    ) {
+                        Column {
+                            GroupDivider()
+                            RailGroupRow(
+                                label = railText("each_way.label", "Trains each way"),
+                                value = {
+                                    CountValue(config.railEachWayCap) { n ->
+                                        railText("each_way.value", "Up to {count}", "count" to n.toString())
+                                    }
+                                },
+                            ) {
+                                DepthSlider(
+                                    rows = config.railEachWayCap,
+                                    label = railText("each_way.label", "Trains each way"),
+                                    onChange = { viewModel.setRailRowsEachWay(it) },
+                                    min = com.stationly.core.model.user.BoardConfig.MIN_RAIL_ROWS_EACH_WAY,
+                                    max = com.stationly.core.model.user.BoardConfig.MAX_RAIL_ROWS_EACH_WAY,
+                                )
+                                GroupCaption(
+                                    listOf(railText("each_way.caption", "The next train counts as one. More looks further ahead, fewer keeps the board short.")),
+                                    0,
+                                )
+                            }
+                        }
+                    }
+                    // Only where the board will show more than one company: at
+                    // Bicester (all Chiltern), or with one company picked, there
+                    // is nothing to tab between.
+                    val shownCompanies = if (picked.isEmpty()) railChoices.size
+                        else picked.count { code -> railChoices.any { it.badge.code == code } }
+                    AnimatedVisibility(
+                        visible = shownCompanies >= 2,
+                        enter = expandVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)) + fadeOut(tween(120)),
+                    ) {
+                      Column {
+                        GroupDivider()
+                        // One switch where there were "Tabs | Pages" (owner,
+                        // 2026-12-24: a toggle, in plain words). On: the board
+                        // turns to each company in turn; off: it stays on All.
+                        RailToggleRow(
+                            label = railText("pages.toggle", "Show each operator in turn"),
+                            checked = config.railCompanyPages,
+                            onChange = { on ->
+                                if (on != config.railCompanyPages) {
+                                    performHaptic(HapticType.TAP)
+                                    viewModel.setRailCompanyPages(on)
+                                }
+                            },
+                            tag = TestTags.StationSettings.COMPANY_PAGES,
+                        ) {
+                            GroupCaption(
+                                variants = listOf(
+                                    railText("pages.caption_off", "The board stays on All. Tap an operator above it to see just its trains."),
+                                    railText("pages.caption_on", "The board turns to each operator every 10 seconds, like a station display."),
+                                ),
+                                selected = if (config.railCompanyPages) 1 else 0,
+                            )
+                        }
+                      }
+                    }
                 }
                 Spacer(Modifier.height(28.dp))
             }
+            if (isRail) opensSection()
             if (!isRail) {
             SettingsSectionLabel("What the card shows")
             LayoutPicker(
@@ -565,16 +919,93 @@ fun StationSettingsScreen(
                 SettingsActionRow(
                     icon = Icons.Rounded.DeleteOutline,
                     title = "Delete this station",
+                    // The same words as the dialog it opens (UX review round 2).
                     subtitle = if (boards.size == 1) {
-                        "Its board and its live departures both go"
+                        SduiConfig.text("settings.delete.row_sub", "Removes its board. You can add it back any time.")
                     } else {
-                        "All ${boards.size} boards and their live departures go"
+                        SduiConfig.text("settings.delete.row_sub_many", "Removes all {count} boards. You can add them back any time.", "count" to boards.size.toString())
                     },
                     tint = MaterialTheme.colorScheme.error,
                     enabled = !isDeleting,
                     testTag = TestTags.StationSettings.DELETE,
                     onClick = { confirmDelete = true },
                 )
+            }
+            // Every choice above is kept the moment it is made; Done says so,
+            // and is the way out for those who look for one (owner, 2026-12-24).
+            // Pinned under the page (the bottom bar) unless served as "end".
+            if (!donePinned) {
+                Spacer(Modifier.height(36.dp))
+                SettingsDoneButton(
+                    label = com.stationly.core.config.SduiConfig.text("settings.done", "Done"),
+                    savedLabel = com.stationly.core.config.SduiConfig.text("settings.saved", "Saved"),
+                    onDone = onBack,
+                    testTag = TestTags.StationSettings.DONE,
+                )
+            }
+        }
+        }
+        if (beside) {
+            Row(Modifier.fillMaxSize()) {
+                RailSettingsPreview(
+                    stationName, mode, preview.orEmpty(), config, height = besideHeight,
+                    modifier = Modifier.weight(1f).fillMaxHeight()
+                        .padding(start = 16.dp, end = 12.dp, top = RAIL_PREVIEW_PAD_TOP, bottom = RAIL_PREVIEW_PAD_BOTTOM),
+                )
+                PreviewRule(Modifier.width(1.dp).fillMaxHeight())
+                settings(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            // The shrink is the whole page's, the held board's included: a drag
+            // that starts on the board shrinks it and then scrolls the settings,
+            // exactly as one that starts on the settings does (owner, 2026-12-25:
+            // "when we touch it and scroll from there that should also be possible").
+            Column(Modifier.fillMaxSize().then(if (pinned) Modifier.nestedScroll(previewCollapse) else Modifier)) {
+                if (pinned) {
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .scrollable(
+                                state = scrollState,
+                                orientation = androidx.compose.foundation.gestures.Orientation.Vertical,
+                                // A finger moves with the content, as verticalScroll has it.
+                                reverseDirection = androidx.compose.foundation.gestures.ScrollableDefaults.reverseDirection(
+                                    androidx.compose.ui.platform.LocalLayoutDirection.current,
+                                    androidx.compose.foundation.gestures.Orientation.Vertical,
+                                    reverseScrolling = false,
+                                ),
+                            )
+                            .padding(horizontal = 16.dp)
+                            .padding(top = RAIL_PREVIEW_PAD_TOP, bottom = RAIL_PREVIEW_PAD_BOTTOM),
+                    ) {
+                        PreviewHeading()
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .testTag(TestTags.StationSettings.PREVIEW)
+                                .layout { measurable, constraints ->
+                                    val board = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity))
+                                    val scale = previewCollapse.scale()
+                                    layout(board.width, (board.height * scale).roundToInt()) {
+                                        board.placeWithLayer(0, 0) {
+                                            scaleX = scale
+                                            scaleY = scale
+                                            transformOrigin = TransformOrigin(0.5f, 0f)
+                                        }
+                                    }
+                                },
+                        ) {
+                            RailSettingsPreview(
+                                stationName, mode, preview.orEmpty(), config, height = previewHeight,
+                                modifier = Modifier.fillMaxWidth()
+                                    .onSizeChanged { previewNatural.floatValue = it.height.toFloat() },
+                                rowsScroll = false,
+                            )
+                        }
+                    }
+                    // Marks where the controls start scrolling under it.
+                    PreviewRule(Modifier.fillMaxWidth().height(1.dp))
+                }
+                settings(Modifier.fillMaxWidth().weight(1f))
             }
         }
 
@@ -621,11 +1052,15 @@ fun StationSettingsScreen(
             // re-adding this station brings its widget back with no action from
             // the user, which is why the text below promises exactly that.
             body = buildString {
+                // "The app", not "your home screen": the phone's home screen is
+                // where its widget lives, said in the next sentence (UX review,
+                // 2026-12-25: one word for two places).
                 append(
                     if (boards.size == 1) {
-                        "Its board leaves your home screen. You can add it back any time."
+                        SduiConfig.text("settings.delete.body_one", "Its board is removed from the app. You can add it back any time.")
                     } else {
-                        "All ${boards.size} boards leave your home screen. You can add them back any time."
+                        SduiConfig.text("settings.delete.body_many", "All {count} boards are removed from the app. You can add them back any time.",
+                            "count" to boards.size.toString())
                     },
                 )
                 if (onHomeScreen) {
@@ -678,6 +1113,440 @@ fun StationSettingsScreen(
             },
             onDismiss = { boardToDelete = null },
         )
+    }
+}
+
+/**
+ * "Trains to show" as the board's own plates: every company that serves this
+ * station, in its logo, whether or not it has a train on the board right now
+ * (StationSettingsViewModel.railChoices), and no counts (owner, 2026-12-24:
+ * "just the companies are fine"). A wrap of plates where there was a list of
+ * rows (owner, 2026-12-24: save space). "All trains" comes first and is lit
+ * until a company is picked; a picked company is lit, with a tick; any number
+ * may be.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RailCompanyPlates(
+    choices: List<RailCompanyChoice>,
+    picked: List<String>,
+    /** File in one after another, for a Choose just tapped. */
+    arrive: Boolean,
+    onToggle: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val logos by RailOperatorLogos.logos.collectAsStateWithLifecycle()
+    FlowRow(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        choices.forEachIndexed { index, choice ->
+            val lit = choice.badge.code in picked
+            CompanyPlate(
+                lit = lit,
+                // Once some are picked, the rest step back so the choice reads.
+                dim = !lit && picked.isNotEmpty(),
+                spoken = choice.badge.name,
+                tag = "${TestTags.StationSettings.COMPANY_PLATE}.${choice.badge.code}",
+                onClick = { onToggle(choice.badge.code) },
+                arriveAfterMs = if (arrive) 30L + index * 35L else null,
+            ) {
+                // The company's own logo, in its own colours (owner, 2026-12-24:
+                // "show the actual icon"), a touch bigger than it was (owner,
+                // 2026-12-25: "gone very small"). As the board does: a one-line
+                // wordmark alone; a roundel (Elizabeth line, London Overground)
+                // with the name beside it, as its own letters are too small to
+                // read here (owner, 2026-12-25); a two-line logo, which reads
+                // as a smudge this small, by its name; the name where we hold
+                // no logo.
+                val art = logos[choice.badge.code]
+                when {
+                    art != null && art.compact -> OperatorMark(choice.badge, height = PLATE_MARK, maxWidth = 80.dp, plate = false, forPlate = true)
+                    art != null && art.roundel -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        OperatorMark(choice.badge, height = PLATE_MARK, maxWidth = 24.dp, plate = false, forPlate = true)
+                        Spacer(Modifier.width(4.dp))
+                        PlateName(choice.badge.name)
+                    }
+                    else -> PlateName(choice.badge.name)
+                }
+            }
+        }
+    }
+}
+
+/** How tall a logo stands on a company plate (its picture a touch less: OperatorMark pads it). */
+private val PLATE_MARK = 17.dp
+
+/** A company's name on its plate, where its logo would not read. */
+@Composable
+private fun PlateName(name: String) =
+    Text(name, color = Color(0xFF1B1B1B), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+
+/**
+ * One company to pick: its logo on a white plate (logos need light behind
+ * them, in either theme), no count, with an empty circle beside it. Picked, it
+ * is ringed in the app colour and the circle fills with a tick, in place, so
+ * picking never moves the others. [dim] steps an unpicked one back once others
+ * are picked. It gives under the finger, and [arriveAfterMs] has it rise into
+ * place after that long, for a Choose just tapped.
+ */
+@Composable
+private fun CompanyPlate(
+    lit: Boolean,
+    dim: Boolean,
+    spoken: String,
+    tag: String,
+    onClick: () -> Unit,
+    arriveAfterMs: Long? = null,
+    mark: @Composable () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val ring by animateColorAsState(
+        if (lit) primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), tween(160), label = "plate_ring",
+    )
+    val ringWidth by androidx.compose.animation.core.animateDpAsState(if (lit) 2.dp else 1.dp, tween(160), label = "plate_ring_width")
+    val markAlpha by animateFloatAsState(if (dim) 0.45f else 1f, tween(180), label = "plate_dim")
+    val tick by animateFloatAsState(
+        if (lit) 1f else 0f,
+        spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium),
+        label = "plate_tick",
+    )
+    val appear = remember { Animatable(if (arriveAfterMs != null) 0f else 1f) }
+    if (arriveAfterMs != null) {
+        LaunchedEffect(Unit) {
+            delay(arriveAfterMs)
+            appear.animateTo(1f, tween(280, easing = EaseOutQuint))
+        }
+    }
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier
+            .testTag(tag)
+            .graphicsLayer {
+                alpha = appear.value
+                translationY = (1f - appear.value) * 8.dp.toPx()
+            }
+            .pressScale(onClick = onClick, scale = 0.95f, haptic = null)
+            .semantics(mergeDescendants = true) {
+                contentDescription = spoken
+                role = Role.Checkbox
+                // A checkbox reads ticked or not ticked from its toggle state;
+                // `selected` alone left TalkBack and VoiceOver saying nothing
+                // about it (code review, 2026-12-25).
+                toggleableState = androidx.compose.ui.state.ToggleableState(lit)
+            }
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .background(Color.White)
+            .border(ringWidth, ring, shape)
+            .padding(start = 7.dp, end = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // An empty circle on every plate says "tick me" (owner, 2026-12-24:
+        // they read as labels); picking fills it with the tick.
+        Box(
+            Modifier.size(13.dp).border(1.25.dp, Color(0xFF9AA0A6).copy(alpha = 1f - tick), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                Modifier.size(13.dp).graphicsLayer {
+                    alpha = tick
+                    scaleX = 0.4f + 0.6f * tick
+                    scaleY = 0.4f + 0.6f * tick
+                }.background(primary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Check, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(9.dp))
+            }
+        }
+        Spacer(Modifier.width(5.dp))
+        Box(Modifier.graphicsLayer { alpha = markAlpha }) { mark() }
+    }
+}
+
+/**
+ * A choice that is on or off: its name with the switch beside it, and
+ * [content] (its caption) under. The whole row is the switch, for the finger
+ * and for VoiceOver and TalkBack alike.
+ */
+@Composable
+private fun RailToggleRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    tag: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            // No ripple over the row: the switch moving is the answer, as on
+            // both phones' own settings.
+            .toggleable(
+                value = checked,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+                onValueChange = onChange,
+            )
+            .testTag(tag)
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            // A white thumb of one size on a filled track, either way: the
+            // switch both phones draw in their own settings, not Material's
+            // outlined one whose thumb grows when it is turned on.
+            androidx.compose.material3.Switch(
+                checked = checked,
+                onCheckedChange = null,
+                thumbContent = {},
+                colors = androidx.compose.material3.SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f),
+                    uncheckedBorderColor = Color.Transparent,
+                ),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        content()
+    }
+}
+
+/** Ease-out quint: quick to move, slow to arrive, never past where it is going. */
+private val EaseOutQuint = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+/**
+ * One choice inside a settings card: its name on the left (with its value on
+ * the right where it has one) and the control under it.
+ */
+@Composable
+private fun RailGroupRow(
+    label: String,
+    value: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            value?.invoke()
+        }
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+/** A row that goes somewhere: what it is, what it is set to, and the chevron. */
+@Composable
+private fun RailValueRow(label: String, value: String, tag: String? = null, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .pressHighlight(onClick = onClick)
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = ink)
+        Spacer(Modifier.width(16.dp))
+        Text(
+            value,
+            fontSize = 15.sp,
+            color = ink.copy(alpha = 0.62f),
+            textAlign = TextAlign.End,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            null,
+            tint = ink.copy(alpha = 0.3f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Hairline between the rows of a card. */
+@Composable
+private fun GroupDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp)
+            .height(1.dp)
+            .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.07f)),
+    )
+}
+
+/**
+ * A caption under a control inside a card. Like [SettingsCaption]'s list form,
+ * every variant is laid out so the card never changes height as the choice
+ * does; only the chosen one is painted, cross-faded.
+ */
+@Composable
+private fun GroupCaption(variants: List<String>, selected: Int) {
+    Box(Modifier.padding(top = 8.dp)) {
+        variants.forEachIndexed { index, text ->
+            val shown = index == selected
+            val fade by animateFloatAsState(if (shown) 1f else 0f, label = "group_caption")
+            Text(
+                text,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+                modifier = Modifier
+                    .alpha(fade)
+                    .then(if (shown) Modifier else Modifier.clearAndSetSemantics {}),
+            )
+        }
+    }
+}
+
+/** A number that rolls to its new value: up when it grows, down when it falls. */
+@Composable
+private fun CountValue(count: Int, text: (Int) -> String) {
+    AnimatedContent(
+        targetState = count,
+        transitionSpec = {
+            val up = targetState > initialState
+            (slideInVertically(tween(200, easing = EaseOutQuint)) { if (up) it / 2 else -it / 2 } + fadeIn(tween(160))) togetherWith
+                (slideOutVertically(tween(160)) { if (up) -it / 2 else it / 2 } + fadeOut(tween(120)))
+        },
+        label = "count_value",
+    ) { n ->
+        Text(text(n), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+    }
+}
+
+/**
+ * Done, held under the page so it is one tap from anywhere in it. A hairline
+ * shows over it only while there is more page under it to scroll to.
+ */
+@Composable
+private fun DoneBar(ruled: Boolean, onDone: () -> Unit) {
+    val rule by animateFloatAsState(if (ruled) 1f else 0f, tween(180), label = "done_rule")
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .alpha(rule)
+                .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f)),
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SettingsDoneButton(
+                label = com.stationly.core.config.SduiConfig.text("settings.done", "Done"),
+                savedLabel = com.stationly.core.config.SduiConfig.text("settings.saved", "Saved"),
+                onDone = onDone,
+                modifier = Modifier.widthIn(max = 520.dp),
+                testTag = TestTags.StationSettings.DONE,
+            )
+        }
+    }
+}
+
+/**
+ * "Preview" over the held board: it is a preview of the choices under it, not
+ * the board itself, and the label says so (owner, 2026-12-24).
+ */
+@Composable
+private fun PreviewHeading() {
+    Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            railText("preview.label", "Preview"),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
+            modifier = Modifier.padding(start = 4.dp),
+        )
+    }
+}
+
+/**
+ * The scroll the held board takes first, the way a messaging app's profile
+ * photo does. Scrolling into the settings shrinks the board, whole, before
+ * they move. Coming back up it grows again once the settings reach their top,
+ * and arriving there on the way up always ends with the whole board, so there
+ * is nothing to press to get it back (owner, 2026-12-24: "when I scroll up and
+ * reach the top it should be back to normal, no need for a button"). Let go
+ * part way on the way down and it settles to the nearer end. [progress] is the
+ * share of the way (0 whole, 1 shrunk), so a board that changes size (a
+ * setting changed) keeps its place in the shrink.
+ */
+private class PreviewCollapse(
+    private val progress: MutableFloatState,
+    private val mostPx: () -> Float,
+    private val leastPx: () -> Float,
+    private val atTop: () -> Boolean,
+) : NestedScrollConnection {
+    /** Which way the last scroll went: 1 towards the top, -1 into the settings. */
+    private var heading = 0
+
+    private fun range(): Float = (mostPx() - leastPx()).coerceAtLeast(0f)
+    private fun shownPx(): Float = mostPx() - progress.floatValue * range()
+    /** The board's scale now: 1 whole, down to the least's share of it. */
+    fun scale(): Float = mostPx().let { most -> if (most <= 0f) 1f else (shownPx() / most).coerceIn(0f, 1f) }
+
+    override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+        if (available.y != 0f) heading = if (available.y > 0f) 1 else -1
+        val range = range()
+        val p = progress.floatValue
+        if (available.y >= 0f || range <= 0f || p >= 1f) return Offset.Zero
+        val next = (p - available.y / range).coerceAtMost(1f)
+        progress.floatValue = next
+        return Offset(0f, -(next - p) * range)
+    }
+
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        val range = range()
+        val p = progress.floatValue
+        if (available.y <= 0f || range <= 0f || p <= 0f) return Offset.Zero
+        val next = (p - available.y / range).coerceAtLeast(0f)
+        progress.floatValue = next
+        return Offset(0f, (p - next) * range)
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        val p = progress.floatValue
+        when {
+            p <= 0.001f -> Unit
+            // Back at the top on the way up: the whole board, every time.
+            atTop() && (heading > 0 || available.y > 0f) -> settle(p, 0f)
+            p < 0.999f -> settle(p, if (atTop() && p < 0.5f) 0f else 1f)
+        }
+        return Velocity.Zero
+    }
+
+    // Settles as a finger would leave it: critically damped, so it never overshoots or bounces.
+    private suspend fun settle(from: Float, to: Float) {
+        animate(from, to, animationSpec = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { value, _ -> progress.floatValue = value }
     }
 }
 
@@ -744,6 +1613,9 @@ private fun StationIdentity(
                 Text(
                     stationName,
                     fontFamily = DisplayFamily,
+                    // Inter Tight is bundled, so it is spaced the same on both
+                    // platforms (Material's body spacing, as it always had).
+                    letterSpacing = 0.5.sp,
                     fontSize = nameSize,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
@@ -1115,6 +1987,9 @@ private fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        // The app's own surface, as Profile's dialogs: Material's default
+        // container is lilac on cream and purple-grey on black (UX round 3).
+        containerColor = MaterialTheme.colorScheme.surfaceVariant,
         title = { Text(title, fontWeight = FontWeight.Bold) },
         text = { Text(body, fontSize = 14.sp, lineHeight = 19.sp) },
         confirmButton = {
@@ -1127,3 +2002,94 @@ private fun ConfirmDialog(
         },
     )
 }
+
+/**
+ * The live preview in a National Rail station's settings: the station's own
+ * board, as home draws it, with the settings on screen applied (owner,
+ * 2026-12-22). Held to [height] so the controls beside or under it always
+ * have room; the board scrolls inside it, as it does on home. Where it sits
+ * (on top, beside, or leading the scroll) is the caller's, by the window.
+ */
+@Composable
+private fun RailSettingsPreview(
+    stationName: String,
+    mode: String,
+    sections: List<com.stationly.app.ui.summary.components.BoardSection>,
+    config: BoardConfig,
+    height: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    /** Whether its rows scroll under a drag; false where a drag on it should move the page. */
+    rowsScroll: Boolean = true,
+) {
+    Box(modifier) {
+        com.stationly.app.ui.summary.components.RailStationBoard(
+            stationName = stationName,
+            mode = mode,
+            sections = sections,
+            maxHeight = height,
+            expanded = true,
+            onToggleExpanded = null,
+            config = config,
+            showSettings = false,
+            rowsScroll = rowsScroll,
+        )
+    }
+}
+
+/** The hairline between the held board and the controls that scroll. */
+@Composable
+private fun PreviewRule(modifier: Modifier) {
+    Box(modifier.background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.08f)))
+}
+
+/** The share of the page the live board takes, and its bounds: the header, the next train and a few rows at the least; never so much the controls have no room. */
+private const val RAIL_PREVIEW_SHARE = 0.42f
+private val RAIL_PREVIEW_LEAST = 230.dp
+private val RAIL_PREVIEW_MOST = 340.dp
+/** The held board scrolled away from: the whole board at this share of its size, centred. */
+private const val RAIL_PREVIEW_MIN_SCALE = 0.46f
+private val RAIL_PREVIEW_PAD_TOP = 4.dp
+private val RAIL_PREVIEW_PAD_BOTTOM = 10.dp
+/** From this width (Material's medium window: a phone on its side, a tablet, a Fold opened) the board sits beside the settings. */
+private val RAIL_PREVIEW_BESIDE_WIDTH = 600.dp
+/** Below this height an upright window does not hold the board: the least board and a usable list of settings do not both fit, so it scrolls with them. */
+private val RAIL_PREVIEW_PIN_HEIGHT = 520.dp
+
+/**
+ * Whether this station's board splits into sections right now ("To London
+ * Marylebone" and "To Oxford", or "To London Waterloo" and "Other trains"),
+ * with its own "Trains to show" and walking time applied: the case "trains
+ * each way" governs.
+ */
+private fun railBoardSplits(
+    sections: List<com.stationly.app.ui.summary.components.BoardSection>,
+    config: BoardConfig,
+): Boolean {
+    val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+    val station = com.stationly.core.repository.RailStation(
+        predictions = sections.flatMap { it.predictions },
+        picked = config.railCompanies,
+        messages = emptyList(),
+        syncedAtMs = sections.maxOf { it.lastUpdated }.takeIf { it > 0L },
+        coversUntilMs = null,
+        paused = false,
+        walkMin = com.stationly.core.util.RailBoard.walkMin(config),
+    )
+    // As the board decides it: more than one section (two directions, or one
+    // direction and "Other trains") is when each way is held to the slider.
+    val rows = station.rows(now)
+    if (com.stationly.core.util.RailGrouping.groups(rows).size > 1) return true
+    // A company's own page, by tab or by Pages turning, splits on its own:
+    // Thameslink at St Pancras runs both ways while the whole board is one
+    // list, and the slider holds that page too.
+    val byCompany = rows.groupBy { it.operatorCode?.uppercase().orEmpty() }.filterKeys { it.isNotEmpty() }
+    return byCompany.size >= 2 && byCompany.values.any { com.stationly.core.util.RailGrouping.groups(it).size > 1 }
+}
+
+/**
+ * National Rail's station settings wording, served as `rail.settings.<key>`
+ * (backend sduiService) so it can be reworded for both phones without a
+ * release; [fallback] is the same words, for before any config arrives.
+ */
+private fun railText(key: String, fallback: String, vararg with: Pair<String, String>): String =
+    com.stationly.core.config.SduiConfig.text("rail.settings.$key", fallback, *with)

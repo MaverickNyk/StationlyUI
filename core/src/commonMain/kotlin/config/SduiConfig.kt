@@ -28,9 +28,22 @@ object SduiConfig {
     var adopted: Boolean = false
         private set
 
+    /** The served strings as last adopted; empty until any have been. */
+    var strings: Map<String, String> = emptyMap()
+        private set
+
+    /**
+     * A served wording, or [fallback] until one is served, with every `{name}`
+     * in it filled from [with]. What a screen says goes through here, so it can
+     * be reworded for both phones without a release.
+     */
+    fun text(key: String, fallback: String, vararg with: Pair<String, String>): String =
+        with.fold(strings[key]?.takeIf { it.isNotBlank() } ?: fallback) { words, (name, value) -> words.replace("{$name}", value) }
+
     /** Reset for test isolation. */
     fun resetForTest() {
         adopted = false
+        strings = emptyMap()
     }
 
     /** Adopt a freshly-fetched or freshly-cached config map. */
@@ -40,6 +53,7 @@ object SduiConfig {
         LinePaletteStore.refresh(strings)
         NotificationPolicyStore.refresh(strings)
         FeatureFlags.refresh(strings)
+        this.strings = strings
         adopted = true
     }
 

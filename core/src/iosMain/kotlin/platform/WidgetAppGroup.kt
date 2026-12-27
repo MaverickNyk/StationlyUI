@@ -93,6 +93,15 @@ data class WidgetFeed(
      * See `stationly-backend/docs/BRANCH_VIA_KEYS.md`.
      */
     val viaKeys: List<String> = emptyList(),
+    /**
+     * A National Rail board set to "Terminating at" (`FilterMode.DESTINATIONS`):
+     * only a train that ENDS at one of [destinationIds], never one that only
+     * calls there, as `RailFilter.matches` reads it. False ("calling at"), and
+     * from older builds. Without it the extension's own refresh put trains
+     * calling at the chosen station back on a "Terminating at" board (code
+     * review, 2026-12-25). Mirrors `BoardFeed.railEndsOnly` in the extension.
+     */
+    val railEndsOnly: Boolean = false,
 )
 
 /**
@@ -154,7 +163,24 @@ data class WidgetGroup(
      */
     val isBus: Boolean = false,
     val predictions: List<PredictionDisplay> = emptyList(),
+    /**
+     * National Rail: [predictions] are every train this page has
+     * (`RailPages.WidgetPage.complete`), so the extension may say "No more
+     * trains tonight" under the last. False everywhere else, and from older
+     * builds: then it never does.
+     */
+    val railComplete: Boolean = false,
 )
+
+/**
+ * A paused National Rail board's words: see [WidgetBoard.railPaused]. [byApp]:
+ * written by the app because its rail flag is off for this phone or account,
+ * which the extension's own refresh must never lift, though the backend may
+ * still answer (code review, 2026-12-25). The extension's own pause, from a
+ * `rail_off` answer, has none, and clears when a fetch works.
+ */
+@Serializable
+data class WidgetRailPaused(val title: String, val detail: String, val footer: String, val byApp: Boolean = false)
 
 /**
  * One station's whole board: every line and direction the user tracks there,
@@ -173,6 +199,34 @@ data class WidgetBoard(
     /** Naptan for the extension's REST refresh. See [WidgetFeed.station]. */
     val stationId: String,
     val stationName: String,
+    /**
+     * National Rail: [stationName] and its shorter forms, longest first
+     * ([com.stationly.core.util.RailOneLine.placeVariants]: "London St Pancras
+     * International", "St Pancras International", "St Pancras Intl"), so the
+     * header can say the longest that fits rather than cut the name off, as
+     * the Android widget does. Empty for TfL, whose header truncates.
+     */
+    val stationNameVariants: List<String> = emptyList(),
+    /**
+     * National Rail "Trains to show": the station's picked company codes, empty
+     * for every company (and for TfL). The extension's own refresh keeps a fresh
+     * train of any other company off the board (`WidgetRefreshService.regroupRail`).
+     */
+    val railPicked: List<String> = emptyList(),
+    /**
+     * National Rail "Time to get here", in minutes; 0 for none (and for TfL).
+     * The extension hides each train once it is too soon to catch, minute by
+     * minute as the timeline moves on, as `RailBoard.reachable` does in the app.
+     */
+    val railWalkMin: Int = 0,
+    /**
+     * National Rail: epoch ms up to which the backend says the board is
+     * complete (CONTRACT §4 `coversUntil`), or null where it gave none. What
+     * lets the extension say "No more trains tonight" and "No trains in the
+     * next 4 hours" as the Android widget does (`RailQuiet`). The extension's
+     * own refresh rewrites it from each fetch.
+     */
+    val railCoversUntilMs: Long? = null,
     /**
      * CANONICAL line id ("hammersmith-city"), blank when the station tracks
      * several — see `IosWidgetManager.buildBoard`.
@@ -197,6 +251,16 @@ data class WidgetBoard(
     val status: String? = null,
     /** Epoch SECONDS, matching the legacy `widget_last_updated` key. */
     val lastUpdated: Long = 0L,
+    /**
+     * National Rail switched off (`FeatureFlags.NATIONAL_RAIL`): the words the
+     * extension shows in place of the trains, as the Android widget does. The
+     * board is written with no trains and no strip beside it. Null on every
+     * other board, and on a rail board while the switch is on. Mirrors
+     * `WidgetRailPaused` in AppGroupStorage.swift; the extension's own refresh
+     * sets it when the backend says `rail_off` and clears that when a fetch
+     * works, but never clears this one ([WidgetRailPaused.byApp]).
+     */
+    val railPaused: WidgetRailPaused? = null,
     val feeds: List<WidgetFeed> = emptyList(),
     /**
      * How many departures the user asked to see under each header —
@@ -334,10 +398,28 @@ data class WidgetFallbackTable(
     val freshMs: Long = 60_000L,
     /** Chronometer grey → red, in ms of payload age. */
     val staleMs: Long = 180_000L,
-    /** National Rail: payload age past which a row stops claiming a status ([com.stationly.core.util.RailBoard]). */
-    val railStatusMaxAgeMs: Long = 300_000L,
+    /**
+     * National Rail: payload age past which a widget row stops claiming a
+     * status. The WIDGET's age ([com.stationly.core.config.BoardPolicy.railWidgetStatusMaxAgeMs]),
+     * under the name the extension reads.
+     */
+    val railStatusMaxAgeMs: Long = 1_500_000L,
     /** National Rail: grace past its time a train keeps once the data is stale. */
     val railStaleDepartedGraceMs: Long = 120_000L,
+    /** National Rail: how long after a sync the feed alone decides that a train has gone ([com.stationly.core.config.BoardPolicy.railFeedTrustMs]). */
+    val railFeedTrustMs: Long = 150_000L,
+    /** National Rail's own "ago" ladder ([com.stationly.core.config.BoardPolicy.railFreshMs], [com.stationly.core.config.BoardPolicy.railStaleMs]). */
+    val railFreshMs: Long = 900_000L,
+    val railStaleMs: Long = 2_400_000L,
+    /** How long a widget that turns its own pages shows each one (served `board.widget.turnMs`). */
+    val widgetTurnMs: Long = 8_000L,
+    /**
+     * A National Rail board's words for its silences, by served key
+     * (`board.rail.wait` and the rest, [com.stationly.core.util.RailQuiet.KEYS]).
+     * Empty from an app build before them: the extension then keeps its own
+     * copies of the compiled words.
+     */
+    val railCopy: Map<String, String> = emptyMap(),
 
     /**
      * What a widget says when it has no board to draw for a CONFIGURATION

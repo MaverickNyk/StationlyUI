@@ -29,6 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -65,6 +70,8 @@ fun <T> SegmentedRow(
     icon: ((T) -> ImageVector)? = null,
     /** Degrees to turn [icon] by, for pairs drawn as one glyph and its opposite. */
     iconRotation: (T) -> Float = { 0f },
+    /** For the device UI tests ([com.stationly.app.testing.TestTags]); no effect on what is shown. */
+    optionTag: ((T) -> String)? = null,
 ) {
     if (options.isEmpty()) return
     val primary = MaterialTheme.colorScheme.primary
@@ -117,6 +124,7 @@ fun <T> SegmentedRow(
                     Box(
                         modifier = Modifier
                             .width(segmentWidth)
+                            .then(if (optionTag != null) Modifier.testTag(optionTag(option)) else Modifier)
                             // SELECTION, not TAP. A segmented control is one
                             // exclusive choice and the pill slides to the
                             // segment you picked, so the message is "you are on
@@ -127,7 +135,14 @@ fun <T> SegmentedRow(
                                 onClick = { onSelect(option) },
                                 scale = 0.94f,
                                 haptic = HapticType.SELECTION,
-                            ),
+                            )
+                            // The pill shows which is chosen, which VoiceOver and
+                            // TalkBack cannot see: "Dark" was read the same chosen
+                            // or not (Fold, 2026-12-23). One of a set, as PickerTile.
+                            .semantics {
+                                role = Role.RadioButton
+                                this.selected = isSelected
+                            },
                         contentAlignment = Alignment.Center,
                     ) {
                         Row(

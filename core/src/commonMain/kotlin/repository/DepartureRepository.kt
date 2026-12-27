@@ -179,7 +179,20 @@ class DepartureRepository(
             val noticeJob = async { StationNoticeStore.refresh(selections) { apiService.getStationNotices(it) } }
 
             // ── Unique stops ──
-            val stopJobs = selections
+            // National Rail switched off (FeatureFlags.NATIONAL_RAIL): its boards
+            // are not asked for (the backend would only say "switched off"),
+            // and not counted, so a phone of rail boards never looks offline.
+            // Announced, so a spinner over one clears.
+            // The flags come from the served config: read the cached one first,
+            // or a refresh at a cold start, before any config is adopted, takes
+            // every rail board for paused and skips it.
+            if (selections.any { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }) {
+                guarded { com.stationly.core.config.SduiConfig.ensureLoaded() }
+            }
+            val railPaused = RailStation.isPaused()
+            val (paused, asked) = selections.partition { railPaused && com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
+            paused.forEach { onUpdated(it) }
+            val stopJobs = asked
                 .groupBy { it.station }
                 .map { (naptan, atThisStop) ->
                     async {

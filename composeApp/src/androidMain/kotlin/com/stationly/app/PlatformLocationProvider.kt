@@ -75,6 +75,29 @@ object AndroidLocationProvider : LocationProvider {
         // revoked between the check above and the call.
     }
 
+    override fun allowedWithoutAsking(): Boolean = runCatching { hasPermission() }.getOrDefault(false)
+
+    /**
+     * The fix the phone already holds when it is under [FRESH_MS] old, else one
+     * balanced fix; never asks. The banner's nearby stations want the place the
+     * phone is, not a new GPS fix.
+     */
+    override suspend fun locationIfAllowed(): com.stationly.app.ui.selection.HeldFix? {
+        if (!allowedWithoutAsking()) return null
+        val client = LocationServices.getFusedLocationProviderClient(AndroidAppContext.context)
+        val last = runCatching { client.lastLocation.await() }.getOrNull()
+        val fix = if (last != null && System.currentTimeMillis() - last.time in 0..FRESH_MS) last
+        else runCatching {
+            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, CancellationTokenSource().token).await()
+        }.getOrNull()
+        // Coarse-only permission gives a place blurred to about 2 km, which says so here.
+        return fix?.let {
+            com.stationly.app.ui.selection.HeldFix(it.latitude, it.longitude, if (it.hasAccuracy()) it.accuracy.toDouble() else null)
+        }
+    }
+
+    private const val FRESH_MS = 30 * 60 * 1000L
+
     /**
      * Coarse counts.
      *

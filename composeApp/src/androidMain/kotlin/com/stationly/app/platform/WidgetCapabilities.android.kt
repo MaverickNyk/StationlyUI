@@ -13,5 +13,5 @@ actual val widgetsAreEditableInApp: Boolean = true
  */
 actual val screensaverIsStartedBySystem: Boolean = true
 
-/** Not yet: the Android widget draws countdowns only (see the expect). */
-actual val railWidgetSupported: Boolean = false
+/** Yes, since 2026-12-16 (`WidgetRail`, `RailPages`). */
+actual val railWidgetSupported: Boolean = true

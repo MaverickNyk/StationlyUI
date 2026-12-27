@@ -1,5 +1,12 @@
 package com.stationly.app.ui.station
 
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -172,9 +179,9 @@ internal fun StationOrderStrip(
 /**
  * One station as a page in the carousel's order strip.
  *
- * Two lines, in the order the eye wants them: **roundel and station name**, then
- * **the lines that station carries**. Same reading order as the station card
- * itself and as the list row, so all three describe a station the same way.
+ * The roundel with **the lines that station carries**, then **its name** across
+ * the whole chip on up to two lines. The name had the line beside the roundel
+ * once, and at 74dp "King's Cross" came out "King's Cro..." (2026-12-24).
  *
  * It was briefly a centred stack — page number, roundel, name, coloured dots —
  * which looked tidy and said less: the dots alone cannot tell Circle from
@@ -205,30 +212,22 @@ private fun StationOrderChip(
                 .drawLiftBackground(MaterialTheme.colorScheme.primary, liftFraction)
                 .padding(vertical = 10.dp, horizontal = 8.dp),
         ) {
+            // The roundel with the lines it carries, then the name under them
+            // across the whole chip, on up to two lines: beside the roundel a
+            // name had 74dp and "King's Cross" did not fit (owner, 2026-12-24).
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val icon = remember(station.mode) { ModeIconStore.cachedIconBitmap(station.mode) }
                 if (icon != null) {
-                    Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(18.dp))
                 } else {
                     Box(
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), CircleShape)
                     )
                 }
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    station.name,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Spacer(Modifier.height(7.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                station.lines.take(3).forEach { line ->
+                Spacer(Modifier.width(6.dp))
+                // No dot for National Rail: every rail station has the same one (owner, 2026-12-21).
+                station.lines.filterNot { com.stationly.core.model.RailMode.isRail(null, it) }.take(3).forEach { line ->
                     Box(
                         modifier = Modifier
                             .size(5.dp)
@@ -247,7 +246,51 @@ private fun StationOrderChip(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            // "King's Cross St. Pancras" and "Bicester Village" whole, the
+            // fullest way that fits two lines. A rail station shortens as the
+            // widget's header does ("St Pancras Intl").
+            val variants = remember(station.name, station.mode) {
+                if (com.stationly.core.model.RailMode.isRail(station.mode, station.lines.firstOrNull())) {
+                    com.stationly.core.util.RailOneLine.placeVariants(station.name)
+                } else {
+                    // "King's Cross St. Pancras" once "Underground Station"
+                    // will not fit; "Bank DLR Station" whole where it does,
+                    // so it never reads the same as Bank's Tube station.
+                    listOf(station.name, com.stationly.app.ui.dream.designer.shortStationName(station.name)).distinct()
+                }
+            }
+            ChipName(variants = variants, spoken = station.name, color = onBackground, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+/**
+ * A station's name in an order chip: up to two lines, the first of [variants]
+ * (fullest first) that fits them, cut off only where even the shortest does
+ * not. Always two lines high, so every chip in the strip is one height. A
+ * screen reader gets the full name.
+ */
+@Composable
+private fun ChipName(variants: List<String>, spoken: String, color: Color, modifier: Modifier) {
+    val measurer = rememberTextMeasurer(cacheSize = 8)
+    val style = LocalTextStyle.current.merge(TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, lineHeight = 15.sp))
+    BoxWithConstraints(modifier) {
+        val room = constraints.maxWidth
+        val words = remember(variants, room, style) {
+            variants.firstOrNull {
+                !measurer.measure(it, style, maxLines = 2, constraints = Constraints(maxWidth = room)).hasVisualOverflow
+            } ?: variants.last()
+        }
+        Text(
+            words,
+            style = style,
+            color = color,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics { text = AnnotatedString(spoken) },
+        )
     }
 }
 
@@ -311,7 +354,8 @@ private fun StationOrderRow(
                 // A dot per line in its own colour, then the names. The dots
                 // survive the truncation the names may not, so a station with
                 // four lines still shows that it has four.
-                station.lines.take(4).forEach { line ->
+                // No dot for National Rail: every rail station has the same one (owner, 2026-12-21).
+                station.lines.filterNot { com.stationly.core.model.RailMode.isRail(null, it) }.take(4).forEach { line ->
                     Box(
                         modifier = Modifier
                             .size(6.dp)

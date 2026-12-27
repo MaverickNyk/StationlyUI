@@ -70,6 +70,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +80,6 @@ import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -86,6 +87,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -123,6 +126,13 @@ import com.stationly.app.ui.theme.DisplayFamily
 import com.stationly.core.config.BoardQuota
 import com.stationly.core.util.MultiLineBoardProcessor
 import com.stationly.app.ui.theme.TflAmber
+import com.stationly.app.ui.util.RailNetwork
+import com.stationly.app.ui.util.rememberMinuteTick
+import com.stationly.core.model.PredictionDisplay
+import com.stationly.core.model.RailMode
+import com.stationly.core.model.StationMessage
+import com.stationly.core.util.RailBoard
+import com.stationly.core.util.RailOperators
 import com.stationly.core.model.user.BoardConfig
 import com.stationly.core.model.user.HomeLayout
 import com.stationly.core.repository.UserSettings
@@ -136,6 +146,10 @@ import com.stationly.app.ui.common.hapticClick
 @Composable
 fun SummaryScreen(
     onNavigateToSelection: () -> Unit,
+    /** The National Rail banner's "Add a train station": the picker, opened on National Rail. */
+    onAddRailStation: () -> Unit = onNavigateToSelection,
+    /** The banner's nearby station: the picker opened on National Rail at that station's next step. */
+    onAddRailStationAt: (com.stationly.core.model.sdui.SduiDropdownOption) -> Unit = { onAddRailStation() },
     /**
      * Open one station's settings screen — (grouping id, mode, name).
      *
@@ -157,6 +171,7 @@ fun SummaryScreen(
     val failedLineStatusKeys by viewModel.failedLineStatusKeys.collectAsStateWithLifecycle()
     val stationUpdates by viewModel.stationUpdates.collectAsStateWithLifecycle()
     val stationMessages by viewModel.stationMessages.collectAsStateWithLifecycle()
+    val railCoverage by viewModel.railCoverage.collectAsStateWithLifecycle()
     val announcement by viewModel.announcement.collectAsStateWithLifecycle()
     val homeConfig by viewModel.homeConfig.collectAsStateWithLifecycle()
     val showNotificationDeniedBanner by viewModel.showNotificationDeniedBanner.collectAsStateWithLifecycle()
@@ -197,6 +212,216 @@ fun SummaryScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // ── The National Rail banner (owner, 2026-12-21 and 2026-12-26) ──
+    //
+    // The one exception to "nothing advertises a feature": on top for everyone
+    // until the served end date, in one of five quiet looks. Decided here, above
+    // the top bar, because the caption look stands in the top bar and the others
+    // above the boards, and both must agree on home's first frame.
+    //
+    // Whether it shows on this visit, and in which look, is settled the first
+    // time it is due, and kept for the visit. Yes on home's first frame. What it
+    // needs (the served settings and flags, its memory) can land a moment after
+    // that frame: the settings are read from the phone after home opens, and the
+    // iPhone starts closer to its first frame than Android, so a strict
+    // first-frame rule kept it off the iPhone on every fresh open (owner,
+    // 2026-12-26: "I can't see the banner"). So it may still join, sliding in,
+    // within [RAIL_JOIN_MS] of that frame while nobody has touched home; later,
+    // it waits for the next visit, so a board never moves under a reader (UX
+    // review, round 2). An admin announcement already showing keeps it out for
+    // the visit (except the caption, which takes no room).
+    val railPlacedAt = remember { longArrayOf(0L) }
+    val railTouched = remember { booleanArrayOf(false) }
+    val railFlags by com.stationly.core.config.FeatureFlags.on.collectAsStateWithLifecycle()
+    val railBanner = remember(homeConfig) { com.stationly.core.util.RailBanner(homeConfig) }
+    var railHiddenAt by remember { mutableStateOf<Long?>(null) }
+    var railCloses by remember { mutableStateOf<Int?>(null) }
+    // The campaign only once a config has loaded: before that it is the
+    // built-in "1", and switching to it would wipe a newer campaign's memory.
+    val railMemory by com.stationly.app.ui.common.rememberRailBannerMemory(railBanner.campaign.takeIf { homeConfig.isNotEmpty() })
+    val railStill = com.stationly.app.platform.rememberReduceMotion() ||
+        com.stationly.app.ui.util.LocalStillFrame.current
+    val railScope = rememberCoroutineScope()
+    val railRailRows = remember(selections) { selections.filter { com.stationly.core.model.RailMode.isRail(it.mode, it.line) } }
+    val hasRailStation = railRailRows.isNotEmpty()
+    val railNowMs = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+    val showRailBanner = selections.isNotEmpty() && (railMemory?.let { memory ->
+        railBanner.shows(
+            com.stationly.core.util.RailBanner.Place.HOME,
+            railNowMs,
+            hiddenAtMs = railHiddenAt ?: memory.hiddenAtMs,
+            railOn = com.stationly.core.config.FeatureFlags.NATIONAL_RAIL in railFlags &&
+                com.stationly.core.config.FeatureFlags.RAIL_BANNER in railFlags,
+            firstSeenMs = memory.firstSeenMs,
+            hasRailStation = hasRailStation,
+            bucket = memory.bucket,
+            closes = railCloses ?: memory.closes,
+        )
+    } ?: false)
+    // The look this phone is due ("arm": a served split, then a quieter look a
+    // week in or after a close), and what home can draw of it on this visit.
+    val railArm = railMemory?.let { m -> railBanner.chosenLook(m.armBucket, m.firstSeenMs, railCloses ?: m.closes, railNowMs) }
+    val railLocation = remember { com.stationly.app.ui.selection.platformLocationProvider() }
+    val railSaved = remember(railRailRows) { railRailRows.map { it.station }.toSet() }
+    // "National Rail at Paddington": a saved TfL board at a National Rail station
+    // not saved yet, paired on the phone from the station list (no location needed).
+    val railPlaces by com.stationly.app.ui.common.RailNearby.places.collectAsStateWithLifecycle()
+    val railTflBoards = remember(selections, boardConfigs) {
+        // In home's own order (each board's position), so the first card and the
+        // caption name the board drawn first.
+        val order = UserSettings.ordered(selections.map { it.groupingId }.distinct()).withIndex().associate { (i, id) -> id to i }
+        selections.filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
+            .distinctBy { it.groupingId }
+            .sortedBy { order[it.groupingId] ?: Int.MAX_VALUE }
+            .map { b ->
+                com.stationly.core.util.RailNearbyPlaces.Saved(
+                    ids = listOf(b.groupingId, b.station, b.parentStationId).filter { it.isNotBlank() }.distinct(),
+                    name = b.stationName,
+                    key = b.groupingId,
+                )
+            }
+    }
+    // Decided once the phone's list has been read (milliseconds after start), so a
+    // visit is not settled as "near you" a moment before its board's pair is known.
+    val railPlacesRead by com.stationly.app.ui.common.RailNearby.placesRead.collectAsStateWithLifecycle()
+    val railPairKnown = railPlacesRead || railPlaces != null || railTflBoards.isEmpty() ||
+        com.stationly.core.util.RailBanner.Personal.TWIN !in railBanner.personal
+    // One per saved board at (or within 500 m of) a National Rail station, in home's order.
+    val railTwins = remember(railPlaces, railTflBoards, railSaved) {
+        railPlaces?.let { com.stationly.core.util.RailNearbyPlaces.twinsOf(it, railTflBoards, railSaved) }.orEmpty()
+    }
+    val railTwin = railTwins.firstOrNull()
+    // Stations near the phone as last found on it, only while location is still allowed.
+    var railNearby by remember {
+        mutableStateOf(
+            if (railLocation.allowedWithoutAsking()) {
+                com.stationly.core.util.RailNearbyPlaces.usable(com.stationly.app.ui.common.RailNearby.cached, railSaved, railNowMs)
+            } else emptyList()
+        )
+    }
+    val railRoom = com.stationly.core.util.RailBanner.Room(
+        carousel = homeLayout == HomeLayout.CAROUSEL && selections.map { it.groupingId }.distinct().size > 1,
+        nearbyStations = railNearby.size,
+        fontScale = LocalDensity.current.fontScale,
+    )
+    val railLater = railMemory?.let { m -> railBanner.dueLater(m.firstSeenMs, railCloses ?: m.closes, railNowMs) } == true
+    val railPersonalNow = railArm?.let { arm -> railBanner.personalFor(arm, railTwin, railRoom, railLater) }
+    val railLookNow = railArm?.takeIf { railPairKnown }?.let { arm ->
+        if (railPersonalNow == com.stationly.core.util.RailBanner.Personal.NEARBY) com.stationly.core.util.RailBanner.Look.NEARBY
+        else railBanner.drawnLook(arm, railRoom)
+    }
+    val railVisitLock = remember { mutableStateOf<RailVisit?>(null) }
+    val railFirstFrame = railPlacedAt[0] == 0L
+    val railJoinable = railFirstFrame || (!railTouched[0] && railNowMs - railPlacedAt[0] in 0..RAIL_JOIN_MS)
+    val railVisit = railVisitLock.value ?: RailVisit(
+        allowed = railJoinable && (announcement == null || railLookNow == com.stationly.core.util.RailBanner.Look.CAPTION),
+        look = railLookNow ?: com.stationly.core.util.RailBanner.DEFAULT_LOOK,
+        arm = railArm ?: com.stationly.core.util.RailBanner.DEFAULT_LOOK,
+        late = !railFirstFrame,
+        personal = railPersonalNow,
+        twin = railTwin.takeIf { railPersonalNow == com.stationly.core.util.RailBanner.Personal.TWIN },
+        twins = railTwins.takeIf { railPersonalNow == com.stationly.core.util.RailBanner.Personal.TWIN }.orEmpty(),
+    )
+    if (showRailBanner && railLookNow != null && railVisitLock.value == null) {
+        androidx.compose.runtime.SideEffect { if (railVisitLock.value == null) railVisitLock.value = railVisit }
+    }
+    // Closed on this visit: gone until home is next opened, even with a
+    // `snooze_days` of 0 ("it comes back on the next visit").
+    val railShown = showRailBanner && railLookNow != null && railVisit.allowed && railHiddenAt == null
+    // The layout setting can also land after the look was settled: the tucked
+    // card needs the list (it sits behind the first board), so a carousel draws
+    // the fallback instead.
+    val railLook = railVisit.look.let { look ->
+        if (look == com.stationly.core.util.RailBanner.Look.TUCKED && railRoom.carousel) railBanner.fallbackLook else look
+    }
+    val railCaptionLook = railVisit.allowed && railLook == com.stationly.core.util.RailBanner.Look.CAPTION
+    // The twin's heading, line and action in every look; the general words otherwise.
+    val railWords = remember(railBanner, railVisit.twin) { railVisit.twin?.let { railBanner.forTwin(it) } ?: railBanner }
+    val railLastClose = railBanner.isLastClose(railCloses ?: railMemory?.closes ?: 0)
+    // Kept with each of its events (see RailBannerMemory.Visit).
+    val railVisitProps = com.stationly.app.ui.common.RailBannerMemory.Visit(
+        split = railBanner.armLook(railMemory?.armBucket ?: 0).key,
+        atLimit = !com.stationly.core.config.BoardQuota.canAddStation(selections.map { it.groupingId }),
+        hasRail = hasRailStation,
+        personal = railVisit.personal?.key ?: "none",
+    )
+    // Its first showing on this phone starts `max_days`; a showing is logged once a day per look.
+    if (railShown) LaunchedEffect(Unit) {
+        com.stationly.app.ui.common.RailBannerMemory.markSeen()
+        com.stationly.app.ui.common.RailBannerMemory.logShown(
+            com.stationly.core.util.RailBanner.Place.HOME, railBanner.campaign, look = railLook.key, arm = railVisit.arm.key, visit = railVisitProps,
+        )
+    }
+    // The nearby look finds its stations on the phone, never asking for location;
+    // what it finds now is drawn in place within the banner's first seconds, or
+    // kept for the next visit.
+    // Keyed on the look this visit locked, so fresher settings arriving mid-visit
+    // do not cancel it; the search itself finishes even if home moves on.
+    val railWantsNearby = showRailBanner && (
+        railVisit.arm == com.stationly.core.util.RailBanner.Look.NEARBY ||
+            (com.stationly.core.util.RailBanner.Personal.NEARBY in railBanner.personal && !railLater &&
+                railVisit.arm != com.stationly.core.util.RailBanner.Look.CAPTION)
+        )
+    // The station list for the twin, fetched without location when the phone has
+    // none or an old one; what it finds is used from the next visit (or this
+    // one, within its first moments).
+    val railWantsPlaces = showRailBanner && com.stationly.core.util.RailBanner.Personal.TWIN in railBanner.personal && railTflBoards.isNotEmpty()
+    LaunchedEffect(railWantsPlaces) {
+        if (railWantsPlaces) com.stationly.app.ui.common.RailNearby.ensurePlacesDetached(kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
+    }
+    LaunchedEffect(railWantsNearby) {
+        if (!railWantsNearby) return@LaunchedEffect
+        val found = com.stationly.app.ui.common.RailNearby.refreshDetached(railLocation, kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
+        if (found != null) {
+            railNearby = com.stationly.core.util.RailNearbyPlaces.usable(found, railSaved, kotlinx.datetime.Clock.System.now().toEpochMilliseconds())
+        }
+    }
+    // The tucked card open (or folding back): the boards keep the room they had
+    // with it tucked, and the page scrolls instead (UX review, 2026-12-26).
+    var railFolded by remember { mutableStateOf(true) }
+    // A hide under way, by which means; the banner leaves, then this is committed.
+    var railClosingHow by remember { mutableStateOf<String?>(null) }
+    // The gap under a banner that was home's only one closes with it, in the same
+    // movement: the boards are drawn up by it as the banner's space closes, and
+    // the hide is committed (the gap gone from the layout, this back to 0) in one
+    // frame. It used to close after, in a second ease: stop, then go (UX review,
+    // round 2).
+    val railLift = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val railGapPx = with(LocalDensity.current) { HOME_GAP.toPx() }
+    val commitRailHide: (String, Boolean) -> Unit = { how, _ ->
+        val at = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        val closes = (railCloses ?: railMemory?.closes ?: 0) + 1
+        railLift.floatValue = 0f
+        railHiddenAt = at
+        railCloses = closes
+        railClosingHow = null
+        railFolded = true
+        railScope.launch {
+            com.stationly.app.ui.common.RailBannerMemory.recordClose(at, closes, railBanner.campaign, look = railLook.key, arm = railVisit.arm.key, how = how, visit = railVisitProps)
+        }
+    }
+    val railAddFor: (String, com.stationly.core.util.RailBanner.Twin?) -> Unit = { target, cardTwin ->
+        val twin = cardTwin?.takeIf { target == "add" }
+        com.stationly.app.ui.common.RailBannerMemory.logTapped(
+            com.stationly.core.util.RailBanner.Place.HOME, railBanner.campaign, look = railLook.key, arm = railVisit.arm.key,
+            target = if (twin != null) "twin" else target,
+            visit = railVisitProps,
+        )
+        if (twin != null) {
+            viewModel.onAddBoardClicked {
+                onAddRailStationAt(
+                    com.stationly.core.model.sdui.SduiDropdownOption(
+                        id = twin.railId, label = twin.railName, secondaryLabel = twin.crs,
+                        crs = twin.crs.takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+        } else viewModel.onAddBoardClicked(onAddRailStation)
+    }
+    val railAdd: (String) -> Unit = { target -> railAddFor(target, railVisit.twin) }
+    // Several cards may be leaving at once (one per board): the hide is recorded once.
+    val railHideCommitted = remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = Modifier.testTag(TestTags.Home.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
@@ -207,6 +432,13 @@ fun SummaryScreen(
                 onOpenHomeSettings = onOpenHomeSettings,
                 userInitial = uiState.userInitial,
                 photoUrl = uiState.photoUrl,
+                railCaptionLook = railCaptionLook,
+                railCaption = if (railShown && railCaptionLook) railWords else null,
+                railHasStation = hasRailStation,
+                railLastClose = railLastClose,
+                railStill = railStill,
+                onRailAdd = { railAdd("add") },
+                onRailHide = { how -> commitRailHide(how, false) },
             )
         }
     ) { padding ->
@@ -639,9 +871,20 @@ fun SummaryScreen(
                         // scroll and the iOS rubber-band both still work. When
                         // the content fits, scrolling has nowhere to go and all
                         // that is left is the bounce.
+                        // The banner's visit rule (above the Scaffold): when this column was
+                        // first placed (the frame it is first drawn), and the first touch.
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
+                                .onPlaced { if (railPlacedAt[0] == 0L) railPlacedAt[0] = kotlinx.datetime.Clock.System.now().toEpochMilliseconds() }
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                            railTouched[0] = true
+                                        }
+                                    }
+                                }
                                 // iOS rubber-band: the WHOLE screen follows the pull,
                                 // with increasing friction past the trigger point
                                 // (f/(1+0.5f) asymptotes instead of tracking 1:1 —
@@ -649,7 +892,7 @@ fun SummaryScreen(
                                 // walls). graphicsLayer = transform-only, no relayout.
                                 .graphicsLayer {
                                     val f = pullState.distanceFraction
-                                    translationY = (f / (1f + 0.5f * f)) * 72.dp.toPx()
+                                    translationY = (f / (1f + 0.5f * f)) * 72.dp.toPx() + railLift.floatValue
                                 }
                                 .verticalScroll(rememberScrollState())
                                 // The bottom safe-area inset lives HERE, not on the
@@ -675,13 +918,103 @@ fun SummaryScreen(
                             // grant. Nothing here advertises a feature.
                             val notifBannerEnabled = (homeConfig["home.notif_denied.show"] ?: "true").equals("true", ignoreCase = true)
 
-                            val hasChrome = announcement != null ||
-                                (showNotificationDeniedBanner && notifBannerEnabled)
+                            val railInList = railShown && railLook != com.stationly.core.util.RailBanner.Look.CAPTION
+                            // "National Rail at Paddington" sits with the Paddington board: just above
+                            // it in the list, on its page in the carousel (owner, 2026-12-26). Every
+                            // other banner stays above the boards.
+                            val railByBoard: Map<String, com.stationly.core.util.RailBanner.Twin> =
+                                if (!railInList) emptyMap()
+                                else railVisit.twins.filter { it.savedKey.isNotBlank() && it.savedKey in stationIds }.associateBy { it.savedKey }
+                            val railInChrome = railInList && railByBoard.isEmpty()
+                            val otherChrome = announcement != null || (showNotificationDeniedBanner && notifBannerEnabled)
+                            val hasChrome = otherChrome || railInChrome
 
+                            // The National Rail banner, wherever it is placed: above the boards
+                            // ([inChrome]) or beside the board it is about.
+                            val railBannerBlock: @Composable (Boolean, com.stationly.core.util.RailBanner.Twin?) -> Unit = { inChrome, cardTwin ->
+                                        // Shown at once in home's first frame (the visit's decision is made);
+                                        // it leaves by its look's motion, then the hide is committed.
+                                        // In place on home's first frame; sliding in when it joined a moment later.
+                                        val railVisible = remember {
+                                            androidx.compose.animation.core.MutableTransitionState(!railVisit.late).apply { targetState = true }
+                                        }
+                                        LaunchedEffect(railClosingHow) {
+                                            if (railClosingHow != null) {
+                                                railVisible.targetState = false
+                                                // Its only banner: the gap under it closes in the same movement.
+                                                if (inChrome && !otherChrome && !railStill) {
+                                                    androidx.compose.animation.core.animate(
+                                                        0f, -railGapPx,
+                                                        animationSpec = tween(200, delayMillis = 50, easing = com.stationly.app.ui.common.BANNER_EASE_OUT),
+                                                    ) { v, _ -> railLift.floatValue = v }
+                                                }
+                                            }
+                                        }
+                                        LaunchedEffect(railVisible) {
+                                            androidx.compose.runtime.snapshotFlow { railClosingHow != null && railVisible.isIdle && !railVisible.currentState }.first { it }
+                                            if (!railHideCommitted.value) {
+                                                railHideCommitted.value = true
+                                                commitRailHide(railClosingHow ?: com.stationly.app.ui.common.RailHideHow.BUTTON, !inChrome || !otherChrome)
+                                            }
+                                        }
+                                        val tucked = railLook == com.stationly.core.util.RailBanner.Look.TUCKED
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visibleState = railVisible,
+                                            enter = if (railStill) androidx.compose.animation.fadeIn(tween(150))
+                                            else androidx.compose.animation.fadeIn(tween(200)) +
+                                                androidx.compose.animation.expandVertically(
+                                                    tween(260, easing = com.stationly.app.ui.common.BANNER_EASE_OUT),
+                                                    expandFrom = Alignment.Top, clip = !tucked,
+                                                ),
+                                            exit = railBannerExit(railLook, railStill),
+                                        ) {
+                                          Column {
+                                            if (inChrome && otherChrome) Spacer(Modifier.height(HOME_GAP))
+                                            com.stationly.app.ui.common.RailHomeBanner(
+                                                banner = cardTwin?.let { railBanner.forTwin(it) } ?: railWords,
+                                                look = railLook,
+                                                hasRailStation = hasRailStation,
+                                                lastClose = railLastClose,
+                                                still = railStill,
+                                                gapBelow = HOME_GAP,
+                                                nearby = railNearby,
+                                                onAdd = { target -> railAddFor(target, cardTwin ?: railVisit.twin) },
+                                                onAddStation = { near, slot ->
+                                                    com.stationly.app.ui.common.RailBannerMemory.logTapped(
+                                                        com.stationly.core.util.RailBanner.Place.HOME, railBanner.campaign,
+                                                        look = railLook.key, arm = railVisit.arm.key, target = "station", slot = slot,
+                                                        visit = railVisitProps,
+                                                    )
+                                                    val distance = com.stationly.core.util.RailNearbyPlaces.distanceText(near.metres)
+                                                    viewModel.onAddBoardClicked {
+                                                        onAddRailStationAt(
+                                                            com.stationly.core.model.sdui.SduiDropdownOption(
+                                                                id = near.id, label = near.name, secondaryLabel = "${near.crs} · $distance",
+                                                                crs = near.crs.takeIf { it.isNotBlank() }, distance = distance,
+                                                            )
+                                                        )
+                                                    }
+                                                },
+                                                onOpened = {
+                                                    com.stationly.app.ui.common.RailBannerMemory.logOpened(railBanner.campaign, railLook.key, railVisit.arm.key, visit = railVisitProps)
+                                                },
+                                                onFolded = { if (inChrome) railFolded = it },
+                                                // Always through its exit: with Reduce Motion that is a
+                                                // 150 ms fade, never a vanish in one frame (UX review, round 2).
+                                                onHide = { how -> railClosingHow = how },
+                                            )
+                                            // Beside its board: the gap home's spacing gives the boards, inside
+                                            // the banner's own motion, so it closes with it when hidden.
+                                            if (!inChrome) Spacer(Modifier.height(HOME_GAP))
+                                          }
+                                        }
+                            }
                             if (hasChrome) {
+                                // Gaps by hand, not `spacedBy`: the National Rail banner's gap above
+                                // it is inside its own animation, so it closes with it rather than
+                                // jumping once it has gone (UX review, round 2).
                                 Column(
-                                    verticalArrangement = Arrangement.spacedBy(HOME_GAP),
-                                    modifier = Modifier.onSizeChanged { chromePx = it.height },
+                                    modifier = Modifier.onSizeChanged { if (railFolded) chromePx = it.height },
                                 ) {
                                     announcement?.let { banner ->
                                         AnnouncementBanner(
@@ -690,12 +1023,15 @@ fun SummaryScreen(
                                         )
                                     }
                                     if (showNotificationDeniedBanner && notifBannerEnabled) {
+                                        if (announcement != null) Spacer(Modifier.height(HOME_GAP))
                                         NotificationDeniedBanner(
                                             strings = homeConfig,
                                             onDismiss = { viewModel.dismissNotificationDeniedBanner() },
                                             onEnable = { viewModel.dismissNotificationDeniedBanner() },
                                         )
                                     }
+                                    // Last above the boards, so the tucked card sits behind the first.
+                                    if (railInChrome) railBannerBlock(true, null)
                                 }
                             }
                             // Reclaim the chrome's height for the board once the
@@ -706,6 +1042,7 @@ fun SummaryScreen(
                             // (which the inline version did) is how recomposition
                             // loops start.
                             LaunchedEffect(hasChrome) { if (!hasChrome) chromePx = 0 }
+
 
                             // One card per STATION, not per selection: a user can
                             // now track several lines at the same station and
@@ -742,6 +1079,7 @@ fun SummaryScreen(
                                             lineStatusFailed = failedLineStatusKeys.contains(statusKey),
                                             lastUpdated = stationUpdates[boardKey] ?: 0L,
                                             messages = stationMessages[boardKey].orEmpty(),
+                                            coversUntil = railCoverage[boardKey],
                                         )
                                     }
                                     val primary = groupSelections.first()
@@ -812,10 +1150,25 @@ fun SummaryScreen(
                                         pageHeight = primaryBoardMaxHeight,
                                         focus = focus,
                                     ) { stationId, groupSelections ->
-                                        stationCard(stationId, groupSelections, false, primaryBoardMaxHeight)
+                                        val cardTwin = railByBoard[stationId]
+                                        if (cardTwin != null) {
+                                            // On its board's page, above the board, which gives up the room.
+                                            var railPx by remember { mutableStateOf(0) }
+                                            val density = LocalDensity.current
+                                            Column {
+                                                Box(Modifier.onSizeChanged { railPx = it.height }) { railBannerBlock(false, cardTwin) }
+                                                stationCard(
+                                                    stationId, groupSelections, false,
+                                                    (primaryBoardMaxHeight - with(density) { railPx.toDp() }).coerceAtLeast(0.dp),
+                                                )
+                                            }
+                                        } else stationCard(stationId, groupSelections, false, primaryBoardMaxHeight)
                                     }
                                 } else {
                                     stationGroups.forEach { (stationId, groupSelections) ->
+                                      // Just above its board, the two as one item of the list.
+                                      Column {
+                                        railByBoard[stationId]?.let { railBannerBlock(false, it) }
                                         stationCard(
                                             stationId,
                                             groupSelections,
@@ -833,14 +1186,18 @@ fun SummaryScreen(
                                             if (stationId == primaryStationId) primaryBoardMaxHeight
                                             else boardFloor,
                                         )
+                                      }
                                     }
                                 }
                             }
 
                             Box(modifier = Modifier.onSizeChanged { explorePx = it.height }) {
+                                val rail = rememberRailNetwork(stationGroups, predictions, stationUpdates, stationMessages, boardConfigs)
                                 StationExploreSection(
                                     lineStatuses = lineStatuses,
-                                    strings = homeConfig
+                                    strings = homeConfig,
+                                    rail = rail,
+                                    railOnly = rail != null && rail.stations.size == stationGroups.size,
                                 )
                             }
                         }
@@ -951,19 +1308,6 @@ fun SummaryScreen(
                 )
             }
 
-            // Bottom decorative glow
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(150.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, TflAmber.copy(alpha = 0.03f))
-                        )
-                    )
-            )
-
             StationLimitSheet(
                 visible = uiState.showStationLimitDialog,
                 onDismiss = { viewModel.dismissStationLimitDialog() },
@@ -988,24 +1332,46 @@ private fun SummaryTopBar(
     onOpenHomeSettings: () -> Unit,
     userInitial: String = "?",
     photoUrl: String? = null,
+    /** The National Rail banner's caption is this visit's look: the title keeps room to let it fade. */
+    railCaptionLook: Boolean = false,
+    /** The banner while its caption line shows under the name; null once hidden. */
+    railCaption: com.stationly.core.util.RailBanner? = null,
+    railHasStation: Boolean = false,
+    railLastClose: Boolean = false,
+    railStill: Boolean = false,
+    onRailAdd: () -> Unit = {},
+    onRailHide: (String) -> Unit = {},
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val onBackground = MaterialTheme.colorScheme.onBackground
     CenterAlignedTopAppBar(
         title = {
             // Single-line brand lockup matching the redesigned Android home.
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                com.stationly.app.ui.common.StationlyLogo(size = 32.dp)
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "Stationly",
-                    color = onBackground,
-                    fontFamily = DisplayFamily,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 22.sp,
-                    letterSpacing = (-0.5).sp
-                )
+            val wordmark: @Composable () -> Unit = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    com.stationly.app.ui.common.StationlyLogo(size = 32.dp)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "Stationly",
+                        color = onBackground,
+                        fontFamily = DisplayFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 22.sp,
+                        letterSpacing = (-0.5).sp
+                    )
+                }
             }
+            if (railCaptionLook) {
+                com.stationly.app.ui.common.RailCaptionLockup(
+                    banner = railCaption,
+                    hasRailStation = railHasStation,
+                    lastClose = railLastClose,
+                    still = railStill,
+                    onAdd = onRailAdd,
+                    onHide = onRailHide,
+                    wordmark = wordmark,
+                )
+            } else wordmark()
         },
         navigationIcon = {
             // The supporter mark rides the avatar the user already has, rather
@@ -1191,6 +1557,43 @@ private fun PromoBanner(
                 )
             }
         }
+    }
+}
+
+/**
+ * How the user's National Rail stations are running, counted from the rows
+ * their boards show; null when none of the stations is National Rail.
+ */
+@Composable
+private fun rememberRailNetwork(
+    stations: List<Pair<String, List<UserSelection>>>,
+    predictions: Map<String, List<PredictionDisplay>>,
+    updates: Map<String, Long>,
+    messages: Map<String, List<StationMessage>>,
+    configs: Map<String, BoardConfig>,
+): RailNetwork? {
+    val rail = stations.filter { (_, boards) -> boards.all { RailMode.isRail(it.mode, it.line) } }
+    if (rail.isEmpty()) return null
+    val nowMin by rememberMinuteTick()
+    // National Rail switched off: no claim from trains that are as old as the switch.
+    val flags by com.stationly.core.config.FeatureFlags.on.collectAsStateWithLifecycle()
+    val paused = com.stationly.core.config.FeatureFlags.NATIONAL_RAIL !in flags
+    if (paused) return remember(rail) {
+        RailNetwork(rail.map { (_, boards) -> RailNetwork.station(boards.first().stationName, emptyList(), emptyList(), stale = true) }, paused = true)
+    }
+    return remember(rail, predictions, updates, messages, configs, nowMin) {
+        RailNetwork(rail.map { (id, boards) ->
+            val synced = boards.maxOf { updates[it.boardKey] ?: 0L }.takeIf { it > 0L }
+            val rows = RailBoard.rows(boards.flatMap { predictions[it.boardKey].orEmpty() }, nowMin, synced)
+            RailNetwork.station(
+                name = boards.first().stationName,
+                rows = RailBoard.reachable(
+                    RailOperators.picked(rows, configs[id]?.railCompanies.orEmpty()), nowMin, RailBoard.walkMin(configs[id]),
+                ),
+                messages = boards.flatMap { messages[it.boardKey].orEmpty() }.map { it.text }.distinct(),
+                stale = RailBoard.isStale(nowMin, synced),
+            )
+        })
     }
 }
 
@@ -1391,3 +1794,48 @@ private const val REVIEW_SETTLE_MS = 4_000L
 
 /** How long the rating ask waits for live times to replace saved ones on a cold launch. */
 private const val REVIEW_FRESH_WAIT_MS = 60_000L
+
+/** The National Rail banner on one visit to home: whether it shows, the look drawn, and the look this phone was due. */
+private data class RailVisit(
+    val allowed: Boolean,
+    val look: com.stationly.core.util.RailBanner.Look,
+    val arm: com.stationly.core.util.RailBanner.Look,
+    /** Settled after home's first frame (within [RAIL_JOIN_MS]): it slides in rather than being there. */
+    val late: Boolean = false,
+    /** What it says about the phone's own stations this visit (null: the general words). */
+    val personal: com.stationly.core.util.RailBanner.Personal? = null,
+    /** For [personal] twin: the first saved board's National Rail station (the caption's words). */
+    val twin: com.stationly.core.util.RailBanner.Twin? = null,
+    /** Every saved board's, one card beside each (owner, 2026-12-26). */
+    val twins: List<com.stationly.core.util.RailBanner.Twin> = emptyList(),
+)
+
+/** How long after home's first frame the banner may still join a visit, if nobody has touched home. */
+private const val RAIL_JOIN_MS = 1_500L
+
+/**
+ * How each look leaves when hidden (UX review, 2026-12-26): a 120 ms fade, then
+ * its space closes over 200 ms from 50 ms; the capsule also settles to 0.96 and
+ * closes a little later. The tucked card is never clipped as it goes, since it
+ * reaches under the first board.
+ */
+private fun railBannerExit(look: com.stationly.core.util.RailBanner.Look, still: Boolean): androidx.compose.animation.ExitTransition {
+    val ease = com.stationly.app.ui.common.BANNER_EASE_OUT
+    // Reduce Motion: a 150 ms fade, then its space goes at once.
+    if (still) return fadeOut(tween(150)) + androidx.compose.animation.shrinkVertically(
+        tween(1, delayMillis = 150), shrinkTowards = Alignment.Top,
+        clip = look != com.stationly.core.util.RailBanner.Look.TUCKED,
+    )
+    return when (look) {
+        com.stationly.core.util.RailBanner.Look.CAPSULE ->
+            fadeOut(tween(120)) +
+                androidx.compose.animation.scaleOut(animationSpec = tween(120), targetScale = 0.96f) +
+                androidx.compose.animation.shrinkVertically(tween(180, delayMillis = 70, easing = ease), shrinkTowards = Alignment.Top)
+        com.stationly.core.util.RailBanner.Look.TUCKED ->
+            fadeOut(tween(120)) +
+                androidx.compose.animation.shrinkVertically(tween(200, delayMillis = 50, easing = ease), shrinkTowards = Alignment.Top, clip = false)
+        else ->
+            fadeOut(tween(120)) +
+                androidx.compose.animation.shrinkVertically(tween(200, delayMillis = 50, easing = ease), shrinkTowards = Alignment.Top)
+    }
+}

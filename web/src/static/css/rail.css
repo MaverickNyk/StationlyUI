@@ -1,0 +1,1044 @@
+/* ═══════════════════════════════════════════════════════════════
+   Train times: /trains/ and /trains/<slug>/
+   The board is the app's rail board on a page: amber on black, one
+   line per train, the company under the destination. Everything
+   around it uses the line pages' surfaces (lines.css).
+   ═══════════════════════════════════════════════════════════════ */
+
+.rail-page {
+    --rb-amber: #FFC819;          /* the app's BoardAmber */
+    --rb-amber-dim: #C59A21;      /* BoardAmberDim, lifted for 4.5:1 on the panel at small sizes */
+    --rb-amber-faint: rgba(255, 200, 25, 0.12);
+    --rb-line: rgba(255, 200, 25, 0.10);
+    --rb-panel: #0C0C0C;          /* PanelBg */
+    --rb-hover: #161616;          /* ActiveRowBg */
+    --rb-cols: 4.4rem minmax(0, 1fr) 3.2rem 6.6rem;
+    --rb-gap: 0.9rem;
+}
+
+/* Elements the board script shows and hides: their own display rules must not beat [hidden]. */
+.rail-page [hidden] {
+    display: none !important;
+}
+
+.rail-hero {
+    padding-bottom: 3.25rem;
+}
+
+.rail-hero-text h1 {
+    font-size: clamp(2rem, 4.4vw, 3rem);
+    color: #ffffff;
+    margin-bottom: 0.9rem;
+    text-wrap: balance;
+}
+
+.rail-hero-text .line-lead {
+    text-wrap: pretty;
+}
+
+.rail-mode-icon {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
+}
+
+.rail-crs {
+    padding: 0.1rem 0.45rem;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 5px;
+    color: var(--text-main);
+    letter-spacing: 0.08em;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ── The board ── */
+.rail-board {
+    margin-top: 2rem;
+    max-width: 980px;
+    background: var(--rb-panel);
+    border: 1px solid rgba(255, 200, 25, 0.16);
+    border-radius: 18px;
+    padding: 1.15rem 1.25rem 0.95rem;
+    color: var(--rb-amber);
+    font-variant-numeric: tabular-nums;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 200, 25, 0.05);
+}
+
+.rail-board-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 0.85rem;
+    border-bottom: 1px solid var(--rb-line);
+}
+
+.rail-board-heading {
+    min-width: 0;
+}
+
+.rail-board-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--rb-amber);
+    letter-spacing: 0.01em;
+}
+
+.rail-board-sub {
+    margin: 0.2rem 0 0;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--rb-amber-dim);
+}
+
+.rail-board-sub.is-paused {
+    color: var(--rb-amber);
+}
+
+.rail-board-clock {
+    font-size: 1.7rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: var(--rb-amber);
+    flex-shrink: 0;
+}
+
+.rail-board-clock small {
+    font-size: 0.62em;
+    color: var(--rb-amber-dim);
+    margin-left: 0.06em;
+}
+
+/* Station notices: a tinted plate, full border. */
+.rail-notice {
+    margin-top: 0.85rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid rgba(255, 200, 25, 0.22);
+    background: rgba(255, 200, 25, 0.06);
+    border-radius: 10px;
+    font-size: 0.86rem;
+    line-height: 1.55;
+    color: var(--rb-amber);
+}
+
+.rail-notice p,
+.rail-notice li {
+    margin: 0;
+    color: var(--rb-amber);
+}
+
+.rail-notice details {
+    margin-top: 0.4rem;
+}
+
+.rail-notice summary {
+    cursor: pointer;
+    color: var(--rb-amber-dim);
+    font-weight: 700;
+    font-size: 0.8rem;
+    width: fit-content;
+}
+
+.rail-notice summary:hover,
+.rail-notice summary:focus-visible {
+    color: var(--rb-amber);
+}
+
+.rail-notice ul {
+    margin: 0.45rem 0 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: 0.35rem;
+}
+
+/* Company tabs, like the home board's. */
+.rail-board-tabs {
+    display: flex;
+    gap: 0.45rem;
+    overflow-x: auto;
+    padding: 0.85rem 0 0.15rem;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+}
+
+.rail-board-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.rb-tab {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    border: 1px solid rgba(255, 200, 25, 0.28);
+    background: transparent;
+    color: var(--rb-amber);
+    border-radius: 999px;
+    padding: 0.4rem 0.8rem;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.rb-tab-count {
+    font-weight: 600;
+    opacity: 0.7;
+}
+
+.rb-tab[aria-pressed="true"] {
+    background: var(--rb-amber);
+    border-color: var(--rb-amber);
+    color: var(--rb-panel);
+}
+
+.rb-tab:focus-visible,
+.rail-board-more:focus-visible,
+.rail-row summary:focus-visible {
+    outline: 2px solid var(--rb-amber);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rb-tab:not([aria-pressed="true"]):hover {
+        background: var(--rb-amber-faint);
+    }
+}
+
+/* Columns: the header and every row share one grid. */
+.rail-board-cols,
+.rr-line,
+.rail-row summary {
+    display: grid;
+    grid-template-columns: var(--rb-cols);
+    gap: var(--rb-gap);
+    align-items: baseline;
+}
+
+.rail-board-cols {
+    padding: 0.85rem 0.7rem 0.4rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--rb-amber-dim);
+}
+
+/* The header's PLAT and EXPECTED share the rows' column classes for alignment only. */
+.rail-board-cols .rr-plat,
+.rail-board-cols .rr-status {
+    font-size: inherit;
+    font-weight: inherit;
+    color: inherit;
+}
+
+.rail-board-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.rail-row + .rail-row {
+    border-top: 1px solid var(--rb-line);
+}
+
+.rail-row summary,
+.rr-line {
+    padding: 0.5rem 0.7rem;
+    border-radius: 8px;
+}
+
+.rail-row summary {
+    list-style: none;
+    cursor: pointer;
+    transition: background-color 150ms var(--ease-out);
+}
+
+.rail-row summary::-webkit-details-marker {
+    display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rail-row summary:hover {
+        background: var(--rb-hover);
+    }
+}
+
+.rail-row details[open] > summary {
+    background: var(--rb-hover);
+    border-radius: 8px 8px 0 0;
+}
+
+.rr-time {
+    font-size: 1.05rem;
+    font-weight: 800;
+    line-height: 1.25;
+}
+
+.rr-in {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--rb-amber-dim);
+}
+
+.rr-dest {
+    min-width: 0;
+}
+
+.rr-name {
+    display: block;
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.3;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rr-sub {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--rb-amber-dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rr-tag {
+    display: inline-block;
+    margin-left: 0.45rem;
+    padding: 0 0.32rem;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    vertical-align: 0.12em;
+}
+
+.rr-plat {
+    text-align: center;
+    font-size: 1.05rem;
+    font-weight: 800;
+}
+
+.rr-status {
+    text-align: right;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--rb-amber-dim);
+    white-space: nowrap;
+}
+
+.rr-status.is-news {
+    color: var(--rb-amber);
+    font-weight: 800;
+}
+
+.rail-row.is-cancelled .rr-time,
+.rail-row.is-cancelled .rr-name {
+    text-decoration: line-through;
+    text-decoration-color: rgba(255, 200, 25, 0.55);
+    text-decoration-thickness: 2px;
+}
+
+.rail-row.is-cancelled .rr-name,
+.rail-row.is-cancelled .rr-time {
+    color: var(--rb-amber-dim);
+}
+
+/* Unlit rows: the board keeps its shape while it loads or has nothing. */
+.rail-row.is-unlit .rr-line {
+    color: rgba(255, 200, 25, 0.16);
+}
+
+.rail-row.is-unlit .rr-name {
+    height: 0.9rem;
+    margin: 0.2rem 0;
+    width: 62%;
+    border-radius: 4px;
+    background: rgba(255, 200, 25, 0.06);
+}
+
+/* ── The opened train ──────────────────────────────────────────────
+   Quiet: small type, dim amber for what is timetabled, bright amber
+   only for what changed. Aligned to the destination column, so the
+   route reads as part of the row it opened from. */
+.rr-more {
+    padding: 0.15rem 0.9rem 0.95rem calc(4.4rem + var(--rb-gap) + 0.7rem);
+    background: var(--rb-hover);
+    border-radius: 0 0 8px 8px;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    color: var(--rb-amber);
+}
+
+.rr-reason {
+    color: var(--rb-amber);
+    font-size: 0.84rem;
+    line-height: 1.45;
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    margin: 0.35rem 0 0.15rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: 8px;
+    background: rgba(255, 200, 25, 0.07);
+    max-width: 38rem;
+    text-wrap: pretty;
+}
+
+.rr-reason-icon {
+    flex: none;
+    width: 0.95rem;
+    height: 0.95rem;
+    margin-top: 0.12rem;
+    color: var(--rb-amber-dim);
+}
+
+.rr-facts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.4rem;
+    margin: 0.55rem 0 0.1rem;
+}
+
+.rr-facts > span:not(.rr-formation) {
+    padding: 0.08rem 0.5rem;
+    border: 1px solid rgba(255, 200, 25, 0.28);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: var(--rb-amber-dim);
+    white-space: nowrap;
+}
+
+/* The coaches, small, as a platform sign draws them. */
+.rr-formation {
+    display: inline-flex;
+    gap: 2px;
+    width: min(12rem, 100%);
+    height: 7px;
+    margin-left: 0.2rem;
+}
+
+.rr-formation i {
+    flex: 1;
+    background: var(--rb-amber-dim);
+    border-radius: 2px;
+}
+
+.rr-formation i:first-child {
+    border-radius: 4px 2px 2px 3px;
+}
+
+.rr-formation i:last-child {
+    border-radius: 2px 4px 3px 2px;
+}
+
+/* Calling points on a thin line: ends filled, the rest ringed. */
+.rr-route {
+    --rr-x: 0.32rem;              /* where the line runs */
+    --rr-y: 0.66em;               /* where a dot sits, level with its name */
+    list-style: none;
+    margin: 0.75rem 0 0;
+    padding: 0;
+    max-width: 30rem;
+}
+
+.rr-route li {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.9rem;
+    align-items: baseline;
+    padding: 0 0 0.5rem 1.35rem;
+}
+
+.rr-route li::before {
+    content: '';
+    position: absolute;
+    left: var(--rr-x);
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: rgba(255, 200, 25, 0.26);
+}
+
+.rr-route li.is-first::before {
+    top: var(--rr-y);
+}
+
+.rr-route li.is-last {
+    padding-bottom: 0;
+}
+
+.rr-route li.is-last::before {
+    bottom: auto;
+    height: var(--rr-y);
+}
+
+.rr-route li::after {
+    content: '';
+    position: absolute;
+    left: var(--rr-x);
+    top: var(--rr-y);
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-radius: 50%;
+    background: var(--rb-hover);
+    box-shadow: inset 0 0 0 2px var(--rb-amber-dim);
+}
+
+.rr-route li.is-first::after,
+.rr-route li.is-last::after {
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    background: var(--rb-amber);
+    box-shadow: none;
+}
+
+.rr-r-name {
+    min-width: 0;
+    font-weight: 600;
+    color: rgba(255, 200, 25, 0.9);
+}
+
+.rr-route li.is-first .rr-r-name,
+.rr-route li.is-last .rr-r-name {
+    font-weight: 800;
+    color: var(--rb-amber);
+}
+
+.rr-r-note {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--rb-amber-dim);
+}
+
+.rr-r-time {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-align: right;
+    color: var(--rb-amber-dim);
+}
+
+.rr-r-time s {
+    margin-right: 0.2rem;
+    opacity: 0.75;
+}
+
+.rr-r-time b {
+    font-weight: 800;
+    color: var(--rb-amber);
+}
+
+/* A stop this train no longer makes: struck through, its note not. */
+.rr-route li.is-cancelled .rr-r-text {
+    text-decoration: line-through;
+    text-decoration-color: rgba(255, 200, 25, 0.5);
+}
+
+.rr-route li.is-cancelled .rr-r-name {
+    color: var(--rb-amber-dim);
+}
+
+/* A cancelled train: where it was to call, dimmed, not struck stop by stop. */
+.rr-route.is-void li .rr-r-text {
+    text-decoration: none;
+}
+
+.rr-route.is-void li .rr-r-name,
+.rr-route.is-void li .rr-r-time {
+    color: var(--rb-amber-dim);
+    font-weight: 600;
+}
+
+.rr-route.is-void li::after,
+.rr-route.is-void li.is-first::after,
+.rr-route.is-void li.is-last::after {
+    background: var(--rb-hover);
+    box-shadow: inset 0 0 0 2px rgba(255, 200, 25, 0.35);
+}
+
+.rr-route.is-void li::before {
+    background: rgba(255, 200, 25, 0.14);
+}
+
+.rr-route li.is-cancelled::after {
+    box-shadow: inset 0 0 0 2px rgba(255, 200, 25, 0.35);
+    background: var(--rb-hover);
+}
+
+.rr-route li:focus {
+    outline: none;
+}
+
+.rr-route li:focus-visible .rr-r-name {
+    outline: 2px solid var(--rb-amber);
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+/* The folded middle: a dashed stretch of line and "4 more stops". */
+.rr-route li.rr-r-fold::before {
+    background: repeating-linear-gradient(to bottom, rgba(255, 200, 25, 0.3) 0 3px, transparent 3px 7px);
+}
+
+.rr-route li.rr-r-fold::after {
+    content: none;
+}
+
+.rr-r-fold button {
+    justify-self: start;
+    text-align: left;
+    appearance: none;
+    padding: 0.1rem 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--rb-amber-dim);
+    text-decoration: underline dotted rgba(255, 200, 25, 0.5);
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rr-r-fold button:hover {
+        color: var(--rb-amber);
+    }
+}
+
+.rr-r-fold button:focus-visible {
+    outline: 2px solid var(--rb-amber);
+    outline-offset: 2px;
+    border-radius: 3px;
+}
+
+.rr-empty {
+    font-size: 0.84rem;
+    margin: 0.4rem 0 0;
+    color: var(--rb-amber-dim);
+}
+
+/* Opening a train eases its stops in, where the browser can animate to auto. */
+@supports (interpolate-size: allow-keywords) {
+    .rail-board {
+        interpolate-size: allow-keywords;
+    }
+    .rail-row details::details-content {
+        block-size: 0;
+        overflow-y: clip;
+        transition: block-size 280ms var(--ease-out), content-visibility 280ms allow-discrete;
+    }
+    .rail-row details[open]::details-content {
+        block-size: auto;
+    }
+}
+
+.rail-board-note {
+    margin: 0.5rem 0.7rem 0.35rem;
+    font-size: 0.92rem;
+    font-weight: 700;
+    line-height: 1.5;
+    color: var(--rb-amber);
+}
+
+.rail-board-note span {
+    font-weight: 600;
+    color: var(--rb-amber-dim);
+}
+
+.rail-board-note a {
+    color: var(--rb-amber);
+}
+
+.rail-board-more {
+    display: block;
+    margin: 0.65rem auto 0.2rem;
+    padding: 0.5rem 1.05rem;
+    border: 1px solid rgba(255, 200, 25, 0.3);
+    background: transparent;
+    color: var(--rb-amber);
+    border-radius: 999px;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rail-board-more:hover {
+        background: var(--rb-amber-faint);
+    }
+}
+
+.rail-board-more:active,
+.rb-tab:active {
+    transform: scale(0.98);
+}
+
+.rail-board-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--rb-line);
+    font-size: 0.78rem;
+    color: var(--rb-amber-dim);
+}
+
+.rail-credit {
+    color: var(--rb-amber);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.rail-credit:hover,
+.rail-credit:focus-visible {
+    text-decoration: underline;
+}
+
+/* ── Station facts ── */
+.rail-facts {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.45rem 1.25rem;
+    margin: 0;
+}
+
+.rail-facts > div {
+    display: contents;
+}
+
+.rail-facts dt {
+    color: var(--text-muted);
+    font-size: 0.92rem;
+}
+
+.rail-facts dd {
+    margin: 0;
+    color: var(--text-main);
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.rail-tfl {
+    list-style: none;
+    margin: 0.35rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+}
+
+.rail-tfl-block h3 {
+    margin: 0.5rem 0 0;
+    font-size: 1rem;
+    color: #ffffff;
+}
+
+.rail-tfl-name {
+    display: block;
+    font-weight: 700;
+    color: var(--text-main);
+}
+
+.rail-tfl-walk {
+    font-weight: 500;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+}
+
+.rail-tfl-lines {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+}
+
+.rail-tfl-lines a {
+    color: var(--text-main);
+}
+
+/* ── Nearest stations ── */
+.rail-near {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 0.65rem;
+}
+
+.rail-near a {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--surface-border);
+    background: var(--surface);
+    border-radius: 12px;
+    color: var(--text-main);
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+}
+
+.rail-near-dist {
+    flex-shrink: 0;
+    font-weight: 500;
+    font-size: 0.86rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rail-near a:hover {
+        background: var(--surface-hover);
+        border-color: rgba(255, 255, 255, 0.16);
+    }
+}
+
+.rail-near a:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+}
+
+.rail-find {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem 1.25rem;
+    color: var(--text-muted);
+}
+
+.rail-find p {
+    margin: 0;
+}
+
+/* ── /trains/ hub ── */
+.rail-hub-search {
+    margin-top: 1.75rem;
+    max-width: 560px;
+}
+
+.rail-hub-search label {
+    display: block;
+    margin-bottom: 0.45rem;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.rail-hub-search input {
+    width: 100%;
+    padding: 0.85rem 1rem;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--text-main);
+    font: inherit;
+    font-size: 1rem;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.rail-hub-search input::placeholder {
+    color: #8C95A8;
+}
+
+.rail-hub-search input:focus-visible {
+    outline: 2px solid var(--amber);
+    outline-offset: 2px;
+    border-color: transparent;
+}
+
+.rail-hub-search p {
+    margin: 0.5rem 0 0;
+    font-size: 0.86rem;
+    color: var(--text-muted);
+    min-height: 1.3em;
+}
+
+.rail-hub h2 {
+    font-size: 1.35rem;
+    color: #ffffff;
+    margin: 0 0 1rem;
+}
+
+.rail-popular {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.rail-popular a {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--surface-border);
+    background: var(--surface);
+    border-radius: 999px;
+    color: var(--text-main);
+    font-size: 0.9rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .rail-popular a:hover {
+        background: var(--surface-hover);
+    }
+}
+
+.rail-az-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-bottom: 1.5rem;
+}
+
+.rail-az-nav a {
+    min-width: 2.1rem;
+    padding: 0.35rem 0.5rem;
+    text-align: center;
+    border-radius: 8px;
+    border: 1px solid var(--surface-border);
+    color: var(--text-main);
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.rail-az-group {
+    margin-bottom: 1.75rem;
+    scroll-margin-top: 90px;
+}
+
+.rail-az-group h3 {
+    margin: 0 0 0.6rem;
+    font-size: 1.1rem;
+    color: var(--amber);
+}
+
+.rail-az-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    columns: 3 220px;
+    column-gap: 1.5rem;
+}
+
+.rail-az-list li {
+    break-inside: avoid;
+    padding: 0.18rem 0;
+}
+
+.rail-az-list a {
+    color: var(--text-main);
+    text-decoration: none;
+    font-size: 0.94rem;
+}
+
+.rail-az-list a:hover,
+.rail-az-list a:focus-visible {
+    color: var(--amber);
+    text-decoration: underline;
+}
+
+.rail-az-crs {
+    margin-left: 0.35rem;
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    letter-spacing: 0.06em;
+}
+
+/* ── Phones ── */
+@media (max-width: 640px) {
+    .rail-page {
+        --rb-cols: 3.5rem minmax(0, 1fr) 2.2rem 4.9rem;
+        --rb-gap: 0.55rem;
+    }
+    .rail-board {
+        margin-left: -0.35rem;
+        margin-right: -0.35rem;
+        padding: 0.9rem 0.75rem 0.8rem;
+        border-radius: 14px;
+    }
+    .rail-board-clock {
+        font-size: 1.3rem;
+    }
+    .rail-board-cols {
+        padding: 0.75rem 0.45rem 0.35rem;
+        font-size: 0.62rem;
+    }
+    .rail-row summary,
+    .rr-line {
+        padding: 0.58rem 0.45rem;
+    }
+    .rr-time,
+    .rr-plat {
+        font-size: 0.95rem;
+    }
+    .rr-name {
+        font-size: 0.95rem;
+        /* A long name wraps to a second line rather than losing its end ("London Marylebone"). */
+        white-space: normal;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+    }
+    .rail-board-tabs {
+        -webkit-mask-image: linear-gradient(to right, #000 82%, transparent);
+        mask-image: linear-gradient(to right, #000 82%, transparent);
+    }
+    .rr-status {
+        font-size: 0.8rem;
+    }
+    .rr-more {
+        padding: 0.1rem 0.6rem 0.85rem calc(3.5rem + var(--rb-gap) + 0.45rem);
+        font-size: 0.82rem;
+    }
+    .rr-route li {
+        gap: 0.6rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rail-row details::details-content {
+        transition: none;
+    }
+    .rb-tab,
+    .rail-row summary,
+    .rail-board-more,
+    .rail-near a {
+        transition: none;
+    }
+    .rail-board-more:active,
+    .rb-tab:active {
+        transform: none;
+    }
+}

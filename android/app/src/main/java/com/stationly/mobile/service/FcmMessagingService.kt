@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 /**
@@ -153,8 +154,7 @@ class FcmMessagingService : FirebaseMessagingService() {
                     if (component.destination.isNotBlank() && component.destination != "---" && component.eta.isNotBlank()) {
                          val etaTrim = component.eta.trim()
                          val isDue = etaTrim.equals("Due", ignoreCase = true)
-                         val minutes = if (isDue) 0
-                             else etaTrim.replace(" min", "", ignoreCase = true).trim().toIntOrNull()
+                         val minutes = if (isDue) 0 else StationlyFormatters.parseMinutes(etaTrim)
                          val target = minutes?.let { receiptMs + it * 60_000L }
                          extractedPredictions.add(
                              PredictionDisplay(
@@ -336,6 +336,7 @@ class FcmMessagingService : FirebaseMessagingService() {
                                 stationId = selection.station,
                             )
                         }
+                        topUpRail(payload, selection, matchingSelections)
                     } catch (e: Exception) {
                         Log.e("FCM", "Error syncing predictions for ${selection.stationName}", e)
                     }
@@ -355,6 +356,46 @@ class FcmMessagingService : FirebaseMessagingService() {
 
     private fun getAllSelections(): List<UserSelection> {
         return Platform.sqlStorage.getAllSelections()
+    }
+
+    /**
+     * A National Rail push carries only the next trains (FCM's 4 KB), so the
+     * trains after it are the ones the last full board brought, and a phone
+     * that only hears pushes runs down to the push's reach. When the board
+     * this push leaves runs short ([com.stationly.core.util.RailPush.topUpDue]),
+     * fetch the whole board, for every board at the station at once. It comes
+     * from the backend's cache, so it costs no National Rail call. At most once
+     * per station per cooldown, claimed before the fetch so two boards at one
+     * station, or two quick pushes, fetch once.
+     */
+    private suspend fun topUpRail(payload: PredictionsPayload, selection: UserSelection, atStation: List<UserSelection>) {
+        if (!com.stationly.core.model.RailMode.isRail(selection.mode, selection.line)) return
+        if (com.stationly.core.repository.RailStation.isPaused()) return
+        val now = System.currentTimeMillis()
+        val prefs = getSharedPreferences(RAIL_TOP_UP_PREFS, MODE_PRIVATE)
+        val key = selection.station.lowercase()
+        val claimed = synchronized(railTopUpLock) {
+            val last = prefs.getLong(key, 0L).takeIf { it > 0L }
+            syncPredictionsUseCase.railTopUpDue(payload, selection, last, now)
+                .also { due -> if (due) prefs.edit().putLong(key, now).apply() }
+        }
+        if (!claimed) return
+        val boards = atStation.filter { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
+        val result = railRepository.refreshBoards(boards)
+        Log.d("FCM", "🚆 Rail top-up at ${selection.stationName}: ${if (result.succeeded > 0) "full board fetched" else "fetch failed"}")
+        withContext(Dispatchers.Main) {
+            com.stationly.mobile.util.FreshDataNotifier.notifyPredictions(this@FcmMessagingService, stationId = selection.station)
+        }
+    }
+
+    /** For [topUpRail] only: the same door the widget's refresh button uses. */
+    private val railRepository by lazy {
+        com.stationly.core.repository.DepartureRepository(
+            com.stationly.core.service.TflApiServiceFactory.create(),
+            Platform.storageManager,
+            Platform.sqlStorage,
+            syncPredictionsUseCase,
+        )
     }
     
     // Note: `TflLineColors.hexFor(lineId)` (in core/util) is the
@@ -406,3 +447,9 @@ class FcmMessagingService : FirebaseMessagingService() {
         }
     }
 }
+
+/** Per station (lowercase id), when its rail board was last topped up after a push. */
+private const val RAIL_TOP_UP_PREFS = "rail_top_up"
+
+/** Claims a top-up atomically across the concurrent per-board syncs of one push. */
+private val railTopUpLock = Any()

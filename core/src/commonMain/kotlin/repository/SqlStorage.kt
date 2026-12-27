@@ -256,6 +256,23 @@ class SqlStorage(private val database: StationlyDatabase) {
                 queries.getAllPredictionsForStation(stationId, normalizedLine, normalizedDir)
                     .executeAsList()
             }
+        return displays(results)
+    }
+
+    /**
+     * Every row held for one board, matching its filter or not, in the same
+     * order and with the same staleness rule as [getPredictions].
+     *
+     * For merging a new payload into what the device holds, never for drawing.
+     * A train the filter hides still has stops worth keeping: a push carries
+     * none, and reading only the shown rows lost them, so a Eurostar hidden
+     * from "Calling at Brighton" came back with the next push, judged on
+     * nothing (St Pancras, 2026-12-18).
+     */
+    fun getAllPredictions(stationId: String, lineId: String, direction: String): List<PredictionDisplay> =
+        displays(queries.getAllPredictionsForStation(stationId, lineId.lowercase(), direction.lowercase()).executeAsList())
+
+    private fun displays(results: List<com.stationly.db.PredictionEntity>): List<PredictionDisplay> {
         if (results.isEmpty()) return emptyList()
 
         val now = Clock.System.now().toEpochMilliseconds()
@@ -441,11 +458,17 @@ class SqlStorage(private val database: StationlyDatabase) {
         timestamp: Long = Clock.System.now().toEpochMilliseconds(),
         /** National Rail station messages; replaced on every sync, so null clears them. */
         messages: List<StationMessage> = emptyList(),
+        /** National Rail: every train due before this is on the board; replaced on every sync, so null clears it. */
+        coversUntilMs: Long? = null,
     ) {
         queries.upsertSyncStatus(
-            stationId, lineId.lowercase(), direction.lowercase(), timestamp, RailInfo.encodeMessages(messages),
+            stationId, lineId.lowercase(), direction.lowercase(), timestamp, RailInfo.encodeMessages(messages), coversUntilMs,
         )
     }
+
+    /** How far ahead the last sync's board was complete (epoch ms); null when its list was cut short, and for TfL. */
+    fun getRailCoverage(stationId: String, lineId: String, direction: String): Long? =
+        queries.getSyncCoverage(stationId, lineId.lowercase(), direction.lowercase()).executeAsOneOrNull()?.coversUntil
 
     /** The station messages the last sync carried for this board; empty for TfL. */
     fun getStationMessages(stationId: String, lineId: String, direction: String): List<StationMessage> =

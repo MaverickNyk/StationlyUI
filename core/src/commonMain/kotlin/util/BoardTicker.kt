@@ -271,5 +271,5 @@ object BoardTicker {
      * [SyncPredictionsUseCase] has always written at ingest
      * (`isDue = etaString == "Due"`) and what every consumer already assumed.
      */
-    private fun label(minutes: Int): String = if (minutes == 0) "Due" else "$minutes min"
+    private fun label(minutes: Int): String = if (minutes == 0) "Due" else StationlyFormatters.formatMinutes(minutes)
 }

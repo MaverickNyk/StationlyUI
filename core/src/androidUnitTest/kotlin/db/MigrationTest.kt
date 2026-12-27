@@ -228,6 +228,18 @@ class MigrationTest {
         assertEquals(listOf("42", null), driver.query("SELECT lastSyncMs, messages FROM SyncStatusEntity").single().take(2))
     }
 
+    // ── Version 4 → 5: how far ahead a rail board is complete ───────────────
+
+    @Test
+    fun `a released phone's database (v3) reaches v5 with its sync stamps, coversUntil blank`() {
+        val driver = v1DatabaseWithRows()
+        StationlyDatabase.Schema.migrate(driver, 1, 3).value
+        driver.exec("INSERT INTO SyncStatusEntity(stationId, lineId, direction, lastSyncMs) VALUES ('940GZZLUKSX','victoria','southbound',42)")
+        StationlyDatabase.Schema.migrate(driver, 3, StationlyDatabase.Schema.version).value
+
+        assertEquals(listOf("42", null, null), driver.query("SELECT lastSyncMs, messages, coversUntil FROM SyncStatusEntity").single().take(3))
+    }
+
     @Test
     fun `two rail trains alike in everything but their service id are two rows`() {
         // Paddington: an Elizabeth line and a GWR train to Reading in the same

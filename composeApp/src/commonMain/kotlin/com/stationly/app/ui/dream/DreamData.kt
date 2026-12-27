@@ -3,6 +3,7 @@ package com.stationly.app.ui.dream
 import com.stationly.core.model.LineStatus
 import com.stationly.core.model.BoardNotice
 import com.stationly.core.model.PredictionDisplay
+import com.stationly.core.repository.RailStation
 import com.stationly.core.repository.StationNoticeStore
 import com.stationly.core.model.UserSelection
 import com.stationly.core.model.user.BoardConfig
@@ -38,6 +39,11 @@ data class DreamSnapshot(
     val notice: BoardNotice? = null,
     /** Whether any board here is still open. */
     val someOpen: Boolean = true,
+    /**
+     * Set for a National Rail station, instead of [feeds]: it has no platform
+     * blocks, countdowns or line status for the fields above to carry.
+     */
+    val rail: RailStation? = null,
 ) {
     val hasData: Boolean get() = selection != null
 
@@ -117,7 +123,7 @@ fun dreamBoardsFor(
 
 /** One station's snapshot; [byHub] as in [dreamBoardsFor] (designer on: true). */
 fun loadDreamSnapshot(preferredStationId: String?, byHub: Boolean): DreamSnapshot =
-    loadDreamSnapshot(preferredStationId, dreamSelections(), byHub)
+    loadDreamSnapshot(preferredStationId, Platform.sqlStorage.getAllSelections(), byHub)
 
 /**
  * Which station each board space shows (plan §6). [requested] is one entry per
@@ -147,7 +153,7 @@ fun resolveBoardStations(requested: List<String?>, available: List<String>): Lis
  * station for the space.
  */
 fun loadDreamSnapshots(requested: List<String?>): List<DreamSnapshot?> {
-    val selections = dreamSelections()
+    val selections = Platform.sqlStorage.getAllSelections()
     val options = dreamStationOptions(selections)
     val available = options.map { it.stationId }
     return resolveBoardStations(canonicalStationIds(requested, options), available).map { id ->
@@ -159,6 +165,14 @@ private fun loadDreamSnapshot(preferredStationId: String?, selections: List<User
     val boards = dreamBoardsFor(selections, preferredStationId, byHub)
     val selection = boards.firstOrNull()
         ?: return DreamSnapshot(null, emptyList(), null)
+
+    RailStation.of(boards)?.let { rail ->
+        return DreamSnapshot(
+            selection, rail.predictions, lineStatus = null,
+            lastUpdatedMs = rail.syncedAtMs ?: Clock.System.now().toEpochMilliseconds(),
+            rail = rail,
+        )
+    }
 
     // One feed per board at this station, the way the widget and the home
     // screen build them. The dream used to read the FIRST board's predictions
@@ -308,13 +322,3 @@ const val DREAM_PAGE_DWELL_MS: Long = 12_000L // room for the slow roll (owner, 
 
 /** The old screensaver's dwell (designer off), unchanged. */
 const val DREAM_PAGE_DWELL_LEGACY_MS: Long = 8_000L
-
-/**
- * The boards the screensaver can draw: every saved board except National Rail.
- * The dream renders the TfL countdown board, which would draw a cancelled train
- * as a countdown to its scheduled time, so rail boards stay out of it (picker,
- * snapshots and the station count alike) until it learns rail rows
- * (backend docs/national-rail/PROJECT_PLAN.md, Phase 5 findings).
- */
-fun dreamSelections(all: List<UserSelection> = Platform.sqlStorage.getAllSelections()): List<UserSelection> =
-    all.filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }

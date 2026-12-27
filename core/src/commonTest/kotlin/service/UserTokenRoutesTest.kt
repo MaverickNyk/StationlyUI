@@ -62,9 +62,32 @@ class UserTokenRoutesTest {
 
     @Test
     fun `public routes never do`() = runTest {
-        for (path in listOf("modes", "lines/status", "stations/search", "sdui/app/home-config", "auth/forgot-password", "support-money/web")) {
+        for (path in listOf("lines/status", "stations/search", "lines/mode/tube", "auth/forgot-password", "support-money/web", "sdui/app/home-announcement")) {
             client.get("https://example.test/api/v1/$path")
         }
+        seen.forEach { assertNull(it.headers[HttpHeaders.Authorization], it.url.encodedPath) }
+    }
+
+    @Test
+    fun `the three routes that work out the callers own flags carry it when signed in`() = runTest {
+        // Backend optionalUid (2026-12-25): a feature can be on for some accounts first.
+        for (path in listOf("sdui/app/home-config", "modes", "sdui/app/about")) {
+            client.get("https://example.test/api/v1/$path")
+        }
+        assertEquals(3, seen.size)
+        seen.forEach { assertEquals("Bearer TOKEN", it.headers[HttpHeaders.Authorization], it.url.encodedPath) }
+    }
+
+    @Test
+    fun `signed out, they go without one`() = runTest {
+        val anon = HttpClient(MockEngine { request ->
+            seen += request
+            respond("{}", headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()))
+        }) {
+            install(StationlyAuth.plugin(apiKey = { "key" }, identity = { "android;2.0;6" }, userToken = { null }))
+        }
+        anon.get("https://example.test/api/v1/sdui/app/home-config")
+        anon.get("https://example.test/api/v1/modes")
         seen.forEach { assertNull(it.headers[HttpHeaders.Authorization], it.url.encodedPath) }
     }
 }

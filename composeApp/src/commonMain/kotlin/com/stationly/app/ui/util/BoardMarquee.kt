@@ -7,9 +7,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -49,23 +51,41 @@ import kotlinx.coroutines.withContext
  *
  * The offset is read only in the draw phase, so scrolling repaints the text and
  * never recomposes or re-lays-out anything.
+ *
+ * ## On a board
+ * Inside a [com.stationly.app.ui.common.LedBoard] the text moves one whole dot
+ * at a time, [LED_DOTS_PER_SECOND] of them a second, so that its letters are
+ * always on lamps, as a station's scrolling line is. That is also fewer
+ * repaints: one per dot rather than one per frame.
+ *
+ * [onRead] turns it into one of several lines taking turns: called once the
+ * text has gone past, or after [holdMillis] where it fits and never moves.
  */
 fun Modifier.boardMarquee(
     velocity: Dp = 30.dp,
     delayMillis: Long = 1_200L,
     iterations: Int = 3,
+    holdMillis: Long = 7_000L,
+    onRead: (() -> Unit)? = null,
 ): Modifier = composed {
     var containerPx by remember { mutableIntStateOf(0) }
     var contentPx by remember { mutableIntStateOf(0) }
     val offset = remember { Animatable(0f) }
-    val pxPerSecond = with(LocalDensity.current) { velocity.toPx() }
+    val dot = com.stationly.app.ui.common.LocalLedGrid.current?.takeUnless { it.classic }?.dotPx ?: 0
+    val pxPerSecond = if (dot > 0) dot * LED_DOTS_PER_SECOND else with(LocalDensity.current) { velocity.toPx() }
     val overflows = containerPx in 1 until contentPx
-    val gapPx = containerPx / 3f
+    val gapPx = if (dot > 0) (containerPx / 3 / dot * dot).toFloat() else containerPx / 3f
+    val shift = remember(dot) { derivedStateOf { if (dot > 0) (offset.value / dot).toInt() * dot.toFloat() else offset.value } }
 
     val still = LocalStillFrame.current
-    LaunchedEffect(overflows, contentPx, containerPx, still) {
+    val read by rememberUpdatedState(onRead)
+    LaunchedEffect(overflows, contentPx, containerPx, still, onRead != null) {
         offset.snapTo(0f)
-        if (!overflows || still) return@LaunchedEffect
+        if (still || containerPx == 0) return@LaunchedEffect
+        if (!overflows) {
+            if (onRead != null) { delay(holdMillis); read?.invoke() }
+            return@LaunchedEffect
+        }
         val distance = contentPx + gapPx
         val durationMs = (distance / pxPerSecond * 1000f).toInt().coerceAtLeast(1)
         // At real speed even when the phone's animations are turned off
@@ -74,12 +94,13 @@ fun Modifier.boardMarquee(
         // moved and a long reason was never readable. basicMarquee does the
         // same, for the same reason.
         withContext(FullSpeed) {
-            repeat(iterations) {
+            repeat(if (onRead != null) 1 else iterations) {
                 delay(delayMillis)
                 offset.animateTo(distance, tween(durationMs, easing = LinearEasing))
                 offset.snapTo(0f)
             }
         }
+        read?.invoke()
     }
 
     this
@@ -93,7 +114,7 @@ fun Modifier.boardMarquee(
             layout(width, placeable.height) { placeable.place(0, 0) }
         }
         .drawWithContent {
-            val x = offset.value
+            val x = shift.value
             if (x == 0f || !overflows) {
                 drawContent()
             } else {
@@ -102,6 +123,9 @@ fun Modifier.boardMarquee(
             }
         }
 }
+
+/** How fast a board's line scrolls: about six letters a second, a station sign's pace. */
+private const val LED_DOTS_PER_SECOND = 30f
 
 /** Animation speed 1, whatever the phone's animation setting says. */
 private object FullSpeed : MotionDurationScale {

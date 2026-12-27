@@ -25,6 +25,17 @@ struct HomeScreen: Screen {
             return seen.count > before
         }
         _ = collect()
+        if isList {
+            // List: down the page to its end, then back to the top.
+            var pages = 0
+            while pages < Self.maxListScrolls {
+                scrollList(down: true)
+                pages += 1
+                if !collect() { break }
+            }
+            for _ in 0..<(pages + 1) { scrollList(down: false) }
+            return seen
+        }
         var swipes = 0
         while swipes < Self.maxCarouselSwipes {
             swipeCarousel(towardsEnd: true)
@@ -33,6 +44,11 @@ struct HomeScreen: Screen {
         }
         for _ in 0..<swipes { swipeCarousel(towardsEnd: false) }
         return seen
+    }
+
+    /// Home in List shows more than one card at a time; in Carousel, one.
+    var isList: Bool {
+        app.elements(id: A11yID.Home.stationName).allElementsBoundByIndex.filter { $0.isHittable }.count > 1
     }
 
     /// Whether a station's card exists right now (no swiping).
@@ -47,6 +63,16 @@ struct HomeScreen: Screen {
     }
 
     private static let maxCarouselSwipes = 15
+    private static let maxListScrolls = 8
+
+    /// Half a screen of the List, dragged at the page's left edge: outside
+    /// every card, so no board takes the drag for its own rows.
+    private func scrollList(down: Bool) {
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: down ? 0.78 : 0.3))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: down ? 0.3 : 0.78))
+        from.press(forDuration: 0.05, thenDragTo: to)
+        Thread.sleep(forTimeInterval: 0.6)
+    }
 
     /// One page of the carousel. The swipe starts on a card's name, which is
     /// inside the pager and outside any board's own scrolling.
@@ -106,7 +132,20 @@ struct HomeScreen: Screen {
         // swipe towards it until its settings button can be tapped.
         // Towards the end first, then all the way back: home may open on any
         // card (it remembers the last one viewed).
+        // In List, down the page and back up instead.
         var swipes = 0
+        if !(button.exists && button.isHittable) && isList {
+            while !(button.exists && button.isHittable) && swipes < Self.maxListScrolls {
+                scrollList(down: true)
+                swipes += 1
+            }
+            swipes = 0
+            while !(button.exists && button.isHittable) && swipes < Self.maxListScrolls * 2 {
+                scrollList(down: false)
+                swipes += 1
+            }
+        }
+        swipes = 0
         while !(button.exists && button.isHittable) && swipes < Self.maxCarouselSwipes {
             swipeCarousel(towardsEnd: true)
             swipes += 1

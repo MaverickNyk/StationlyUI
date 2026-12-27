@@ -1,5 +1,6 @@
 package com.stationly.core.config
 
+import com.stationly.core.model.user.BoardText
 import com.stationly.core.model.user.BoardConfig
 
 /**
@@ -133,9 +134,9 @@ data class BoardPolicy(
     /** Max station boards allowed per user. Clamped 1..12. */
     val maxBoards: Int = 4,
     /** Title shown on modal alert/sheet when station quota is reached. */
-    val boardsLimitTitle: String = "Station Limit Reached",
+    val boardsLimitTitle: String = "Station limit reached",
     /** Message shown on modal alert/sheet when station quota is reached. */
-    val boardsLimitMessage: String = "You have used your full quota of 4 stations. Please delete an existing station to add a new one.",
+    val boardsLimitMessage: String = "You can keep up to 4 stations. Delete one to add another.",
     /** CTA button text on station limit modal. */
     val boardsLimitCta: String = "Got it",
     /**
@@ -150,9 +151,9 @@ data class BoardPolicy(
      */
     val maxLinesPerStation: Int = 4,
     /** Title on the line-limit modal. */
-    val linesLimitTitle: String = "Line Limit Reached",
+    val linesLimitTitle: String = "Line limit reached",
     /** Inline message when line limit is reached. */
-    val linesLimitMessage: String = "Maximum of 4 lines reached for this station. Untick a line to select another.",
+    val linesLimitMessage: String = "You can pick up to 4 lines at a station. Untick one to choose another.",
     /**
      * National Rail: how old the data may be before a row stops claiming a
      * status. Past this, "On time" or "Exp 07:58" could be wrong in a way the
@@ -160,7 +161,30 @@ data class BoardPolicy(
      * survives it: hiding a cancellation sends someone to a train that is not
      * coming. See [com.stationly.core.util.RailBoard].
      */
-    val railStatusMaxAgeMs: Long = 5L * 60 * 1000,
+    val railStatusMaxAgeMs: Long = 25L * 60 * 1000,
+    /**
+     * National Rail, on the home-screen widgets: the same claim, allowed for
+     * longer. A widget's data is old between updates by design (the iPhone's
+     * comes every 10 to 15 minutes, when iOS or a nudge allows), so at
+     * [railStatusMaxAgeMs] the status column emptied for half of every gap,
+     * on every company page at once (owner, 2026-12-24: "it sometimes loses
+     * the On time column"). The footer's "ago" says how old the data is; past
+     * this, a widget that is really stuck still stops claiming. The home board
+     * and the screensaver, updated live, keep [railStatusMaxAgeMs].
+     */
+    val railWidgetStatusMaxAgeMs: Long = 25L * 60 * 1000,
+    /**
+     * National Rail's own "X ago" ladder (amber, then grey at this, then red at
+     * [railStaleMs]). The Syncer checks a rail board every 2 minutes, backing
+     * off to 10 while nothing changes, and sends an unchanged board to phones
+     * only every 15 (owner, 2026-12-26: "trains are not like TfL"), so TfL's
+     * 1 and 3 minutes would show a healthy rail board grey, then red. Also why
+     * the two status limits above went from 5 and 15 minutes to 25: the most a
+     * phone waits between updates is about 15 minutes plus one check. Red at
+     * 40, past a board with no trains, which is checked only every 30.
+     */
+    val railFreshMs: Long = 15L * 60 * 1000,
+    val railStaleMs: Long = 40L * 60 * 1000,
     /**
      * National Rail: how long past its time a train may stay when the data is
      * NOT fresh. With fresh data the feed decides (Darwin drops a train once it
@@ -168,9 +192,29 @@ data class BoardPolicy(
      * stale data the clock is the only witness left.
      */
     val railStaleDepartedGraceMs: Long = 2L * 60 * 1000,
+    /**
+     * National Rail: how long after the last answer the FEED still decides
+     * which trains have gone; from here the clock decides (a train past its
+     * time, plus [railStaleDepartedGraceMs], is gone). Since 2026-12-26 an
+     * unchanged board reaches phones only every 15 minutes, so on a quiet board
+     * the clock usually decides, which is what it is for. It used to wait for [railStatusMaxAgeMs]: on a
+     * network that blocks push, the widget showed the 07:18 as "On time" at
+     * 07:25 (Pixel 11 Pro, 2026-12-21).
+     */
+    val railFeedTrustMs: Long = 150L * 1000,
+    /** TfL train boards in dot matrix: number each platform's trains 1, 2, 3, as its sign does. */
+    val rowNumbers: Boolean = true,
+
+    /** How long a widget that turns its own pages shows each one. */
+    val widgetTurnMs: Long = 8L * 1000,
+    /** What the home boards are set in until the user chooses. */
+    val text: BoardText = BoardText.CLASSIC,
     /** National Rail: most rows a rail board keeps (one list, not per platform). */
-    val railRowCap: Int = 20,
+    val railRowCap: Int = 40,
 ) {
+    /** The rules a home-screen widget ticks a rail board by: [railWidgetStatusMaxAgeMs] for a row's status. */
+    fun forWidget(): BoardPolicy = copy(railStatusMaxAgeMs = railWidgetStatusMaxAgeMs)
+
     companion object {
         /**
          * Declared BEFORE [DEFAULT], and that order is load-bearing rather than
@@ -247,7 +291,14 @@ data class BoardPolicy(
 
         // ── National Rail ──
         const val KEY_RAIL_STATUS_MAX_AGE = "board.rail.statusMaxAgeMs"
+        const val KEY_RAIL_WIDGET_STATUS_MAX_AGE = "board.rail.widgetStatusMaxAgeMs"
+        const val KEY_RAIL_FRESH = "board.rail.freshMs"
+        const val KEY_RAIL_STALE = "board.rail.staleMs"
         const val KEY_RAIL_STALE_GRACE = "board.rail.staleDepartedGraceMs"
+        const val KEY_RAIL_FEED_TRUST = "board.rail.feedTrustMs"
+        const val KEY_ROW_NUMBERS = "board.tfl.rowNumbers"
+        const val KEY_WIDGET_TURN = "board.widget.turnMs"
+        const val KEY_TEXT = "board.text"
         const val KEY_RAIL_ROW_CAP = "board.rail.rowCap"
         // `limits.rows_per_board.max` and `limits.rows.reached.message` are
         // still served, and are deliberately NOT read here — see

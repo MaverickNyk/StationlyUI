@@ -55,6 +55,10 @@ class SelectionViewModel(
     private val sduiService = NetworkModule.sduiApi
     private val storageManager = Platform.storageManager
     private val selectionRepository = SelectionRepository(Platform.storageManager, Platform.sqlStorage)
+
+    /** Whether a train station is saved already (the rail banner's `audience`). */
+    val hasRailStation: Boolean
+        get() = selectionRepository.selections.value.any { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
     private val departureRepository = DepartureRepository(
         NetworkModule.tflApi,
         Platform.storageManager,
@@ -191,6 +195,55 @@ class SelectionViewModel(
      */
     private val _expandedLine = MutableStateFlow<String?>(null)
     val expandedLine: StateFlow<String?> = _expandedLine.asStateFlow()
+
+    /** The chosen rail station's live board, read for the destination step — see [RailInsight]. */
+    private val _railInsight = MutableStateFlow<RailStationInsight?>(null)
+    val railInsight: StateFlow<RailStationInsight?> = _railInsight.asStateFlow()
+
+    /** Null while that board is being read, then whether it answered. */
+    private val _railInsightFailed = MutableStateFlow<Boolean?>(null)
+    val railInsightFailed: StateFlow<Boolean?> = _railInsightFailed.asStateFlow()
+
+    /**
+     * Where the chosen rail station's trains go, learned over weeks (the
+     * backend's RailStationReach): the step's suggestions, and which searched
+     * stations no train from here reaches. Null until it answers, or if it
+     * cannot; the step then works from the board alone.
+     */
+    private val _railReach = MutableStateFlow<com.stationly.core.model.RailStationReachResponse?>(null)
+    val railReach: StateFlow<com.stationly.core.model.RailStationReachResponse?> = _railReach.asStateFlow()
+
+    /** Operators known to run here in general, not only on the board now (owner, 2026-12-24). */
+    private var railOperatorsKnown: Int = 0
+
+    private fun loadRailInsight(station: String) {
+        _railInsight.value = null
+        _railInsightFailed.value = null
+        _railReach.value = null
+        railOperatorsKnown = 0
+        val api = com.stationly.core.service.NetworkModule.tflApi
+        // The setup reads what the station does in general; only the live board
+        // reads the moment (owner, 2026-12-24). Each answers on its own.
+        viewModelScope.launch {
+            val reach = runCatching { api.getRailStationReach(station) }.getOrNull()
+            if (_selections.value["station"] == station) _railReach.value = reach
+        }
+        viewModelScope.launch {
+            val ops = runCatching { api.getRailStationOperators(station) }.getOrDefault(emptyList())
+            if (_selections.value["station"] != station) return@launch
+            railOperatorsKnown = ops.size
+            _railInsight.value?.let { _railInsight.value = it.copy(operators = maxOf(it.operators, ops.size)) }
+        }
+        viewModelScope.launch {
+            val board = runCatching { api.getPredictions(station) }
+            if (_selections.value["station"] != station) return@launch
+            board.onSuccess {
+                val seen = RailInsight.of(it, station)
+                _railInsight.value = seen.copy(operators = maxOf(seen.operators, railOperatorsKnown))
+            }
+            _railInsightFailed.value = board.isFailure
+        }
+    }
 
     /** National Rail "Where are you going?" search results (any station, not only the chips). */
     private val _railStopResults = MutableStateFlow<List<SduiDropdownOption>>(emptyList())
@@ -330,6 +383,21 @@ class SelectionViewModel(
         return if (options.any { it.id == pinned.id }) options else listOf(pinned) + options
     }
 
+    /**
+     * Opened on [station] in [mode]: one of the National Rail banner's nearby
+     * stations. Chosen as if tapped in the list, so the station limit, its
+     * insight and "Where are you going?" all follow as usual; pinned in the
+     * list so a nearby fetch landing after it cannot drop its name.
+     */
+    fun startAtStation(mode: String, station: SduiDropdownOption) {
+        if (_selections.value["mode"] != mode) onDropdownSelected("mode", mode)
+        editStationOption = station
+        val seeded = _dropdownData.value.toMutableMap()
+        seeded["station"] = withEditStation(seeded["station"] ?: emptyList())
+        _dropdownData.value = seeded
+        onDropdownSelected("station", station.id)
+    }
+
     fun openForStation(
         mode: String,
         stationId: String,
@@ -420,7 +488,18 @@ class SelectionViewModel(
     private fun loadModes() {
         viewModelScope.launch {
             try {
+                // The server leaves National Rail out while it is switched off;
+                // a cached list can still hold it, so this app checks too. But
+                // flags read as off until a config is adopted, so on a cold
+                // start (a new user's first screen is this one) the check would
+                // drop National Rail from a list the server sent with it (code
+                // review, 2026-12-22). The saved config first, and no check
+                // until one is known: the server's list decides until then.
+                com.stationly.core.config.SduiConfig.ensureLoaded()
+                val railPaused = com.stationly.core.config.SduiConfig.adopted &&
+                    com.stationly.core.repository.RailStation.isPaused()
                 val rawModes = sduiService.getDropdownData("/modes")
+                    .filterNot { railPaused && RailMode.isRail(it.id) }
                 val modesResult = rawModes.map { opt ->
                     val url = opt.iconUrl
                     if (url != null)
@@ -635,6 +714,7 @@ class SelectionViewModel(
                 railStopQuery = ""
                 _linePicks.value = RailSelection.PICKS
                 fetchDirectionsFor(RailMode.ID)
+                loadRailInsight(value)
             }
             prefillPicksForStation(value)
         }
@@ -1053,8 +1133,10 @@ class SelectionViewModel(
         val originCrs = _dropdownData.value["station"]?.find { it.id == origin }?.crs
         viewModelScope.launch {
             try {
+                // `from`: distances measured from the station being set up ("34 mi from PAD").
+                val fromParam = origin?.let { "&from=${RailSelection.urlEncode(it)}" }.orEmpty()
                 val results = sduiService.getDropdownData(
-                    "/stations/search?searchKey=${RailSelection.urlEncode(q)}&mode=${RailMode.ID}"
+                    "/stations/search?searchKey=${RailSelection.urlEncode(q)}&mode=${RailMode.ID}$fromParam"
                 )
                 if (q != railStopQuery) return@launch
                 _railStopResults.value = RailSelection.destinationResults(results, origin, originCrs).take(8)
@@ -1252,6 +1334,9 @@ class SelectionViewModel(
             failedFetches = _uiState.value.failedFetches - "$DIRECTION_FAIL_PREFIX$lineId"
         )
         fetchDirectionsFor(lineId)
+        // A rail station's suggestions come off its board, not its directions:
+        // retrying only those left the list empty once back online (2026-12-16).
+        if (isRailFlow()) _selections.value["station"]?.let { loadRailInsight(it) }
     }
 
     private fun clearLinePicks() {
@@ -1494,7 +1579,10 @@ class SelectionViewModel(
                 UserStateSync.boardsChanged(
                     emptiedByUser = selectionRepository.selections.value.isEmpty(),
                 )
-                newSelections.forEach { sel ->
+                // A National Rail board a banner tap led to says so, once.
+                val bannerSource = if (newSelections.any { com.stationly.core.model.RailMode.isRail(it.mode, it.line) })
+                    com.stationly.app.ui.common.RailBannerMemory.takeAddSource() else emptyMap()
+                newSelections.forEachIndexed { i, sel ->
                     ActivityLog.record(
                         ActivityEvents.BOARD_ADDED,
                         mapOf(
@@ -1502,7 +1590,7 @@ class SelectionViewModel(
                             "line" to sel.line,
                             "mode" to sel.mode,
                             "direction" to sel.direction,
-                        ),
+                        ) + (if (i == 0) bannerSource else emptyMap()),
                     )
                     if (!sel.isUnfiltered) {
                         ActivityLog.record(

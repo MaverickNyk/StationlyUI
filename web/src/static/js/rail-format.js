@@ -1,0 +1,77 @@
+/**
+ * The rail board's wording, kept apart from the page so it can be tested in
+ * Node (scripts/test-train-pages.mjs). No DOM, no network.
+ */
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/** What a station screen writes in the last column. "On time" is quiet; news is bright. */
+export function statusOf(t) {
+    switch (t.status) {
+        case 'ON_TIME': return { text: 'On time', news: false };
+        case 'EXPECTED': return { text: t.expected ? `Exp ${t.expected}` : 'Delayed', news: true };
+        case 'DELAYED': return { text: 'Delayed', news: true };
+        case 'CANCELLED': return { text: 'Cancelled', news: true };
+        default: return { text: '', news: false };
+    }
+}
+
+/** A quiet board says so in words, never a bare time that reads as a train (the app's board.rail.* rules). */
+export function quietNote(d, shown, now, nowMs = Date.now()) {
+    if (!shown.length) {
+        if (d.departures.length) return 'No trains for this company on the board right now.';
+        const until = d.coversUntil ? Date.parse(d.coversUntil) : NaN;
+        if (Number.isFinite(until)) {
+            const hours = Math.max(1, Math.round((until - nowMs) / 3_600_000));
+            return hours === 1 ? 'No trains in the next hour.' : `No trains in the next ${hours} hours.`;
+        }
+        return 'No trains listed right now.';
+    }
+    const first = shown[0];
+    const wait = minutesUntil(first.expected || first.time, now);
+    if (wait !== null && wait >= 60) return `No trains until ${esc(first.time)} <span>· ${formatWait(wait)} away</span>`;
+    return '';
+}
+
+/** "59 min", then "1h", "2h 40m": the app's rule for long waits. */
+export function formatWait(mins) {
+    if (mins < 60) return `${mins} min`;
+    const h = Math.floor(mins / 60), m = mins % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+/** Minutes from `now` (London minutes of the day) to a London "HH:MM", across midnight. Null if unreadable. */
+export function minutesUntil(hhmm, now) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || '');
+    if (!m) return null;
+    let diff = Number(m[1]) * 60 + Number(m[2]) - now;
+    if (diff < -720) diff += 1440;
+    if (diff > 720) diff -= 1440;
+    return diff;
+}
+
+/** Companies in the order their codes were first seen; a new one goes last (core RailOperators.inOrderSeen). */
+export function inOrderSeen(companies, seen) {
+    const at = (c) => { const i = seen.indexOf(c.code); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };
+    return [...companies].sort((a, b) => at(a) - at(b));
+}
+
+/**
+ * Which of a route's stops show, and which fold into one "N more stops" item
+ * (the app's RouteFold). Up to 7 stops show whole. Always shown: the first two,
+ * the last, and any `keep(i)`. A lone hidden stop shows rather than fold.
+ * Returns [{ index }] for a stop and [{ first, count }] for a fold.
+ */
+export function foldPlan(size, keep = () => false) {
+    if (size <= 7) return Array.from({ length: size }, (_, index) => ({ index }));
+    const shown = Array.from({ length: size }, (_, i) => i <= 1 || i === size - 1 || keep(i));
+    const out = [];
+    for (let i = 0; i < size;) {
+        if (shown[i]) { out.push({ index: i }); i++; continue; }
+        let j = i;
+        while (j < size && !shown[j]) j++;
+        out.push(j - i === 1 ? { index: i } : { first: i, count: j - i });
+        i = j;
+    }
+    return out;
+}
