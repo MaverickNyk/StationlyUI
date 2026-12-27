@@ -40,6 +40,9 @@ object RailOperators {
         "HX" to ("Heathrow Express" to 0xFF532E63L),
         "IL" to ("Island Line" to 0xFF1E73BEL),
         "LD" to ("Lumo" to 0xFF2B6EF2L),
+        // Lumo's Stirling service: same brand, its own code (backend
+        // railOperators.data.ts, PR #126 review).
+        "LF" to ("Lumo" to 0xFF2B6EF2L),
         "LE" to ("Greater Anglia" to 0xFFD70428L),
         "LM" to ("West Midlands Trains" to 0xFFFF8300L),
         "LO" to ("London Overground" to 0xFFEE7C0EL),

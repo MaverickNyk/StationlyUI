@@ -386,7 +386,11 @@ enum RailTick {
             .sorted { a, b in
                 let x = a.rail?.stdMs ?? a.targetEpochMs ?? .greatestFiniteMagnitude
                 let y = b.rail?.stdMs ?? b.targetEpochMs ?? .greatestFiniteMagnitude
-                return x != y ? x < y : (a.rail?.serviceId ?? "") < (b.rail?.serviceId ?? "")
+                if x != y { return x < y }
+                let s = a.rail?.serviceId ?? "", t = b.rail?.serviceId ?? ""
+                // Then the destination, as Kotlin `RailBoard.rows`, so the widget
+                // and the app order a tie the same way (PR #126 review).
+                return s != t ? s < t : a.destination < b.destination
             }
             .filter { row in reachable(row, nowMs: nowMs, walkMin: walkMin) }
             .map { row in
