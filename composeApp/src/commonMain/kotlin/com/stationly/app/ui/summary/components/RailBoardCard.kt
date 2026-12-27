@@ -576,7 +576,9 @@ private fun RailPanel(
         ) {
             BoardRows(
                 gapPx = gapPx, ends = rowEnds,
-                modifier = Modifier.fillMaxWidth().wholeRows(rowEnds).verticalScroll(scroll, enabled = rowsScroll).onSizeChanged { contentPx = it.height },
+                modifier = Modifier.fillMaxWidth()
+                    .wholeRows(rowEnds, fill = { maxOf(with(density) { least.roundToPx() }, tallestPx) })
+                    .verticalScroll(scroll, enabled = rowsScroll).onSizeChanged { contentPx = it.height },
             ) {
                 when {
                     empty != null -> {
@@ -1662,8 +1664,20 @@ private fun BoardRows(gapPx: Int, ends: RowEnds, modifier: Modifier, content: @C
     }
 }
 
-/** A viewport over [BoardRows] that ends on a whole row when it cannot show them all. */
-private fun Modifier.wholeRows(ends: RowEnds): Modifier = this.then(
+/**
+ * A viewport over [BoardRows] that ends on a whole row when it cannot show them all.
+ *
+ * Never shorter than [fill], the height the board keeps so switching company
+ * does not make it jump. A company's own page has one-line rows (no company
+ * lettering under each), so the board grows to fit more of them; back on All,
+ * each train takes two lines, the last whole one ended higher, and the kept
+ * height under it was left empty: a blank strip under the trains while the
+ * scrollbar said there were more (owner, 2026-12-27, Edinburgh). With more
+ * trains than fit, the next one now shows part way in at the foot, as in any
+ * list that scrolls. On a board that has never been taller, [fill] is the
+ * whole-row end itself, so it still ends on a whole train.
+ */
+private fun Modifier.wholeRows(ends: RowEnds, fill: () -> Int): Modifier = this.then(
     Modifier.layout { measurable, constraints ->
         val e = ends.ends
         val max = constraints.maxHeight
@@ -1673,7 +1687,7 @@ private fun Modifier.wholeRows(ends: RowEnds): Modifier = this.then(
             // The last whole row that is not a heading; failing that, the last whole row.
             else -> e.indices.lastOrNull { e[it] in 1..max && can.getOrElse(it) { true } }?.let { e[it] }
                 ?: e.lastOrNull { it in 1..max } ?: max
-        }
+        }.let { whole -> if (e.isNotEmpty() && e.last() > whole) maxOf(whole, minOf(fill(), max)) else whole }
         val p = measurable.measure(constraints.copy(minHeight = minOf(constraints.minHeight, cut), maxHeight = cut))
         layout(p.width, p.height) { p.place(0, 0) }
     }
