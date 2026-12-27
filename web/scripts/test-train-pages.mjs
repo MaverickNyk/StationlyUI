@@ -11,7 +11,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { andList, distance, esc, fill, hubPage, lineName, sitemap, stationFields, stationPage } from './train-pages-lib.mjs';
-import { foldPlan, formatWait, inOrderSeen, minutesUntil, quietNote, statusOf } from '../src/static/js/rail-format.js';
+import { foldPlan, formatWait, inOrderSeen, minutesUntil, quietNote, statusOf, stillToLeave } from '../src/static/js/rail-format.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const data = JSON.parse(readFileSync(join(root, 'src', 'data', 'rail-stations.json'), 'utf8'));
@@ -23,6 +23,17 @@ const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 // ─── generator ───────────────────────────────────────────────────────
+
+test('board: passed trains leave once the data is old, as on the apps (PR #126 review)', () => {
+    const t = (time, status = 'ON_TIME', expected = null) => ({ time, status, expected });
+    const trains = [t('21:05'), t('21:05', 'CANCELLED'), t('21:05', 'DELAYED'), t('21:04', 'DELAYED', '21:12'), t('21:20')];
+    const now = 21 * 60 + 7; // 21:07
+    assert.equal(stillToLeave(trains, now, 60_000).length, 5, 'fresh data: the feed decides');
+    const kept = stillToLeave(trains, now, 10 * 60_000).map((x) => `${x.time}${x.status === 'ON_TIME' ? '' : ' ' + x.status}`);
+    assert.deepEqual(kept, ['21:05 CANCELLED', '21:05 DELAYED', '21:04 DELAYED', '21:20'], 'the 21:05 has gone; a cancellation, an untimed delay and a later expected time stay');
+    assert.equal(stillToLeave([t('21:06')], now, 10 * 60_000).length, 1, 'one minute gone: inside the grace');
+    assert.equal(stillToLeave([t('23:59')], 1, 10 * 60_000).length, 0, 'across midnight');
+});
 
 test('data: one station per code, unique slugs, every near station exists', () => {
     assert.equal(data.count, data.stations.length);

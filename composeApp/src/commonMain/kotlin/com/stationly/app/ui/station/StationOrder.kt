@@ -105,9 +105,11 @@ internal fun StationOrderCard(
      */
     onMoved: (List<HomeStation>) -> Unit = onReorder,
 ) {
-    // Taller at large text sizes, so the line names under a station are not
-    // cut off. Capped, so the list does not become a page of its own.
-    val rowHeight = ORDER_ROW_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
+    // Taller at large text sizes, in step with the text, so the name and the
+    // line names are never cut off. Capped at 1.5 before, which clipped them at
+    // the largest accessibility sizes (PR #126 review); each label is one line
+    // with an ellipsis, so only the height had to follow.
+    val rowHeight = ORDER_ROW_HEIGHT * LocalDensity.current.fontScale.coerceAtLeast(1f)
     SettingsCard {
         ReorderBox(
             items = stations,

@@ -9,7 +9,7 @@
  * The page's static text stays if anything here fails.
  */
 import { fetchPublicJson, escapeHtml } from './web-status-api.js';
-import { statusOf, quietNote, minutesUntil, inOrderSeen, foldPlan } from './rail-format.js';
+import { statusOf, quietNote, minutesUntil, inOrderSeen, foldPlan, stillToLeave } from './rail-format.js?v=2';
 
 const POLL_MS = 60_000;
 const FIRST_ROWS = 10;
@@ -87,6 +87,8 @@ function start() {
         }
         state.failed = false;
         state.data = data;
+        // When the board itself was made: its age on arrival, then the clock.
+        state.dataAt = Date.now() - Math.max(0, Number(data.ageSeconds) || 0) * 1000;
         if (state.company !== 'all' && !(data.companies || []).some((c) => c.code === state.company)) state.company = 'all';
         render();
     }
@@ -149,7 +151,7 @@ function start() {
         for (const c of state.data.companies || []) if (!state.seen.includes(c.code)) state.seen.push(c.code);
         const companies = inOrderSeen(state.data.companies || [], state.seen);
         if (companies.length < 2) { el.tabs.hidden = true; el.tabs.innerHTML = ''; return; }
-        const total = state.data.departures.length;
+        const total = stillToLeave(state.data.departures, londonMinutes(new Date()), Date.now() - (state.dataAt || Date.now())).length;
         const tab = (code, name, n) => `<button type="button" class="rb-tab" data-company="${escapeHtml(code)}" aria-pressed="${state.company === code}">${escapeHtml(name)}<span class="rb-tab-count">${n}</span></button>`;
         el.tabs.hidden = false;
         el.tabs.setAttribute('aria-label', 'Show trains by company');
@@ -158,9 +160,9 @@ function start() {
 
     function renderRows() {
         const d = state.data;
-        const all = d.departures;
-        const shown = state.company === 'all' ? all : all.filter((t) => t.operatorCode === state.company);
         const now = londonMinutes(new Date());
+        const all = stillToLeave(d.departures, now, Date.now() - (state.dataAt || Date.now()));
+        const shown = state.company === 'all' ? all : all.filter((t) => t.operatorCode === state.company);
         const rows = state.expanded ? shown : shown.slice(0, FIRST_ROWS);
 
         // Says it in words when the board is empty or the next train is hours away.

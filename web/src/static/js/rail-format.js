@@ -50,6 +50,32 @@ export function minutesUntil(hhmm, now) {
     return diff;
 }
 
+/**
+ * How long the feed decides what has gone, and the grace after a train's time
+ * once the clock decides: core BoardPolicy's railFeedTrustMs (150 s) and
+ * railStaleDepartedGraceMs (120 s), the apps' and widgets' rule.
+ */
+export const FEED_TRUST_MS = 150_000;
+export const DEPARTED_GRACE_MIN = 2;
+
+/**
+ * The trains still to leave. While the data is fresh (under [FEED_TRUST_MS]
+ * old) the feed decides, so all of them. Past that, as on the apps' boards
+ * (core RailBoard.rows), a train whose time is [DEPARTED_GRACE_MIN] minutes or
+ * more gone leaves; a cancellation stays, and a delay with no time given
+ * stays. Without this a page left open with the feed failing kept a 21:05
+ * train on the board for good (PR #126 review).
+ */
+export function stillToLeave(departures, now, dataAgeMs) {
+    if (!(dataAgeMs > FEED_TRUST_MS)) return departures;
+    return departures.filter((t) => {
+        if (t.status === 'CANCELLED') return true;
+        if (t.status === 'DELAYED' && !t.expected) return true;
+        const m = minutesUntil(t.expected || t.time, now);
+        return m === null || m > -DEPARTED_GRACE_MIN;
+    });
+}
+
 /** Companies in the order their codes were first seen; a new one goes last (core RailOperators.inOrderSeen). */
 export function inOrderSeen(companies, seen) {
     const at = (c) => { const i = seen.indexOf(c.code); return i < 0 ? Number.MAX_SAFE_INTEGER : i; };

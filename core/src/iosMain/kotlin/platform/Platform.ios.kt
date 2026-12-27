@@ -399,6 +399,10 @@ class IosWidgetManager : WidgetManager {
     override suspend fun clearWidgetData() = withContext(Dispatchers.IO) {
         val d = appGroupDefaults ?: return@withContext
         d.setBool(true, forKey = AppGroupKeys.WIDGET_SIGNED_OUT)
+        // Signed out: the lettering was this account's choice, and the next
+        // account's load writes its own (PR #126 review). Not in wipe(), which
+        // also runs when a signed-in user deletes their last board.
+        d.removeObjectForKey(AppGroupKeys.WIDGET_BOARD_TEXT)
         wipe(d)
     }
 

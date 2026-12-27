@@ -564,7 +564,10 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
         var last: Double?
         for group in data.groups {
             for row in group.rows {
-                guard let t = row.targetEpochMs else { continue }
+                // A train's own time first, as the board's drop rule
+                // (AppGroupStorage): a rail row's timeline reaches its last train
+                // (PR #126 review).
+                guard let t = row.rail?.departsMs ?? row.targetEpochMs else { continue }
                 if last == nil || t > last! { last = t }
             }
         }

@@ -145,7 +145,9 @@ fun HomeSettingsScreen(
     // Only this account's: after a sign-out and another sign-in the remembered
     // list is someone else's, so the page starts empty and loads as before.
     var stations by remember {
-        mutableStateOf(if (lastStationsAccount == UserSettings.account) lastStations else emptyList())
+        // Not for a signed-out session: every one of those is the same "anon"
+        // account, so the list must not carry from one to the next (PR #126 review).
+        mutableStateOf(if (lastStationsAccount == UserSettings.account && UserSettings.account != UserSettings.NO_USER) lastStations else emptyList())
     }
     LaunchedEffect(stations) {
         lastStations = stations
@@ -511,7 +513,11 @@ private fun BoardTextSetting(rail: Boolean) {
     // heights. Both board panels take the taller one's height, lines centred,
     // so the boxes match and each label sits right under its panel.
     val density = LocalDensity.current
-    var tallestPx by remember { mutableIntStateOf(0) }
+    // Measured afresh when anything that sizes a sample changes (station kind,
+    // text size, the served names): it only grows while measuring, since each
+    // panel is held to it, so without the keys it never shrank (PR #126 review).
+    val names = BoardText.entries.joinToString("|") { SduiConfig.text("settings.board_text.${it.wire}", it.label) }
+    var tallestPx by remember(rail, density.fontScale, density.density, names) { mutableIntStateOf(0) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         BoardText.entries.forEach { option ->
             val name = SduiConfig.text("settings.board_text.${option.wire}", option.label)
@@ -589,9 +595,15 @@ private fun LineAlertsSetting(notificationsOn: Boolean) {
     // is there on the first frame instead of arriving late and pushing
     // Appearance down.
     var level by remember { mutableStateOf(lastLineLevel ?: policy.defaultLevel) }
+    // A tap while the saved level is still being read wins: the read must not
+    // snap the control back to the old level (PR #126 review).
+    var touched by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        level = LineAlertPreferences.effective(policy)
-        lastLineLevel = level
+        val saved = LineAlertPreferences.effective(policy)
+        if (!touched) {
+            level = saved
+            lastLineLevel = saved
+        }
     }
     val current = level
 
@@ -606,6 +618,7 @@ private fun LineAlertsSetting(notificationsOn: Boolean) {
         selected = current,
         onSelect = { option ->
             if (option != current) {
+                touched = true
                 level = option
                 lastLineLevel = option
                 scope.launch { LineAlertPreferences.set(option) }
@@ -635,7 +648,10 @@ private fun LineAlertsSetting(notificationsOn: Boolean) {
  * Process memory only, never saved: what the screen drew last time, so coming
  * back to it (from a station's settings, from the phone's notification page)
  * draws the same page on the first frame instead of an emptier one that grows.
- * Each is replaced by the real value as soon as that is read.
+ * Each is replaced by the real value as soon as that is read. The stations are
+ * kept per account (never for a signed-out session); the notification
+ * permission and the line alert level belong to the phone, not the account,
+ * so they carry across accounts on purpose.
  */
 private var lastStations: List<HomeStation> = emptyList()
 private var lastStationsAccount: String? = null

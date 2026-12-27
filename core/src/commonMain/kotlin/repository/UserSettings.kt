@@ -374,11 +374,20 @@ object UserSettings {
         // would copy the served default and then the real choice a moment
         // later, two widget reloads where one is needed. load() calls this.
         if (!_loaded.value && _boardText.value == null) return
-        val wire = (_boardText.value ?: com.stationly.core.config.BoardPolicyStore.current.text).wire
-        mirrorScope.launch { runCatching { Platform.widgetManager.setBoardText(wire) } }
+        mirrorScope.launch {
+            // One write at a time, each reading the answer when it runs: fast
+            // taps (Dot matrix, Classic, Dot matrix) launched writes that could
+            // finish out of order and leave the widgets on the wrong one
+            // (PR #126 review). Now the last to run always writes the latest.
+            mirrorLock.withLock {
+                val wire = (_boardText.value ?: com.stationly.core.config.BoardPolicyStore.current.text).wire
+                runCatching { Platform.widgetManager.setBoardText(wire) }
+            }
+        }
     }
 
     private val mirrorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private val mirrorLock = kotlinx.coroutines.sync.Mutex()
 
     // ── Widget placement ────────────────────────────────────────────────────
 
