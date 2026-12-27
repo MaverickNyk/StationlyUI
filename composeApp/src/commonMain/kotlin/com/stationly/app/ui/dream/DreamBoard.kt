@@ -1,5 +1,8 @@
 package com.stationly.app.ui.dream
 
+import com.stationly.app.ui.common.BoardFace
+import com.stationly.app.ui.common.boardText
+import com.stationly.core.model.user.BoardText
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -346,9 +349,16 @@ fun DreamBoard(
     // Lines as tall as their own text: the app's body style carries a fixed
     // 24 sp line height, which made every small line twice its text and cost
     // a board half its lines (owner, 2026-12-05: a name and no train).
+    // The board text setting reaches the screensaver too (owner, 2026-12-27:
+    // "selecting any will change the board fonts everywhere"): Dot matrix sets
+    // its rows in the lamp face, Classic keeps the phone's own, as shipped.
+    // Measured below in this same style, so a board still fits its space.
+    val dots = boardText() == BoardText.DOTS
+    val lampFace = BoardFace
     val baseStyle = LocalTextStyle.current
-    val rowStyle = remember(baseStyle, growToFit) {
-        if (growToFit) baseStyle.copy(lineHeight = TextUnit.Unspecified) else baseStyle
+    val rowStyle = remember(baseStyle, growToFit, dots, lampFace) {
+        val lettered = if (dots) baseStyle.copy(fontFamily = lampFace, letterSpacing = 0.sp) else baseStyle
+        if (growToFit) lettered.copy(lineHeight = TextUnit.Unspecified) else lettered
     }
     // A line and the board's own strips, in dp: a board of L lines is
     // `chromeDp + L * lineDp` tall (the gap after the last line not counted).

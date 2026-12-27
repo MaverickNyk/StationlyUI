@@ -55,6 +55,8 @@ object SduiConfig {
         FeatureFlags.refresh(strings)
         this.strings = strings
         adopted = true
+        // A new served default lettering reaches the widgets too.
+        com.stationly.core.repository.UserSettings.mirrorBoardText()
     }
 
     private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }

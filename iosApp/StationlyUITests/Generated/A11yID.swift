@@ -99,5 +99,6 @@ enum A11yID {
     enum HomeSettings {
         static let screen = "home_settings.screen"
         static let back = "home_settings.back"
+        static let done = "home_settings.done"
     }
 }

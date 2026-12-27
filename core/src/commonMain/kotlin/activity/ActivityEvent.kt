@@ -173,6 +173,10 @@ object ActivityEvents {
     /** Props: `layout` (LIST | CAROUSEL). */
     const val SETTINGS_HOME_LAYOUT = "settings.home_layout"
     const val SETTINGS_BOARD_TEXT = "settings.board_text"
+    /** Props: `theme` (LIGHT | DARK | SYSTEM). */
+    const val SETTINGS_THEME = "settings.theme"
+    /** Props: `level` (SEVERE | ALL | OFF). Android only, like the control. */
+    const val SETTINGS_LINE_ALERTS = "settings.line_alerts"
     /** Props: `count` — how many stations are in the new order. */
     const val SETTINGS_HOME_REORDERED = "settings.home_reordered"
     /** Props: `station`, `key`, `value`. */

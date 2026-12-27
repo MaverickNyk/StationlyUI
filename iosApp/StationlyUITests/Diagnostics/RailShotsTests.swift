@@ -445,6 +445,47 @@ final class RailShotsTests: StationlyTestCase {
         keep(springboard.screenshot(), "point-after")
     }
 
+    /// The board text setting reaching every board (owner, 2026-12-27): Dot
+    /// matrix chosen in Home settings, then the settings, the home boards and
+    /// the widget photographed; Classic put back at the end, as the phone had.
+    func testBoardTextEverywhere() throws {
+        let home = try signedInHome()
+        Thread.sleep(forTimeInterval: 2)
+        func choose(_ wire: String) {
+            _ = home.openSettings()
+            XCTAssertTrue(app.element(id: A11yID.HomeSettings.screen).waitForExistence(timeout: 10), "Settings opened")
+            Thread.sleep(forTimeInterval: 2)
+            let option = app.element(id: "home_settings.board_text.\(wire)")
+            for _ in 0..<8 where !option.isHittable { app.swipeUp(); Thread.sleep(forTimeInterval: 0.8) }
+            XCTAssertTrue(option.isHittable, "\(wire) option on screen")
+            option.tap()
+            Thread.sleep(forTimeInterval: 1.5)
+            keep(app.screenshot(), "board-text-\(wire)-settings")
+            app.element(id: A11yID.HomeSettings.back).tapWhenReady()
+            Thread.sleep(forTimeInterval: 3)
+        }
+        // Every home screen page, whatever stations its widgets show.
+        func homePages(_ wire: String) {
+            let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 1.5)
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 5)
+            for i in 0..<3 {
+                keep(XCUIScreen.main.screenshot(), "board-text-\(wire)-springboard-\(i)")
+                springboard.swipeLeft()
+                Thread.sleep(forTimeInterval: 2)
+            }
+            app.activate()
+            Thread.sleep(forTimeInterval: 3)
+        }
+        choose("dots")
+        keep(app.screenshot(), "board-text-dots-home")
+        homePages("dots")
+        choose("classic")
+        homePages("classic")
+    }
+
     /// The app's Settings (the gear on home), top to bottom, a screenshot a
     /// screen: board text, layout, widgets and the rest, in the phone's theme.
     func testHomeSettingsTour() throws {

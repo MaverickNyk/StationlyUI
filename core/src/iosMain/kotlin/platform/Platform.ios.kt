@@ -120,6 +120,8 @@ object AppGroupKeys {
     const val WIDGET_MODE             = "widget_mode"
     const val WIDGET_LAST_UPDATED     = "widget_last_updated"
     const val WIDGET_RELOAD_SIGNAL    = "widget_reload_signal"
+    /** The board text setting's wire value ("classic" / "dots"); absent means classic. See `WidgetManager.setBoardText`. */
+    const val WIDGET_BOARD_TEXT       = "widget_board_text"
 
     // Everything the widget extension needs to refresh ITSELF against the
     // REST API when the user taps refresh. The extension is a separate
@@ -375,6 +377,16 @@ class IosWidgetManager : WidgetManager {
     override suspend fun updateWidget(state: WidgetState) = refreshAllBoards()
 
     override suspend fun showWaitingState(station: String, line: String) = refreshAllBoards()
+
+    /** Written and the widgets reloaded only when it changed: WidgetKit meters reloads. */
+    override suspend fun setBoardText(wire: String) = withContext(Dispatchers.IO) {
+        val d = appGroupDefaults ?: return@withContext
+        if (d.stringForKey(AppGroupKeys.WIDGET_BOARD_TEXT) == wire) return@withContext
+        d.setObject(wire, forKey = AppGroupKeys.WIDGET_BOARD_TEXT)
+        bumpReloadSignal(d)
+        d.synchronize()
+        Unit
+    }
 
     /**
      * The session ended — leave nothing for the widget to show, and say so.

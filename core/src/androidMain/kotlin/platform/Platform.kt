@@ -50,6 +50,12 @@ class AndroidWidgetManager(
         )
     }
 
+    // No setBoardText: an Android widget cannot draw in the app's own font.
+    // The launcher inflates RemoteViews in a restricted context, and TextView
+    // loads a font resource only when the context is not restricted, so an
+    // `@font` layout is silently drawn in the phone's face (tried on the Fold,
+    // 2026-12-27). The interface's default (nothing) stands.
+
     override suspend fun clearWidgetData() {
         val intent = android.content.Intent("com.stationly.mobile.ACTION_UPDATE_WIDGET")
         intent.setComponent(android.content.ComponentName(context.packageName, "com.stationly.mobile.widget.DepartureWidgetProvider"))

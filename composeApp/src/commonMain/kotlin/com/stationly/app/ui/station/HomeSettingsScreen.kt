@@ -1,6 +1,11 @@
 package com.stationly.app.ui.station
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +56,21 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.stationly.app.platform.HapticType
 import com.stationly.app.platform.openAppNotificationSettings
+import com.stationly.app.platform.NotificationAuthState
+import com.stationly.app.platform.notificationAuthState
+import com.stationly.app.platform.appNotificationsAllowed
+import com.stationly.app.platform.requestNotificationAuthorization
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import com.stationly.app.ui.common.SettingsDoneButton
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.draw.alpha
+import com.stationly.app.ui.summary.components.BoardAmber
+import com.stationly.app.ui.summary.components.PanelBg
 import com.stationly.app.platform.performHaptic
 import com.stationly.app.ui.common.PickerTile
 import com.stationly.app.ui.common.SegmentedRow
@@ -119,7 +139,18 @@ fun HomeSettingsScreen(
     // Every tracked station, in the user's own order. Names and modes as well as
     // ids: this list is something the user READS and rearranges, not just a set
     // of keys.
-    var stations by remember { mutableStateOf<List<HomeStation>>(emptyList()) }
+    // Seeded from what this screen showed last time, so coming back from a
+    // station's settings does not draw the page without its station list for a
+    // frame and then push everything under it down when the list arrives.
+    // Only this account's: after a sign-out and another sign-in the remembered
+    // list is someone else's, so the page starts empty and loads as before.
+    var stations by remember {
+        mutableStateOf(if (lastStationsAccount == UserSettings.account) lastStations else emptyList())
+    }
+    LaunchedEffect(stations) {
+        lastStations = stations
+        lastStationsAccount = UserSettings.account
+    }
     LaunchedEffect(Unit) {
         UserSettings.ensureLoaded()
         stations = withContext(Dispatchers.Default) {
@@ -157,13 +188,33 @@ fun HomeSettingsScreen(
     var reordering by remember { mutableStateOf(false) }
     // Whether the current drag moved anything, so a tap-and-release sends nothing.
     var orderMoved by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+
+    // Whether the phone lets this app notify, read again each time the screen
+    // comes back, because the row sends people to the phone's settings and
+    // they usually come straight back having changed it.
+    var notifyAllowed by remember { mutableStateOf(lastNotifyAllowed) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    notifyAllowed = runCatching { appNotificationsAllowed() }.getOrNull()
+                    lastNotifyAllowed = notifyAllowed
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val donePinned = SduiConfig.text("settings.done.placement", "pinned") != "end"
 
     Scaffold(
         modifier = Modifier.testTag(TestTags.HomeSettings.SCREEN),
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Home settings", fontWeight = FontWeight.SemiBold, fontSize = 17.sp) },
+                title = { Text(SduiConfig.text("settings.home.title", "Home settings"), fontWeight = FontWeight.SemiBold, fontSize = 17.sp) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag(TestTags.HomeSettings.BACK)) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
@@ -174,14 +225,22 @@ fun HomeSettingsScreen(
                 ),
             )
         },
+        // Every choice here is kept the moment it is made. Done says so, and is
+        // the way out for those who look for one; held under the page, as on a
+        // station's settings, so it is one tap from anywhere.
+        bottomBar = {
+            if (donePinned) {
+                DoneBar(ruled = scrollState.canScrollForward, onDone = onBack, testTag = TestTags.HomeSettings.DONE)
+            }
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(rememberScrollState(), enabled = !reordering)
+                .verticalScroll(scrollState, enabled = !reordering)
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
+                .padding(bottom = if (donePinned) 16.dp else 32.dp),
         ) {
             // ── Layout ──
             //
@@ -189,27 +248,29 @@ fun HomeSettingsScreen(
             // order below is a top-to-bottom order in a list and a left-to-right
             // one in a carousel, and the per-station Expanded setting only
             // applies to the list.
-            SettingsSectionLabel("Layout")
+            SettingsSectionLabel(SduiConfig.text("settings.home.layout", "Layout"))
             LayoutPicker(
                 selected = homeLayout,
                 onSelect = { option ->
                     if (option != homeLayout) {
-                        performHaptic(HapticType.TAP)
-                        // The repository publishes to the backend itself, so
-                        // there is no sync call here — every write through it
-                        // syncs, which is the only way a setting cannot be
-                        // added without one.
+                        // Device-only by design, like board text and theme
+                        // (see UserStateRepository): no account sync here.
                         scope.launch { UserSettings.setLayout(option) }
                         ActivityLog.record(ActivityEvents.SETTINGS_HOME_LAYOUT, "layout", option.name)
                     }
                 },
             )
+            // Both sentences laid out at once, so the page never moves when the
+            // choice changes; the words cross-fade.
             SettingsCaption(
-                if (homeLayout == HomeLayout.CAROUSEL) "Swipe left and right between stations."
-                else "All your stations on one scrolling page."
+                variants = listOf(
+                    SduiConfig.text("settings.home.layout.list_caption", "All your stations on one scrolling page."),
+                    SduiConfig.text("settings.home.layout.carousel_caption", "One station at a time. Swipe between them."),
+                ),
+                selected = if (homeLayout == HomeLayout.CAROUSEL) 1 else 0,
             )
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             // ── Order ──
             //
@@ -222,8 +283,20 @@ fun HomeSettingsScreen(
             //
             // Only past one station. A drag handle on a list of one is an
             // affordance for something that cannot happen.
-            if (stations.size > 1) {
-                SettingsSectionLabel("Your stations")
+            // Shown from ONE station. With one there is nothing to reorder, but the
+            // row is still the way to that station's settings from here; it just
+            // drops its drag handle (see StationOrderCard).
+            if (stations.isNotEmpty()) {
+                val limit = com.stationly.core.config.BoardPolicyStore.current.maxBoards
+                SettingsSectionLabel(
+                    SduiConfig.text("settings.home.stations", "Your stations"),
+                    // "5 of 4" would read as an error if the served limit is
+                    // ever lowered under someone's list; then just the count.
+                    trailing = if (stations.size > limit) stations.size.toString() else SduiConfig.text(
+                        "settings.home.stations.count", "{count} of {max}",
+                        "count" to stations.size.toString(), "max" to limit.toString(),
+                    ),
+                )
                 // The control matches the layout it arranges: a stack for the
                 // list, a strip for the carousel. Ordering a set of side-by-side
                 // pages in a top-to-bottom list would make the user map one
@@ -250,6 +323,19 @@ fun HomeSettingsScreen(
                         scope.launch { com.stationly.app.sync.UserStateSync.orderChanged() }
                     }
                 }
+                // A screen reader's Move up / Move down: a whole move at once, so
+                // saved to the account straight away.
+                val moved: (List<HomeStation>) -> Unit = { reordered ->
+                    stations = reordered
+                    performHaptic(HapticType.TAP)
+                    scope.launch {
+                        UserSettings.reorder(reordered.map { it.id })
+                        com.stationly.app.sync.UserStateSync.orderChanged()
+                    }
+                    ActivityLog.record(
+                        ActivityEvents.SETTINGS_HOME_REORDERED, "count", reordered.size.toString()
+                    )
+                }
                 val openStation: (HomeStation) -> Unit = { s ->
                     performHaptic(HapticType.TAP)
                     onOpenStationSettings(s.id, s.mode, s.name)
@@ -260,35 +346,49 @@ fun HomeSettingsScreen(
                         onReorder = reorder,
                         onOpen = openStation,
                         onDraggingChange = draggingChange,
+                        onMoved = moved,
                     )
-                    SettingsCaption("Hold and drag a page left or right. Tap for settings.")
+                    SettingsCaption(
+                        if (stations.size > 1) SduiConfig.text("settings.home.stations.carousel_caption", "Hold and drag a page left or right. Tap a station for its settings.")
+                        else SduiConfig.text("settings.home.stations.single_caption", "Tap your station for its settings.")
+                    )
                 } else {
                     StationOrderCard(
                         stations = stations,
                         onReorder = reorder,
                         onOpen = openStation,
                         onDraggingChange = draggingChange,
+                        onMoved = moved,
                     )
-                    SettingsCaption("Hold and drag to reorder. Tap for settings.")
+                    SettingsCaption(
+                        if (stations.size > 1) SduiConfig.text("settings.home.stations.caption", "Hold and drag to reorder. Tap a station for its settings.")
+                        else SduiConfig.text("settings.home.stations.single_caption", "Tap your station for its settings.")
+                    )
                 }
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
             }
 
             BoardTextSetting(rail = stations.isNotEmpty() && stations.all { it.mode == RailMode.ID })
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             // ── Elsewhere ──
             //
             // No station-wide board section. It held bulk versions of the
             // per-station switches, and each was a second way to set something
             // that already has one home on the station's own settings screen.
-            SettingsSectionLabel("More")
+            // Where the boards show up away from the app. Notifications are a
+            // different subject and have their own section below.
+            SettingsSectionLabel(SduiConfig.text("settings.home.outside", "Outside the app"))
             SettingsCard {
                 SettingsActionRow(
                     icon = Icons.Rounded.Bedtime,
-                    title = "Screensaver",
-                    subtitle = "Live departures while charging",
+                    title = SduiConfig.text("settings.home.screensaver", "Screensaver"),
+                    subtitle = SduiConfig.text("settings.home.screensaver.subtitle", "Live departures while charging"),
+                    // Android's screensaver is set in the phone's own settings,
+                    // and the row goes there, so it points out like Notifications.
+                    trailingIcon = if (Platform.getPlatformName() == "Android") Icons.AutoMirrored.Rounded.OpenInNew
+                    else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     onClick = onOpenScreensaver,
                 )
                 SettingsDivider()
@@ -312,43 +412,84 @@ fun HomeSettingsScreen(
                 // which is genuinely all iOS has to offer here.
                 SettingsActionRow(
                     icon = Icons.Rounded.GridView,
-                    title = "Widgets",
-                    subtitle = if (onManageWidgets != null) "Choose what each widget shows"
-                    else "Boards on your Home Screen",
+                    title = SduiConfig.text("settings.home.widgets", "Widgets"),
+                    subtitle = if (onManageWidgets != null) SduiConfig.text("settings.home.widgets.subtitle_android", "Choose what each widget shows")
+                    else SduiConfig.text("settings.home.widgets.subtitle_ios", "Boards on your Home Screen"),
                     onClick = onManageWidgets ?: onOpenWidgetGuide,
                 )
                 SettingsDivider()
+                // The phone's own switch for this app, and whether it is on. It
+                // leaves the app, so its arrow points out. Before the phone has
+                // ever asked, its settings page has nothing to switch on, so the
+                // first tap asks instead.
                 SettingsActionRow(
                     icon = Icons.Rounded.Notifications,
-                    title = "Notifications",
-                    // Not "iOS notification settings", which is what this said
-                    // while the shared UI only ran on iOS — it is now on screen
-                    // in the Android app too. Both platforms open the OS's own
-                    // settings, so the copy names neither.
-                    subtitle = "Open notification settings",
-                    onClick = { openAppNotificationSettings() },
+                    title = SduiConfig.text("settings.home.notifications", "Notifications"),
+                    // Both platforms open the OS's own settings, so the copy names neither.
+                    subtitle = SduiConfig.text("settings.home.notifications.subtitle", "Change this in your phone's settings"),
+                    value = when (notifyAllowed) {
+                        true -> SduiConfig.text("settings.value.on", "On")
+                        false -> SduiConfig.text("settings.value.off", "Off")
+                        null -> null
+                    },
+                    trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    onClick = {
+                        scope.launch {
+                            if (runCatching { notificationAuthState() }.getOrNull() == NotificationAuthState.NOT_DETERMINED) {
+                                runCatching { requestNotificationAuthorization() }
+                                notifyAllowed = runCatching { appNotificationsAllowed() }.getOrNull()
+                                lastNotifyAllowed = notifyAllowed
+                            } else {
+                                openAppNotificationSettings()
+                            }
+                        }
+                    },
                 )
             }
-            LineAlertsSetting()
+            LineAlertsSetting(notificationsOn = notifyAllowed != false)
 
-            Spacer(Modifier.height(28.dp))
+            Spacer(Modifier.height(24.dp))
 
             // ── Appearance, last ──
             //
             // A theme is set once and then never thought about again, while the
             // station list is the thing someone came here to change. One
             // segmented row rather than three full rows, for the same reason.
-            SettingsSectionLabel("Appearance")
+            SettingsSectionLabel(SduiConfig.text("settings.home.appearance", "Appearance"))
             ThemeSegmentedRow(
                 selected = themeState.theme,
                 onSelect = { option ->
                     if (themeState.theme != option) {
-                        performHaptic(HapticType.TAP)
                         themeState.onChange(option)
+                        ActivityLog.record(ActivityEvents.SETTINGS_THEME, "theme", option.name)
                     }
                 },
             )
-            SettingsCaption("The departure board stays dark in every theme.")
+            SettingsCaption(SduiConfig.text("settings.home.appearance.caption", "The departure board stays dark in every theme."))
+
+            if (!donePinned) {
+                Spacer(Modifier.height(36.dp))
+                SettingsDoneButton(
+                    label = SduiConfig.text("settings.done", "Done"),
+                    savedLabel = SduiConfig.text("settings.saved", "Saved"),
+                    onDone = onBack,
+                    testTag = TestTags.HomeSettings.DONE,
+                )
+            }
+
+            // A quiet sign-off: which version this is, and the one fact about
+            // this screen worth stating once.
+            Spacer(Modifier.height(24.dp))
+            Text(
+                SduiConfig.text(
+                    "settings.home.footer", "Stationly {version}. Settings save as you go.",
+                    "version" to Platform.appVersion(),
+                ),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -365,14 +506,20 @@ private fun BoardTextSetting(rail: Boolean) {
     val current = boardText()
     val scope = rememberCoroutineScope()
     SettingsSectionLabel(SduiConfig.text("settings.board_text.title", "Board text"))
+    // The two samples are drawn in their own lettering, and a line of lamps is
+    // shorter than a line of the phone's face, so the boxes came out different
+    // heights. Both board panels take the taller one's height, lines centred,
+    // so the boxes match and each label sits right under its panel.
+    val density = LocalDensity.current
+    var tallestPx by remember { mutableIntStateOf(0) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         BoardText.entries.forEach { option ->
+            val name = SduiConfig.text("settings.board_text.${option.wire}", option.label)
             PickerTile(
-                label = SduiConfig.text("settings.board_text.${option.wire}", option.label),
+                label = name,
                 selected = option == current,
                 onClick = {
                     if (option != current) {
-                        performHaptic(HapticType.TAP)
                         scope.launch { UserSettings.setBoardText(option) }
                         ActivityLog.record(ActivityEvents.SETTINGS_BOARD_TEXT, "text", option.wire)
                     }
@@ -380,10 +527,44 @@ private fun BoardTextSetting(rail: Boolean) {
                 modifier = Modifier.weight(1f).testTag(TestTags.HomeSettings.boardText(option.wire)),
                 contentPadding = 8.dp,
                 showTick = true,
-            ) { BoardTextSample(rail, option) }
+                // Each sample's header line names its own lettering, so no
+                // caption row under it (owner, 2026-12-27).
+                showLabel = false,
+            ) {
+                BoardTextSample(
+                    rail, option,
+                    title = name,
+                    minHeight = with(density) { tallestPx.toDp() },
+                    modifier = Modifier.onSizeChanged { if (it.height > tallestPx) tallestPx = it.height },
+                )
+            }
         }
     }
-    SettingsCaption(SduiConfig.text("settings.board_text.caption", "For every board in the app. Dot matrix draws them in lamps, like the signs on a platform."))
+    BoardTextCaption(current)
+}
+
+/**
+ * What the chosen lettering is, then where it shows, and only where it truly
+ * does. The Android home screen widget cannot draw in the app's own font (the
+ * launcher loads it without the app's font files), so on Android the caption
+ * says the widgets keep their usual lettering instead of promising "every board".
+ */
+@Composable
+private fun BoardTextCaption(current: BoardText) {
+    val where = if (Platform.getPlatformName() == "Android")
+        SduiConfig.text("settings.board_text.scope_android", "Widgets keep their own lettering.")
+    else
+        SduiConfig.text("settings.board_text.scope_ios", "Widgets and screensaver too.")
+    SettingsCaption(
+        variants = BoardText.entries.map { option ->
+            val what = when (option) {
+                BoardText.CLASSIC -> SduiConfig.text("settings.board_text.caption_classic", "Clear, modern lettering.")
+                BoardText.DOTS -> SduiConfig.text("settings.board_text.caption_dots", "Lit lamps, like a platform sign.")
+            }
+            "$what $where"
+        },
+        selected = BoardText.entries.indexOf(current),
+    )
 }
 
 /* ── Line alerts ────────────────────────────────────────────────────────── */
@@ -399,47 +580,67 @@ private fun BoardTextSetting(rail: Boolean) {
  * follows `notify.line.defaultLevel`. See docs/LINE_ALERTS.md.
  */
 @Composable
-private fun LineAlertsSetting() {
+private fun LineAlertsSetting(notificationsOn: Boolean) {
     if (Platform.getPlatformName() != "Android") return
     val policy = NotificationPolicyStore.current
     if (!policy.enabled) return
     val scope = rememberCoroutineScope()
-    var level by remember { mutableStateOf<AlertLevel?>(null) }
+    // Seeded with the last level shown (or the served default) so the section
+    // is there on the first frame instead of arriving late and pushing
+    // Appearance down.
+    var level by remember { mutableStateOf(lastLineLevel ?: policy.defaultLevel) }
     LaunchedEffect(Unit) {
         level = LineAlertPreferences.effective(policy)
+        lastLineLevel = level
     }
-    val current = level ?: return
+    val current = level
 
-    Spacer(Modifier.height(16.dp))
-    SettingsSectionLabel("Line alerts")
+    Spacer(Modifier.height(24.dp))
+    SettingsSectionLabel(SduiConfig.text("settings.line_alerts.title", "Line alerts"))
+    // Dimmed while the phone will not deliver anything: a level still set but
+    // nothing to hear from it. The control still works, so it is ready when
+    // notifications are turned back on.
     SegmentedRow(
+        modifier = Modifier.alpha(if (notificationsOn) 1f else 0.5f),
         options = AlertLevel.entries,
         selected = current,
         onSelect = { option ->
             if (option != current) {
-                performHaptic(HapticType.TAP)
                 level = option
+                lastLineLevel = option
                 scope.launch { LineAlertPreferences.set(option) }
+                ActivityLog.record(ActivityEvents.SETTINGS_LINE_ALERTS, "level", option.name)
             }
         },
         label = {
             when (it) {
-                AlertLevel.SEVERE -> "Severe"
-                AlertLevel.ALL -> "All"
-                AlertLevel.OFF -> "Off"
+                AlertLevel.SEVERE -> SduiConfig.text("settings.line_alerts.severe", "Severe only")
+                AlertLevel.ALL -> SduiConfig.text("settings.line_alerts.all", "All changes")
+                AlertLevel.OFF -> SduiConfig.text("settings.line_alerts.off", "Off")
             }
         },
     )
+    // Served, like what each level MEANS (notify.line.*Severities), so the
+    // words can never describe a policy the backend has since changed. Every
+    // variant laid out at once, so switching level never moves the page.
+    val off = SduiConfig.text("settings.line_alerts.notifications_off", "Notifications are off, so line alerts cannot reach you.")
     SettingsCaption(
-        // Served, like what each level MEANS (notify.line.*Severities), so the
-        // words can never describe a policy the backend has since changed.
-        when (current) {
-            AlertLevel.SEVERE -> policy.copy.levelSevere
-            AlertLevel.ALL -> policy.copy.levelAll
-            AlertLevel.OFF -> policy.copy.levelOff
-        },
+        variants = listOf(policy.copy.levelSevere, policy.copy.levelAll, policy.copy.levelOff, off),
+        selected = if (!notificationsOn) 3 else AlertLevel.entries.indexOf(current),
     )
 }
+
+/* ── What this screen showed last ─────────────────────────────────────────
+ *
+ * Process memory only, never saved: what the screen drew last time, so coming
+ * back to it (from a station's settings, from the phone's notification page)
+ * draws the same page on the first frame instead of an emptier one that grows.
+ * Each is replaced by the real value as soon as that is read.
+ */
+private var lastStations: List<HomeStation> = emptyList()
+private var lastStationsAccount: String? = null
+private var lastNotifyAllowed: Boolean? = null
+private var lastLineLevel: AlertLevel? = null
 
 /* ── Layout picker ──────────────────────────────────────────────────────── */
 
@@ -472,53 +673,45 @@ private fun LayoutTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     PickerTile(
-        label = layout.label,
+        label = SduiConfig.text("settings.home.layout.${layout.name.lowercase()}", layout.label),
         selected = selected,
         onClick = onClick,
         modifier = modifier,
+        // The same tick as the Board text tiles below, so the two pickers on
+        // this page say "chosen" the same way.
+        showTick = true,
     ) {
-        Box(modifier = Modifier.fillMaxWidth().height(58.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxWidth().height(46.dp), contentAlignment = Alignment.Center) {
             when (layout) {
-                HomeLayout.LIST -> ListMock(accent, selected)
-                HomeLayout.CAROUSEL -> CarouselMock(accent, selected)
+                HomeLayout.LIST -> ListMock(selected)
+                HomeLayout.CAROUSEL -> CarouselMock(selected)
             }
         }
     }
 }
 
-/** Three stacked cards, the top one open. */
+/**
+ * Three small boards stacked, the top one open: the list, drawn in the same dark
+ * panel and amber as the Board text samples so the two pickers look like one set.
+ * The boards stay dark in every theme, like the real ones.
+ */
 @Composable
-private fun ListMock(accent: Color, selected: Boolean) {
-    val on = MaterialTheme.colorScheme.onBackground
+private fun ListMock(selected: Boolean) {
     Column(
         modifier = Modifier.fillMaxWidth(0.66f).fillMaxHeight(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .background(
-                    if (selected) accent.copy(alpha = 0.35f) else on.copy(alpha = 0.16f),
-                    RoundedCornerShape(4.dp),
-                )
-        )
+        MiniBoard(Modifier.fillMaxWidth().weight(1f), rows = 2, lit = selected)
         repeat(2) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(9.dp)
-                    .background(on.copy(alpha = 0.14f), RoundedCornerShape(3.dp))
-            )
+            MiniBoard(Modifier.fillMaxWidth().height(9.dp), rows = 0, lit = selected)
         }
     }
 }
 
-/** One card centre stage, its neighbours peeking, dots underneath. */
+/** One small board centre stage, its neighbours peeking, dots underneath. */
 @Composable
-private fun CarouselMock(accent: Color, selected: Boolean) {
+private fun CarouselMock(selected: Boolean) {
     val on = MaterialTheme.colorScheme.onBackground
     Column(
         modifier = Modifier.fillMaxWidth().fillMaxHeight(),
@@ -529,27 +722,9 @@ private fun CarouselMock(accent: Color, selected: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(6.dp)
-                    .fillMaxHeight(0.72f)
-                    .background(on.copy(alpha = 0.14f), RoundedCornerShape(3.dp))
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(
-                        if (selected) accent.copy(alpha = 0.35f) else on.copy(alpha = 0.16f),
-                        RoundedCornerShape(4.dp),
-                    )
-            )
-            Box(
-                modifier = Modifier
-                    .width(6.dp)
-                    .fillMaxHeight(0.72f)
-                    .background(on.copy(alpha = 0.14f), RoundedCornerShape(3.dp))
-            )
+            MiniBoard(Modifier.width(6.dp).fillMaxHeight(0.72f), rows = 0, lit = false, faded = true)
+            MiniBoard(Modifier.weight(1f).fillMaxHeight(), rows = 3, lit = selected)
+            MiniBoard(Modifier.width(6.dp).fillMaxHeight(0.72f), rows = 0, lit = false, faded = true)
         }
         Spacer(Modifier.height(7.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -559,12 +734,43 @@ private fun CarouselMock(accent: Color, selected: Boolean) {
                         .size(4.dp)
                         .background(
                             if (i == 1) {
-                                if (selected) accent else on.copy(alpha = 0.5f)
+                                if (selected) BoardAmber else on.copy(alpha = 0.5f)
                             } else on.copy(alpha = 0.18f),
                             CircleShape,
                         )
                 )
             }
+        }
+    }
+}
+
+/**
+ * A board in miniature: the dark panel with [rows] amber hairlines for its
+ * departures. Lit amber when its tile is chosen, a dim amber otherwise, so an
+ * unchosen tile reads as switched off rather than broken.
+ */
+@Composable
+private fun MiniBoard(modifier: Modifier, rows: Int, lit: Boolean, faded: Boolean = false) {
+    val amber = if (lit) BoardAmber else BoardAmber.copy(alpha = 0.35f)
+    // A hairline round the panel: black on a dark card is otherwise invisible,
+    // and on a light card the panel needs no help but the line does no harm.
+    val edge = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.18f)
+    Column(
+        modifier = modifier
+            .alpha(if (faded) 0.55f else 1f)
+            .background(PanelBg, RoundedCornerShape(4.dp))
+            .border(1.dp, edge, RoundedCornerShape(4.dp))
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        repeat(rows) { i ->
+            Box(
+                modifier = Modifier
+                    // First row the longest, like a destination over its times.
+                    .fillMaxWidth(if (i == 0) 0.8f else 0.6f)
+                    .height(2.dp)
+                    .background(amber, RoundedCornerShape(1.dp))
+            )
         }
     }
 }

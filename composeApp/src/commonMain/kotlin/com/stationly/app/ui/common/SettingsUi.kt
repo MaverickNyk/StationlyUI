@@ -58,6 +58,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -81,16 +83,38 @@ import androidx.compose.ui.unit.sp
  * of writing the same divergence.
  */
 
-/** Heading above a block. */
+/**
+ * Heading above a block.
+ *
+ * Marked as a heading, so VoiceOver's rotor and TalkBack's heading navigation
+ * can jump section to section instead of reading every row on the way.
+ * [trailing] is a quiet fact about the block on the right of the same line,
+ * such as how many stations it holds; it is read with the heading.
+ */
 @Composable
-fun SettingsSectionLabel(text: String) {
-    Text(
-        text,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
-        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
-    )
+fun SettingsSectionLabel(text: String, trailing: String? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, bottom = 10.dp)
+            .semantics(mergeDescendants = true) { heading() },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(
+                trailing,
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.45f),
+            )
+        }
+    }
 }
 
 /**
@@ -111,7 +135,8 @@ fun SettingsCaption(text: String, minLines: Int = 1) {
         fontSize = 12.sp,
         lineHeight = 17.sp,
         minLines = minLines,
-        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+        // 0.6, not 0.5: on the light theme 0.5 fell under 4.5:1 contrast.
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
         modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp),
     )
 }
@@ -143,7 +168,7 @@ fun SettingsCaption(variants: List<String>, selected: Int) {
                 text,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
                 modifier = Modifier
                     .alpha(fade)
                     // The unpainted variants are still in the layout, so without
@@ -203,6 +228,17 @@ fun SettingsActionRow(
     enabled: Boolean = true,
     /** For the device UI tests ([com.stationly.app.testing.TestTags]); no effect on what is shown. */
     testTag: String? = null,
+    /**
+     * The row's current state on the right, before the arrow, the way iOS
+     * Settings shows "On" beside a row. Only when it is known for certain.
+     */
+    value: String? = null,
+    /**
+     * The arrow at the end. A chevron goes deeper into the app; a row that
+     * leaves for the phone's own settings passes an outward arrow, so nobody
+     * is surprised to land somewhere else.
+     */
+    trailingIcon: ImageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
 ) {
     Row(
         modifier = Modifier
@@ -227,11 +263,21 @@ fun SettingsActionRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (value != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                value,
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.width(4.dp))
         Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            trailingIcon,
             null,
             tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(if (trailingIcon == Icons.AutoMirrored.Rounded.KeyboardArrowRight) 20.dp else 16.dp),
         )
     }
 }
@@ -256,6 +302,13 @@ fun PickerTile(
     modifier: Modifier = Modifier,
     contentPadding: Dp = 12.dp,
     showTick: Boolean = false,
+    /**
+     * False when the artwork already says what it is (the Board text samples
+     * carry their name in their own header line). The caption row goes, the
+     * tick moves to the tile's corner, and [label] is still what a screen
+     * reader announces.
+     */
+    showLabel: Boolean = true,
     artwork: @Composable ColumnScope.() -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
@@ -264,8 +317,21 @@ fun PickerTile(
         label = "tile_border",
     )
     val borderWidth by animateDpAsState(if (selected) 2.dp else 1.dp, label = "tile_border_width")
+    val tick: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier.size(16.dp).background(accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Check,
+                null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(11.dp),
+            )
+        }
+    }
 
-    Column(
+    Box(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .border(BorderStroke(borderWidth, borderColor), RoundedCornerShape(16.dp))
@@ -273,42 +339,40 @@ fun PickerTile(
             // The choice is shown by a border and a weight, which VoiceOver and
             // TalkBack cannot see: "List" was read the same chosen or not. One
             // of a set, so announced as one, as the board chips are.
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.RadioButton
                 this.selected = selected
-            }
-            .padding(contentPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = {
+                if (!showLabel) contentDescription = label
+            },
+    ) {
+        Column(
+            modifier = Modifier.padding(contentPadding),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             artwork()
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    label,
-                    fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (selected) 1f else 0.6f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = if (showTick) TextAlign.Start else TextAlign.Center,
-                    modifier = Modifier.weight(1f),
-                )
-                if (showTick && selected) {
-                    Box(
-                        modifier = Modifier.size(16.dp).background(accent, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Rounded.Check,
-                            null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
+            if (showLabel) {
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        label,
+                        fontSize = 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = if (selected) 1f else 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = if (showTick) TextAlign.Start else TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (showTick && selected) tick()
                 }
             }
-        },
-    )
+        }
+        if (!showLabel && showTick && selected) {
+            // Top corner: over the end of the board's centred header line,
+            // which is empty there, never over a departure's time.
+            Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { tick() }
+        }
+    }
 }
 
 /**
@@ -350,10 +414,10 @@ fun SettingsDoneButton(
     Box(
         modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(50.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
             .graphicsLayer { scaleX = press; scaleY = press }
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.primary)
             .clickable(interactionSource = interaction, indication = null, enabled = !saved) {
                 performHaptic(HapticType.SUCCESS)

@@ -1,6 +1,15 @@
 package com.stationly.app.ui.station
 
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.semantics.semantics
+import com.stationly.core.config.SduiConfig
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.Icons
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.AnnotatedString
@@ -25,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -89,25 +97,64 @@ internal fun StationOrderCard(
     onReorder: (List<HomeStation>) -> Unit,
     onOpen: (HomeStation) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
+    /**
+     * A whole move made without dragging: VoiceOver's and TalkBack's
+     * Move up / Move down actions. Separate from [onReorder] (a drag step)
+     * because it is finished the moment it happens, so the caller saves it to
+     * the account straight away instead of waiting for a drag to end.
+     */
+    onMoved: (List<HomeStation>) -> Unit = onReorder,
 ) {
+    // Taller at large text sizes, so the line names under a station are not
+    // cut off. Capped, so the list does not become a page of its own.
+    val rowHeight = ORDER_ROW_HEIGHT * LocalDensity.current.fontScale.coerceIn(1f, 1.5f)
     SettingsCard {
         ReorderBox(
             items = stations,
             key = { it.id },
             horizontal = false,
-            slotExtent = ORDER_ROW_HEIGHT,
+            slotExtent = rowHeight,
             onReorder = onReorder,
             onOpen = onOpen,
             onDraggingChange = onDraggingChange,
-            modifier = Modifier.fillMaxWidth().height(ORDER_ROW_HEIGHT * stations.size),
+            modifier = Modifier.fillMaxWidth().height(rowHeight * stations.size),
         ) { station, position, itemModifier, liftFraction ->
             StationOrderRow(
                 station = station,
                 position = position,
-                modifier = itemModifier.fillMaxWidth(),
+                modifier = itemModifier.fillMaxWidth().stationSemantics(stations, station, onMoved, onOpen),
                 liftFraction = liftFraction,
+                height = rowHeight,
+                // A handle on a list of one is a promise of a move that cannot
+                // happen. The row stays, so its settings are still one tap away.
+                showHandle = stations.size > 1,
             )
         }
+    }
+}
+
+/**
+ * What a screen reader can do with a station: hear it as one item, open its
+ * settings, and Move up / Move down. Opening and dragging are gestures only
+ * ([ReorderBox] owns the pointer), and neither is something VoiceOver or
+ * TalkBack users can perform, so each is offered as a named action instead.
+ */
+private fun Modifier.stationSemantics(
+    stations: List<HomeStation>,
+    station: HomeStation,
+    onMoved: ((List<HomeStation>) -> Unit)?,
+    onOpen: (HomeStation) -> Unit,
+): Modifier {
+    val index = stations.indexOfFirst { it.id == station.id }
+    fun moved(to: Int): List<HomeStation> =
+        stations.toMutableList().apply { add(to, removeAt(index)) }
+    val actions = if (onMoved == null || index < 0 || stations.size < 2) emptyList() else buildList {
+        if (index > 0) add(CustomAccessibilityAction(SduiConfig.text("settings.home.stations.move_up", "Move up")) { onMoved(moved(index - 1)); true })
+        if (index < stations.lastIndex) add(CustomAccessibilityAction(SduiConfig.text("settings.home.stations.move_down", "Move down")) { onMoved(moved(index + 1)); true })
+    }
+    return semantics(mergeDescendants = true) {
+        onClick(label = SduiConfig.text("settings.home.stations.open", "Open settings")) { onOpen(station); true }
+        if (actions.isNotEmpty()) customActions = actions
     }
 }
 
@@ -142,6 +189,8 @@ internal fun StationOrderStrip(
     onReorder: (List<HomeStation>) -> Unit,
     onOpen: (HomeStation) -> Unit,
     onDraggingChange: (Boolean) -> Unit,
+    /** See [StationOrderCard]: a screen reader's whole move, saved at once. */
+    onMoved: (List<HomeStation>) -> Unit = onReorder,
 ) {
     var dragging by remember { mutableStateOf(false) }
     val stripScroll = rememberScrollState()
@@ -168,7 +217,7 @@ internal fun StationOrderStrip(
             ) { station, _, itemModifier, liftFraction ->
                 StationOrderChip(
                     station = station,
-                    modifier = itemModifier.width(chipWidth),
+                    modifier = itemModifier.width(chipWidth).stationSemantics(stations, station, onMoved, onOpen),
                     liftFraction = liftFraction,
                 )
             }
@@ -302,12 +351,14 @@ private fun StationOrderRow(
     modifier: Modifier,
     /** 0 at rest, 1 while this row is held. Read in the draw phase only. */
     liftFraction: () -> Float,
+    showHandle: Boolean = true,
+    height: Dp = ORDER_ROW_HEIGHT,
 ) {
     val surface = MaterialTheme.colorScheme.onBackground
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(ORDER_ROW_HEIGHT)
+            .height(height)
             // The held row gets a tint under it so it reads as picked up off the
             // card rather than merely nudged. Drawn from a lambda, so the lift
             // animation never recomposes the row's text or roundel.
@@ -355,7 +406,8 @@ private fun StationOrderRow(
                 // survive the truncation the names may not, so a station with
                 // four lines still shows that it has four.
                 // No dot for National Rail: every rail station has the same one (owner, 2026-12-21).
-                station.lines.filterNot { com.stationly.core.model.RailMode.isRail(null, it) }.take(4).forEach { line ->
+                val dotted = station.lines.filterNot { com.stationly.core.model.RailMode.isRail(null, it) }.take(4)
+                dotted.forEach { line ->
                     Box(
                         modifier = Modifier
                             .size(6.dp)
@@ -363,7 +415,9 @@ private fun StationOrderRow(
                     )
                     Spacer(Modifier.width(4.dp))
                 }
-                Spacer(Modifier.width(2.dp))
+                // Only after dots: a rail row has none, and the gap alone left
+                // "National Rail" sitting indented under the name.
+                if (dotted.isNotEmpty()) Spacer(Modifier.width(2.dp))
                 Text(
                     // The other half of the same rule. This row took the FULL
                     // name for every line, so a four-line interchange rendered
@@ -380,12 +434,21 @@ private fun StationOrderRow(
         // The affordance. Not a hit target of its own: the hold works anywhere on
         // the row, and a handle that is the ONLY way to start a drag asks for a
         // precision the gesture does not need.
-        Icon(
-            Icons.Rounded.DragIndicator,
-            null,
-            tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.28f),
-            modifier = Modifier.size(22.dp),
-        )
+        if (showHandle) {
+            Icon(
+                Icons.Rounded.DragIndicator,
+                null,
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.28f),
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                null,
+                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.3f),
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

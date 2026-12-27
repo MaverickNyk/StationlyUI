@@ -75,6 +75,23 @@ enum WidgetTheme {
         .system(size: size, weight: weight)
     }
 
+    /// The board text setting reaches the widget (owner, 2026-12-27): Dot
+    /// matrix draws the departure LINES (rows, platform headings, an empty
+    /// board's message rows) in the board's lamp face, the files the app's
+    /// board uses (bundled in this target, registered by UIAppFonts). The
+    /// station strip, status line and footer stay in `font`, as the in-app
+    /// board's card does. (Android's widget cannot follow: its launcher will not
+    /// load an app's own font files.)
+    static var dots: Bool {
+        AppGroupDefaults.shared?.string(forKey: AppGroupKeys.boardText) == "dots"
+    }
+
+    static func lineFont(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        guard dots else { return font(size, weight) }
+        let bold = weight == .bold || weight == .semibold || weight == .heavy || weight == .black
+        return .custom(bold ? "StationlyBoard-Bold" : "StationlyBoard-Regular", fixedSize: size)
+    }
+
     // MARK: - Status colours
     // (No per-severity tinting: the line-status strip is board-amber like every
     // other cell — severity is carried by the bold weight, not colour.)

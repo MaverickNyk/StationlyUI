@@ -997,7 +997,7 @@ private struct HeaderLadder: View {
 
     private func rung(_ text: String) -> some View {
         Text(text)
-            .font(WidgetTheme.font(size, .bold))
+            .font(WidgetTheme.lineFont(size, .bold))
             .foregroundColor(WidgetTheme.amber)
     }
 }
@@ -1200,7 +1200,7 @@ struct DotMatrixRow: View {
     private var noteRow: some View {
         LitCell(hPad: m.rowPad) {
             Text(dep.destination)
-                .font(WidgetTheme.font(m.row, .regular))
+                .font(WidgetTheme.lineFont(m.row, .regular))
                 .foregroundColor(dep.departed ? WidgetTheme.amberDim : WidgetTheme.amber)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -1230,14 +1230,14 @@ struct DotMatrixRow: View {
                 // `monospacedDigit()`, so the digits keep the board's shapes
                 // (WidgetTheme: "Not even tabular figures").
                 Text(dep.eta)
-                    .font(WidgetTheme.font(m.row, .bold))
+                    .font(WidgetTheme.lineFont(m.row, .bold))
                     .strikethrough(cancelled, color: WidgetTheme.amberDim)
                     .foregroundColor(ink)
                     .lineLimit(1)
                     .fixedSize()
                     .frame(minWidth: columns.time, alignment: .leading)
                 Text(dep.destination)
-                    .font(WidgetTheme.font(m.row))
+                    .font(WidgetTheme.lineFont(m.row))
                     .foregroundColor(ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1246,7 +1246,7 @@ struct DotMatrixRow: View {
                     let note = RailTick.note(dep, short: true)
                     if !note.isEmpty {
                         Text(note)
-                            .font(WidgetTheme.font(m.row * Self.statusScale, cancelled || late ? .bold : .regular))
+                            .font(WidgetTheme.lineFont(m.row * Self.statusScale, cancelled || late ? .bold : .regular))
                             .foregroundColor(cancelled ? RailCancelledRed
                                 : (late || note != dep.railLabel) ? WidgetTheme.amber : WidgetTheme.amberDim)
                             .lineLimit(1)
@@ -1258,14 +1258,14 @@ struct DotMatrixRow: View {
                     // it, and the status keeps its place at the end.
                     if !platform.isEmpty {
                         Text(platform)
-                            .font(WidgetTheme.font(m.row))
+                            .font(WidgetTheme.lineFont(m.row))
                             .foregroundColor(ink)
                             .lineLimit(1)
                             .fixedSize()
                             .frame(minWidth: columns.platform, alignment: .leading)
                     }
                     Text(dep.railLabel)
-                        .font(WidgetTheme.font(m.row * Self.statusScale, cancelled || late ? .bold : .regular))
+                        .font(WidgetTheme.lineFont(m.row * Self.statusScale, cancelled || late ? .bold : .regular))
                         .foregroundColor(cancelled ? RailCancelledRed
                             : dep.railLabel == "On time" ? WidgetTheme.amberDim : WidgetTheme.amber)
                         .lineLimit(1)
@@ -1342,7 +1342,7 @@ struct DotMatrixRow: View {
                 // says whether this departure is yours.
                 if showLine, !dep.lineShort.isEmpty {
                     Text(isBus ? dep.lineShort : "(\(dep.lineShort))")
-                        .font(WidgetTheme.font(m.row, .bold))
+                        .font(WidgetTheme.lineFont(m.row, .bold))
                         .foregroundColor(nameTint)
                         .lineLimit(1)
                         // Never squeezed: this is the row's most compressible
@@ -1350,7 +1350,7 @@ struct DotMatrixRow: View {
                         .fixedSize()
                 }
                 Text(dep.destination)
-                    .font(WidgetTheme.font(m.row))
+                    .font(WidgetTheme.lineFont(m.row))
                     .foregroundColor(nameTint)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1365,7 +1365,7 @@ struct DotMatrixRow: View {
                 // two boards show the same train and must not disagree about
                 // how a number is drawn.
                 Text(dep.isDue ? "Due" : dep.eta)
-                    .font(WidgetTheme.font(m.row, .bold))
+                    .font(WidgetTheme.lineFont(m.row, .bold))
                     .foregroundColor(tint)
                     .lineLimit(1)
                     // Roll the digits instead of hard-cutting them. Every
@@ -2275,7 +2275,7 @@ struct BoardMessageCell: View {
     var body: some View {
         LitCell(hPad: m.rowPad) {
             Text(text)
-                .font(WidgetTheme.font(m.row, emphasis ? .bold : .regular))
+                .font(WidgetTheme.lineFont(m.row, emphasis ? .bold : .regular))
                 .foregroundColor(WidgetTheme.amber)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -2308,7 +2308,7 @@ struct NoticeTitleCell: View {
                 Spacer(minLength: 0)
                 WarningSign(size: m.row)
                 Text(text)
-                    .font(WidgetTheme.font(m.row, .bold))
+                    .font(WidgetTheme.lineFont(m.row, .bold))
                     .foregroundColor(WidgetTheme.amber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)

@@ -1444,7 +1444,11 @@ private fun CountValue(count: Int, text: (Int) -> String) {
  * shows over it only while there is more page under it to scroll to.
  */
 @Composable
-private fun DoneBar(ruled: Boolean, onDone: () -> Unit) {
+internal fun DoneBar(
+    ruled: Boolean,
+    onDone: () -> Unit,
+    testTag: String = TestTags.StationSettings.DONE,
+) {
     val rule by animateFloatAsState(if (ruled) 1f else 0f, tween(180), label = "done_rule")
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
         Box(
@@ -1458,7 +1462,7 @@ private fun DoneBar(ruled: Boolean, onDone: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             SettingsDoneButton(
@@ -1466,7 +1470,7 @@ private fun DoneBar(ruled: Boolean, onDone: () -> Unit) {
                 savedLabel = com.stationly.core.config.SduiConfig.text("settings.saved", "Saved"),
                 onDone = onDone,
                 modifier = Modifier.widthIn(max = 520.dp),
-                testTag = TestTags.StationSettings.DONE,
+                testTag = testTag,
             )
         }
     }

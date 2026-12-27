@@ -160,5 +160,6 @@ object TestTags {
         const val SCREEN = "home_settings.screen"
         const val BACK = "home_settings.back"
         fun boardText(option: String) = "home_settings.board_text.$option"
+        const val DONE = "home_settings.done"
     }
 }

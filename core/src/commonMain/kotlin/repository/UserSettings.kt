@@ -7,6 +7,7 @@ import com.stationly.core.model.user.HomeLayout
 import com.stationly.core.model.user.WidgetPlacement
 import com.stationly.core.platform.Platform
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
@@ -105,6 +106,12 @@ object UserSettings {
     const val NO_USER = "anon"
 
     private var uid: String = NO_USER
+
+    /**
+     * Which account the values above belong to, read-only: lets a screen tell
+     * whether something it remembered from last time is still this person's.
+     */
+    val account: String get() = uid
 
     /**
      * Namespaced by account, so one device can hold two people's arrangements
@@ -301,6 +308,8 @@ object UserSettings {
         // logout and `forgetAccount()` at deletion. Both are followed by a
         // foreground, and the probe replaces the map wholesale on every one.
         _loaded.value = true
+        // Once the saved choice is known (see mirrorBoardText's guard).
+        mirrorBoardText()
     }
 
     // ── Per-board configuration ─────────────────────────────────────────────
@@ -349,7 +358,27 @@ object UserSettings {
     suspend fun setBoardText(text: BoardText) {
         _boardText.value = text
         runCatching { Platform.storageManager.saveDurable(key(TEXT_KEY), text.wire) }
+        mirrorBoardText()
     }
+
+    /**
+     * The lettering every board is drawn in: the user's choice, else the served
+     * default. The widgets cannot read either, so this copies the answer to
+     * them ([com.stationly.core.platform.WidgetManager.setBoardText]). Called on
+     * load (an update reaches widgets already placed with no tap), on a change,
+     * and after every config sync (a new served default). The platform side
+     * redraws only when the value moved.
+     */
+    fun mirrorBoardText() {
+        // Not before the saved choice is read: a config sync that lands first
+        // would copy the served default and then the real choice a moment
+        // later, two widget reloads where one is needed. load() calls this.
+        if (!_loaded.value && _boardText.value == null) return
+        val wire = (_boardText.value ?: com.stationly.core.config.BoardPolicyStore.current.text).wire
+        mirrorScope.launch { runCatching { Platform.widgetManager.setBoardText(wire) } }
+    }
+
+    private val mirrorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     // ── Widget placement ────────────────────────────────────────────────────
 

@@ -8,10 +8,10 @@ dropped. The Android column is a floor, not a complete list — that tree is
 ahead of the shipped binary, which only the Play Console can tell you about.
 
 - keys served: **596**
-- read by iOS: **577**
+- read by iOS: **610**
 - read by Android: **38**
 - served and read by at least one client: **474**
-- read but never served (client keeps its fallback): **117**
+- read but never served (client keeps its fallback): **150**
 - served but read by neither (retained under the additive rule): **122**
 
 | Key | Served | iOS | Android |
@@ -631,7 +631,10 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `selection.screen` | — | yes | — |
 | `selection.search` | — | yes | — |
 | `selection.station` | — | yes | — |
-| `settings.board_text.caption` | — | yes | — |
+| `settings.board_text.caption_classic` | — | yes | — |
+| `settings.board_text.caption_dots` | — | yes | — |
+| `settings.board_text.scope_android` | — | yes | — |
+| `settings.board_text.scope_ios` | — | yes | — |
 | `settings.board_text.title` | — | yes | — |
 | `settings.delete.body_many` | yes | yes | — |
 | `settings.delete.body_one` | yes | yes | — |
@@ -639,7 +642,37 @@ ahead of the shipped binary, which only the Play Console can tell you about.
 | `settings.delete.row_sub_many` | yes | yes | — |
 | `settings.done` | yes | yes | yes |
 | `settings.done.placement` | yes | yes | — |
+| `settings.home.appearance` | — | yes | — |
+| `settings.home.appearance.caption` | — | yes | — |
+| `settings.home.footer` | — | yes | — |
+| `settings.home.layout` | — | yes | — |
+| `settings.home.layout.carousel_caption` | — | yes | — |
+| `settings.home.layout.list_caption` | — | yes | — |
+| `settings.home.notifications` | — | yes | — |
+| `settings.home.notifications.subtitle` | — | yes | — |
+| `settings.home.outside` | — | yes | — |
+| `settings.home.screensaver` | — | yes | — |
+| `settings.home.screensaver.subtitle` | — | yes | — |
+| `settings.home.stations` | — | yes | — |
+| `settings.home.stations.caption` | — | yes | — |
+| `settings.home.stations.carousel_caption` | — | yes | — |
+| `settings.home.stations.count` | — | yes | — |
+| `settings.home.stations.move_down` | — | yes | — |
+| `settings.home.stations.move_up` | — | yes | — |
+| `settings.home.stations.open` | — | yes | — |
+| `settings.home.stations.single_caption` | — | yes | — |
+| `settings.home.title` | — | yes | — |
+| `settings.home.widgets` | — | yes | — |
+| `settings.home.widgets.subtitle_android` | — | yes | — |
+| `settings.home.widgets.subtitle_ios` | — | yes | — |
+| `settings.line_alerts.all` | — | yes | — |
+| `settings.line_alerts.notifications_off` | — | yes | — |
+| `settings.line_alerts.off` | — | yes | — |
+| `settings.line_alerts.severe` | — | yes | — |
+| `settings.line_alerts.title` | — | yes | — |
 | `settings.saved` | yes | yes | yes |
+| `settings.value.off` | — | yes | — |
+| `settings.value.on` | — | yes | — |
 | `station.label.bus` | yes | yes | — |
 | `station.label.default` | yes | yes | — |
 | `station.label.dlr` | yes | yes | — |

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import com.stationly.app.platform.HapticType
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * A row of mutually exclusive options with the selection sliding between them.
@@ -167,6 +168,9 @@ fun <T> SegmentedRow(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = tint,
                                 maxLines = 1,
+                                // At large text on a narrow phone "Severe only"
+                                // no longer fits; end it with dots, not a cut.
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
