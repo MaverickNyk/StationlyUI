@@ -138,4 +138,19 @@ class RailNoticeTest {
         assertEquals(listed, RailNotice.service(listOf(listed), LocalDate(2026, 12, 27)))
         assertNull(RailNotice.service(listOf(listed), christmas), "the day between the closures runs")
     }
+
+    @Test
+    fun aNumberAfterADateIsNotASecondDate() {
+        // PR #126 re-review: "28 December 2 …" also read as "December 2", and the
+        // two overlapping dates made the span check cut backwards and crash.
+        val buses = "No trains until 28 December 2 replacement buses run."
+        val cancelled = "On 26 December 15 trains are cancelled."
+        for (d in listOf(christmas, saturday, LocalDate(2026, 12, 27), LocalDate(2026, 12, 2))) {
+            RailNotice.service(listOf(buses, cancelled), d) // must not throw
+        }
+        assertEquals(cancelled, RailNotice.service(listOf(cancelled), saturday))
+        assertNull(RailNotice.service(listOf(cancelled), LocalDate(2026, 12, 15)), "not 15 December")
+        val spanThenNumber = "No trains from 26 December until 28 December 2 buses an hour run instead."
+        assertEquals(spanThenNumber, RailNotice.service(listOf(spanThenNumber), LocalDate(2026, 12, 27)))
+    }
 }

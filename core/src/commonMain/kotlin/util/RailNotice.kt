@@ -142,10 +142,16 @@ object RailNotice {
      */
     private fun day(s: String, today: LocalDate): Day {
         val weekday = today.dayOfWeek.name.lowercase()
-        val dates = (
-            DAY_MONTH.findAll(s).map { it to dateNear(it.groupValues[1], it.groupValues[2], today) } +
-                MONTH_DAY.findAll(s).map { it to dateNear(it.groupValues[2], it.groupValues[1], today) }
-            ).toList()
+        // "28 December 2 replacement buses" also reads as "December 2": a
+        // month-first date that overlaps a day-first one is not a date of its
+        // own (PR #126 re-review: the overlap made `spans` cut backwards).
+        val dayFirst = DAY_MONTH.findAll(s).toList()
+        val monthFirst = MONTH_DAY.findAll(s).filter { m ->
+            dayFirst.none { it.range.first <= m.range.last && m.range.first <= it.range.last }
+        }
+        val dates =
+            dayFirst.map { it to dateNear(it.groupValues[1], it.groupValues[2], today) } +
+                monthFirst.map { it to dateNear(it.groupValues[2], it.groupValues[1], today) }
         val known = dates.mapNotNull { it.second }
         if (spans(s, dates).any { today in it }) return Day.TODAY
         // Weekdays alone only where no date pins the week: "from Saturday 26
@@ -196,6 +202,8 @@ object RailNotice {
     private fun spans(s: String, dates: List<Pair<MatchResult, LocalDate?>>): List<ClosedRange<LocalDate>> {
         val placed = dates.mapNotNull { (m, d) -> d?.let { m to it } }.sortedBy { it.first.range.first }
         return placed.zipWithNext().mapNotNull { (a, b) ->
+            // Dates that touch have no words between them to read.
+            if (b.first.range.first <= a.first.range.last) return@mapNotNull null
             val gap = s.substring(a.first.range.last + 1, b.first.range.first)
             val joiner = WEEKDAY.replace(gap, " ").replace(Regex("[,\\s]+"), " ").trim().lowercase()
             val span = joiner in SPAN_WORDS ||
