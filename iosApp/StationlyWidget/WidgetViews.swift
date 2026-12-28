@@ -466,6 +466,8 @@ struct BoardMetrics {
 }
 
 private let DueRed = Color(red: 1.0, green: 0.32, blue: 0.32)
+/// A cancelled train's note: Android's `rail_cancelled` (#E32017).
+private let RailCancelledRed = Color(red: 0.890, green: 0.125, blue: 0.090)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Shared marks
@@ -644,9 +646,14 @@ private struct LiveAgo: View {
     /// The ladder's two boundaries, as the app published them. Defaulted to the
     /// compiled pair so a call site that has no table in hand still renders.
     var staleLadder: StaleLadder = .compiled
+    /// A word in place of the timer ("Paused"): see `DotMatrixFooter.word`.
+    var word: String? = nil
     var body: some View {
         Group {
-            if data.hasTimestamp {
+            if let word {
+                Text(word)
+                    .multilineTextAlignment(Self.textAlignment(for: alignment))
+            } else if data.hasTimestamp {
                 // No `monospacedDigit()`. The in-app board's own "ago"
                 // (`Board.kt`, `BoardFooter`) is plain system type, and the two
                 // are read within seconds of each other — see `LiveClock`.
@@ -667,7 +674,9 @@ private struct LiveAgo: View {
         // an italic "ago" read as a caption pasted onto it. Size already says
         // this is the quietest thing here; it is the smallest type on the board.
         .font(WidgetTheme.font(fontSize))
-        .foregroundColor(staleColor)
+        // A word is not an age, so no ladder: grey, as Android's stopped
+        // chronometer (`StaleColor.GREY`).
+        .foregroundColor(word == nil ? staleColor : Color(red: 0.533, green: 0.533, blue: 0.533))
         .lineLimit(1)
         .frame(maxWidth: maxWidth, alignment: alignment)
     }
@@ -720,10 +729,11 @@ private struct LiveAgo: View {
         // same thing. The palette stays hardcoded: the colours are the signal's
         // vocabulary, not a threshold anyone tunes.
         let ageMs = entryDate.timeIntervalSince(data.lastUpdated) * 1000
-        if ageMs < staleLadder.freshMs {
+        let bounds = staleLadder.bounds(rail: RailTick.isRail(mode: data.mode, line: data.lineName))
+        if ageMs < bounds.fresh {
             return Color(red: 1.000, green: 0.702, blue: 0.000)  // #FFB300 amber
         }
-        if ageMs < staleLadder.staleMs {
+        if ageMs < bounds.stale {
             return Color(red: 0.533, green: 0.533, blue: 0.533)  // #888888 grey
         }
         return Color(red: 1.000, green: 0.231, blue: 0.188)      // #FF3B30 red
@@ -788,11 +798,27 @@ struct DotMatrixHeader: View {
                     // already knows — they chose it — so the tail is the
                     // cheapest thing on the panel to lose. Hold the size, cut
                     // the end, and the hierarchy is the same at every station.
-                    Text(data.stationName)
-                        .font(WidgetTheme.font(m.station, .bold))
-                        .foregroundColor(WidgetTheme.amber)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    //
+                    // A National Rail station first tries its shorter names
+                    // ("St Pancras International" for "London St Pancras
+                    // International"), as the Android widget does, and is cut
+                    // only when even the shortest does not fit.
+                    let names = data.stationNameVariants.isEmpty ? [data.stationName] : data.stationNameVariants
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(Array(names.dropLast().enumerated()), id: \.offset) { _, name in
+                            Text(name)
+                                .font(WidgetTheme.font(m.station, .bold))
+                                .foregroundColor(WidgetTheme.amber)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        Text(names.last ?? data.stationName)
+                            .font(WidgetTheme.font(m.station, .bold))
+                            .foregroundColor(WidgetTheme.amber)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .accessibilityLabel(data.stationName)
                 }
                 // Leading on small, where there is no column opposite to centre
                 // against — a centred group in a frame that starts at the edge
@@ -971,7 +997,7 @@ private struct HeaderLadder: View {
 
     private func rung(_ text: String) -> some View {
         Text(text)
-            .font(WidgetTheme.font(size, .bold))
+            .font(WidgetTheme.lineFont(size, .bold))
             .foregroundColor(WidgetTheme.amber)
     }
 }
@@ -1037,6 +1063,11 @@ struct PlatformPagerHeader: View {
     /// at all — there is no second platform to reach, and a live control that
     /// changes nothing is worse than no control.
     private var pageable: Bool { groupCount > 1 }
+    @Environment(\.widgetFamily) private var family
+    /// The small widget's header has about 87 pt between its arrows: past four
+    /// dots, or a mark at full width, the title had none left (PR #126 review).
+    private var small: Bool { family == .systemSmall }
+    private var dotsFit: Bool { groupCount <= (small ? 4 : PageDots.most) }
 
     var body: some View {
         // A single-platform board keeps the section header's original inset —
@@ -1048,12 +1079,38 @@ struct PlatformPagerHeader: View {
                     arrow(back: true).frame(width: m.arrowSlot)
                 }
 
-                // The title and its page marker travel together as one label —
-                // the marker is part of what changes, so it must not sit still
-                // while the platform name slides out from under it.
+                // The page's name slides; its dots stay put and light the next
+                // one, as the app's home board and screensaver do (owner,
+                // 2026-12-24: one familiar page indicator everywhere).
                 HStack(spacing: 6) {
-                    HeaderLadder(variants: variants, size: m.platform)
-                    if pageable {
+                    Group {
+                        // A train company's page wears its own lettering in the
+                        // board's amber, as the app's company tabs and the Android
+                        // widget's page bar do; its name where it has none.
+                        if let code = RailMarkProvider.company(ofPageKey: groupKeys.indices.contains(page) ? groupKeys[page] : nil),
+                           let mark = RailMarkProvider.mark(code, size: m.platform) {
+                            Image(uiImage: mark.image)
+                                .renderingMode(.template)
+                                .resizable()
+                                .scaledToFit()
+                                .foregroundColor(WidgetTheme.amber)
+                                // At most its own width (64 pt on a small
+                                // widget), and smaller where the dots and an
+                                // iPhone SE's narrower widget leave less: a
+                                // fixed width pushed them out (PR #126
+                                // re-review). It keeps its shape as it shrinks.
+                                .frame(maxWidth: min(mark.width(for: m.platform), small ? 64 : RailMarkProvider.mostWidth),
+                                       maxHeight: mark.height(for: m.platform))
+                                .accessibilityLabel(variants.first ?? "")
+                        } else {
+                            HeaderLadder(variants: variants, size: m.platform)
+                        }
+                    }
+                    .id(page)
+                    .transition(slide)
+                    if pageable && dotsFit {
+                        PageDots(page: page, count: groupCount, size: max(4, m.platform * 0.3))
+                    } else if pageable {
                         // Position, and now the ONLY thing saying it: with a
                         // ring there are no ends for a dim arrow to mark. The
                         // "‣" that used to prefix this was the tap hint, and
@@ -1075,8 +1132,6 @@ struct PlatformPagerHeader: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .id(page)
-                .transition(slide)
 
                 if pageable {
                     arrow(back: false).frame(width: m.arrowSlot)
@@ -1114,7 +1169,15 @@ struct PlatformPagerHeader: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(back ? "Previous platform" : "Next platform")
+        .accessibilityLabel(back ? "Previous \(turns)" : "Next \(turns)")
+    }
+
+    /// What the arrows turn, read aloud: a National Rail station's pages are
+    /// its companies or places ("co:", "to:" keys), not platforms. "page", as
+    /// the Android widget says.
+    private var turns: String {
+        let key = groupKeys.indices.contains(page) ? groupKeys[page] : ""
+        return key.hasPrefix("co:") || key.hasPrefix("to:") ? "page" : "platform"
     }
 }
 
@@ -1132,6 +1195,139 @@ struct DotMatrixRow: View {
     var isBus: Bool = false
 
     var body: some View {
+        if dep.isNote {
+            noteRow
+        } else if dep.rail != nil {
+            railRow
+        } else {
+            tflRow
+        }
+    }
+
+    /// A National Rail board's words among its trains ("No trains until 05:05",
+    /// "No more trains tonight"), centred on the line a train would take, as the
+    /// Android widget draws them (`lineGravity(note = true)`). The end of service
+    /// is dim, like a line with nothing to catch on it.
+    private var noteRow: some View {
+        LitCell(hPad: m.rowPad) {
+            Text(dep.destination)
+                .font(WidgetTheme.lineFont(m.row, .regular))
+                .foregroundColor(dep.departed ? WidgetTheme.amberDim : WidgetTheme.amber)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    /// A National Rail train on one line, as the Android widget and the
+    /// screensaver write it (`RailOneLine`, `RailColumns`): the scheduled time,
+    /// the destination, then the platform and how it is running, each in its
+    /// own column as on the board ("Plat 2", "On time"; owner, 2026-12-22: "On
+    /// time" beside the platform is helpful). The small family has room for one
+    /// note only: that the train is not on time, else its platform, else that
+    /// it is on time. A cancelled train's time is struck through and dimmed and
+    /// its status red; a late one's is bold; "On time" is said quietly, so the
+    /// eye lands on the trains that are not.
+    private var railRow: some View {
+        LitCell(hPad: m.rowPad) {
+            let cancelled = dep.rail?.isCancelled ?? false
+            let late = RailTick.isLate(dep)
+            let ink = cancelled ? WidgetTheme.amberDim : WidgetTheme.amber
+            let columns = Self.railColumns(row: m.row)
+            HStack(spacing: 6) {
+                // As wide as the widest time, so every destination starts at
+                // one edge, as on the board's grid and the Android widget
+                // ("tnum" there). A fixed column rather than
+                // `monospacedDigit()`, so the digits keep the board's shapes
+                // (WidgetTheme: "Not even tabular figures").
+                Text(dep.eta)
+                    .font(WidgetTheme.lineFont(m.row, .bold))
+                    .strikethrough(cancelled, color: WidgetTheme.amberDim)
+                    .foregroundColor(ink)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(minWidth: columns.time, alignment: .leading)
+                Text(dep.destination)
+                    .font(WidgetTheme.lineFont(m.row))
+                    .foregroundColor(ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if m.isNarrow {
+                    let note = RailTick.note(dep, short: true)
+                    if !note.isEmpty {
+                        Text(note)
+                            .font(WidgetTheme.lineFont(m.row * Self.statusScale, cancelled || late ? .bold : .regular))
+                            .foregroundColor(cancelled ? RailCancelledRed
+                                : (late || note != dep.railLabel) ? WidgetTheme.amber : WidgetTheme.amberDim)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                } else {
+                    let platform = RailTick.platform(dep)
+                    // No platform yet, no column: the destination runs on into
+                    // it, and the status keeps its place at the end.
+                    if !platform.isEmpty {
+                        Text(platform)
+                            .font(WidgetTheme.lineFont(m.row))
+                            .foregroundColor(ink)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .frame(minWidth: columns.platform, alignment: .leading)
+                    }
+                    Text(dep.railLabel)
+                        .font(WidgetTheme.lineFont(m.row * Self.statusScale, cancelled || late ? .bold : .regular))
+                        .foregroundColor(cancelled ? RailCancelledRed
+                            : dep.railLabel == "On time" ? WidgetTheme.amberDim : WidgetTheme.amber)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minWidth: columns.status, alignment: .trailing)
+                }
+            }
+        }
+    }
+
+    /// The status a step under the row's type, as on the board (13 beside 15). Kotlin `RailColumns.STATUS_SCALE`.
+    private static let statusScale: CGFloat = 13.0 / 15.0
+
+    /// How wide the time, platform and status columns are at a type size, so
+    /// every row lines up whatever it says: room for the widest time in bold
+    /// (the system face's digits are not all one width, so each place takes
+    /// its widest digit), for "Plat 00", and for the wider of "Cancelled" and
+    /// "Exp 00:00" in bold. Kotlin `RailColumns.of`.
+    private static func railColumns(row size: CGFloat) -> (time: CGFloat, platform: CGFloat, status: CGFloat) {
+        // Measured once a size: it was some 40 text measurements a row, for
+        // every row of every entry a build archives (code review, 2026-12-25).
+        // A widget has two or three sizes, so the table stays tiny.
+        railColumnsLock.lock()
+        if let held = railColumnsHeld[size] { railColumnsLock.unlock(); return held }
+        railColumnsLock.unlock()
+        let measured = measureRailColumns(row: size)
+        railColumnsLock.lock()
+        railColumnsHeld[size] = measured
+        railColumnsLock.unlock()
+        return measured
+    }
+
+    private static let railColumnsLock = NSLock()
+    private static var railColumnsHeld: [CGFloat: (time: CGFloat, platform: CGFloat, status: CGFloat)] = [:]
+
+    private static func measureRailColumns(row size: CGFloat) -> (time: CGFloat, platform: CGFloat, status: CGFloat) {
+        func width(_ text: String, _ points: CGFloat, _ weight: UIFont.Weight) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: points, weight: weight)]).width)
+        }
+        func widest(_ digits: String) -> String {
+            digits.map(String.init).max { width($0, size, .bold) < width($1, size, .bold) } ?? "0"
+        }
+        let anyDigit = widest("0123456789")
+        let time = width(widest("012") + anyDigit + ":" + widest("012345") + anyDigit, size, .bold)
+        let statusPoints = size * statusScale
+        return (time,
+                width("Plat 00", size, .regular),
+                max(width("Cancelled", statusPoints, .bold), width("Exp 00:00", statusPoints, .bold)))
+    }
+
+    private var tflRow: some View {
         LitCell(hPad: m.rowPad) {
             // Three-step urgency ladder: DueRed = board now, amber = live,
             // amberDim = already gone. The WHOLE row dims, destination
@@ -1157,7 +1353,7 @@ struct DotMatrixRow: View {
                 // says whether this departure is yours.
                 if showLine, !dep.lineShort.isEmpty {
                     Text(isBus ? dep.lineShort : "(\(dep.lineShort))")
-                        .font(WidgetTheme.font(m.row, .bold))
+                        .font(WidgetTheme.lineFont(m.row, .bold))
                         .foregroundColor(nameTint)
                         .lineLimit(1)
                         // Never squeezed: this is the row's most compressible
@@ -1165,7 +1361,7 @@ struct DotMatrixRow: View {
                         .fixedSize()
                 }
                 Text(dep.destination)
-                    .font(WidgetTheme.font(m.row))
+                    .font(WidgetTheme.lineFont(m.row))
                     .foregroundColor(nameTint)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -1180,7 +1376,7 @@ struct DotMatrixRow: View {
                 // two boards show the same train and must not disagree about
                 // how a number is drawn.
                 Text(dep.isDue ? "Due" : dep.eta)
-                    .font(WidgetTheme.font(m.row, .bold))
+                    .font(WidgetTheme.lineFont(m.row, .bold))
                     .foregroundColor(tint)
                     .lineLimit(1)
                     // Roll the digits instead of hard-cutting them. Every
@@ -1214,6 +1410,17 @@ extension AnyTransition {
         .asymmetric(
             insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .center)),
             removal: .opacity
+        )
+    }
+
+    /// A page the widget turned by itself: the old trains go out, then the new
+    /// ones come up, as a platform sign changes its page. Out first, so two
+    /// pages are never printed over each other. The same timings as Android's
+    /// `widget_turn_out` (140 ms) and `widget_turn_in` (260 ms after it).
+    static var selfTurn: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.26).delay(0.14)),
+            removal: .opacity.animation(.easeIn(duration: 0.14))
         )
     }
 
@@ -1263,6 +1470,15 @@ extension AnyTransition {
 /// exists to catch.
 private func boardTransition(_ render: BoardRenderState, updatedAt: Date,
                              entryDate: Date, pageable: Bool) -> AnyTransition {
+    // A turn the timeline made comes first: `isPageMove` holds for every entry
+    // of a build until the data is newer than the press, so a later turn would
+    // otherwise slide as if the arrow were pressed again (code review,
+    // 2026-12-27). The entry for the press itself never counts as turned.
+    // Before the refresh check too: a turn that lands just after new departures
+    // is still a page changing, not trains arriving.
+    if pageable, render.turnedItself {
+        return .selfTurn
+    }
     if pageable, render.isPageMove {
         return .push(from: render.moveForward ? .trailing : .leading)
     }
@@ -1374,10 +1590,33 @@ struct DotMatrixStatusStrip: View {
         // comes and goes with the departure count already, and every other cell
         // would resize around it.
         return Group {
-            if parts.isKnown {
-                strip(parts)
-            } else {
+            if !parts.isKnown {
                 EmptyRowCell(m: m)
+            } else if RailTick.isRail(mode: data.mode, line: data.lineName) {
+                // A rail board's line is a station message or National Rail's
+                // credit, never a line status: shown whole, as the Android
+                // widget scrolls it, with the warning sign for a message.
+                // Split at its first colon like a status, a time broke it in
+                // two: "Services end at 20" in bold, then ": 00 tonight"
+                // (Christmas Eve, 2026-12-24).
+                railStrip(data.status.trimmingCharacters(in: .whitespaces),
+                          warns: data.status != WidgetRefreshService.railCredit)
+            } else {
+                strip(parts)
+            }
+        }
+    }
+
+    private func railStrip(_ text: String, warns: Bool) -> some View {
+        LitCell(vPad: 2, hPad: m.rowPad) {
+            HStack(spacing: 4) {
+                if warns { WarningSign(size: m.status) }
+                Text(text)
+                    .font(WidgetTheme.font(m.status))
+                    .foregroundColor(WidgetTheme.amber)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
             }
         }
     }
@@ -1472,6 +1711,9 @@ struct DotMatrixFooter: View {
     var freshnessMatters: Bool = true
     /// Forwarded with it: the same published pair the app's footer reads.
     var staleLadder: StaleLadder = .compiled
+    /// Shown in place of the "ago" timer when nothing is being updated (a
+    /// paused National Rail board: "Paused"). See `BoardFallbackResult.footerWord`.
+    var word: String? = nil
     var body: some View {
         // Bottom cell: the corner mask intrudes ~9–12pt at the logo/ago height
         // (iOS 26 corner radii are generous) — 20pt of side breathing keeps the
@@ -1506,7 +1748,7 @@ struct DotMatrixFooter: View {
                 LiveAgo(data: data, entryDate: clock, fontSize: m.ago,
                         alignment: m.showsClock ? .trailing : .center,
                         maxWidth: m.agoWidth, freshnessMatters: freshnessMatters,
-                        staleLadder: staleLadder)
+                        staleLadder: staleLadder, word: word)
                     .frame(maxWidth: m.showsClock ? .infinity : nil,
                            alignment: .trailing)
                 if !m.showsClock {
@@ -1627,7 +1869,8 @@ struct BoardWidgetView: View {
                     // doesn't hand the departure rows anything.
                     DotMatrixFooter(data: data, clock: clock, m: metrics,
                                     freshnessMatters: fallback?.freshnessMatters ?? true,
-                                    staleLadder: fallback?.staleLadder ?? .compiled)
+                                    staleLadder: fallback?.staleLadder ?? .compiled,
+                                    word: fallback?.footerWord)
                         .frame(minHeight: metrics.footerMinHeight,
                                maxHeight: metrics.footerFlexible
                                    ? nil : metrics.footerMinHeight)
@@ -1696,9 +1939,15 @@ struct BoardWidgetView: View {
             return SectionRender(
                 token: token,
                 groups: groups,
-                page: WidgetBoardPage.resolve(groups: groups, groupKey: render.pageKey(token),
-                                              index: render.page(token)))
+                page: turned(WidgetBoardPage.resolve(groups: groups, groupKey: render.pageKey(token),
+                                                     index: render.page(token)), count: groups.count))
         }
+    }
+
+    /// [page] moved on by this entry's turn, round the section's pages.
+    private func turned(_ page: Int, count: Int) -> Int {
+        guard count > 1, render.turn > 0 else { return page }
+        return ((page % count) + render.turn) % count
     }
 
     /// The payload's own timestamp, which is what row identity is keyed on —
@@ -2037,7 +2286,7 @@ struct BoardMessageCell: View {
     var body: some View {
         LitCell(hPad: m.rowPad) {
             Text(text)
-                .font(WidgetTheme.font(m.row, emphasis ? .bold : .regular))
+                .font(WidgetTheme.lineFont(m.row, emphasis ? .bold : .regular))
                 .foregroundColor(WidgetTheme.amber)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
@@ -2070,7 +2319,7 @@ struct NoticeTitleCell: View {
                 Spacer(minLength: 0)
                 WarningSign(size: m.row)
                 Text(text)
-                    .font(WidgetTheme.font(m.row, .bold))
+                    .font(WidgetTheme.lineFont(m.row, .bold))
                     .foregroundColor(WidgetTheme.amber)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -2343,3 +2592,26 @@ private let removedPreview = WidgetData.removed(station: "Highbury & Islington")
     StationlyDepartureBoardWidget()
 } timeline: { emptyPreview(.signedOut) }
 #endif
+
+/// A board's pages as small dots, the one showing lit: the same look as the
+/// app's home board and screensaver, and the Android widget's page bar.
+/// Past [most] pages the widget shows "2/9" instead.
+struct PageDots: View {
+    static let most = 8
+    let page: Int
+    let count: Int
+    let size: CGFloat
+
+    var body: some View {
+        HStack(spacing: size * 0.9) {
+            ForEach(0..<count, id: \.self) { i in
+                Circle()
+                    .fill(WidgetTheme.amber.opacity(i == page ? 1 : 0.3))
+                    .frame(width: size, height: size)
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Page \(page + 1) of \(count)")
+    }
+}

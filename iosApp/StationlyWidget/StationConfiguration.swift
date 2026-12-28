@@ -343,16 +343,27 @@ struct SelectStationIntent: WidgetConfigurationIntent {
     /// takes a `LocalizedStringResource`, which is built from a literal at
     /// COMPILE time so the string can be extracted for localisation. A `+`
     /// concatenation is an ordinary `String` and does not match the initialiser.
-    static var description = IntentDescription("Pick the station this widget shows. How many departures it lists, and which platform comes first, are set per station in Stationly.")
+    static var description = IntentDescription("Pick the station this widget shows, and whether a busy station's pages take turns. Which trains it lists are set per station in Stationly.")
 
     /// "Station" and not "Board": the row's VALUE is a station name, and a
     /// label that disagrees with the thing next to it makes the user read both.
     @Parameter(title: "Station")
     var station: StationEntity?
 
+    /// Pages turn by themselves, as on Android (owner, 2026-12-22): a busy
+    /// station's pages (Thameslink, EMR, Southeastern) take turns, and the
+    /// arrows still work. On by default; a widget placed before this existed
+    /// reads the default too. The one board setting that lives here rather
+    /// than in the app, because it belongs to this widget, not the station: a
+    /// small widget on the home screen and a large one in a Smart Stack can
+    /// want different answers for the same station.
+    @Parameter(title: "Turn pages by themselves", default: true)
+    var turnPages: Bool
+
     init() {}
 
-    init(station: StationEntity?) {
+    init(station: StationEntity?, turnPages: Bool = true) {
         self.station = station
+        self.turnPages = turnPages
     }
 }

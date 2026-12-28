@@ -49,6 +49,8 @@ data class BoardFallbackState(
     val statusReason: String? = null,
     /** Words that replace the kind's own: a station notice's title and detail rows. */
     val message: Pair<String, List<String>>? = null,
+    /** Whether [message] is a closure, whose title wears warning signs; false for a plain note. */
+    val warns: Boolean = true,
 )
 
 /**
@@ -312,7 +314,7 @@ fun buildFallbackRowRemoteViews(
     // See applyBoardFallbackToRows for the View path equivalent.
     fun addRow(text: String, bold: Boolean) {
         // A closure's title wears warning signs (owner, 2026-11-25).
-        val warn = bold && state.message != null
+        val warn = bold && state.message != null && state.warns
         val row = RemoteViews(packageName, if (warn) R.layout.widget_warning_row_fill else rowLayout)
         if (warn) row.setTextViewCompoundDrawablesRelative(
             R.id.destination_text, R.drawable.ic_board_warning, 0, if (compact) 0 else R.drawable.ic_board_warning, 0,

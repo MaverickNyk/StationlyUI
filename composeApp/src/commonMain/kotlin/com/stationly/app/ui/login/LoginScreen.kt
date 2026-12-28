@@ -42,7 +42,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusEvent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -111,21 +110,6 @@ private val White80   @Composable get() = MaterialTheme.colorScheme.onBackground
 private val White50   @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.50f)
 private val White20   @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.20f)
 private val White10   @Composable get() = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f)
-
-@Composable
-private fun SubtleBackground() {
-    val amber = Amber
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(amber.copy(alpha = 0.06f), Color.Transparent),
-                    radius = 900f
-                )
-            )
-    )
-}
 
 // ── Brand mark: the real logo PNG once composeResources are bundled; amber
 // disc fallback keeps the landing render crash-proof on a stale build. ────────
@@ -1045,8 +1029,6 @@ fun LoginScreen(
     }
 
     Box(Modifier.fillMaxSize().background(BgColor).testTag(TestTags.Login.SCREEN)) {
-        SubtleBackground()
-
         when (screenType) {
             "login" -> {
                 var showEmailForm by remember { mutableStateOf(false) }

@@ -122,9 +122,14 @@ enum WidgetRefreshService {
         /// The blocks KMP last built for this station — the source of the header
         /// text and the block ORDER a refresh reuses. See [regroup].
         let groups: [BoardGroup]
+        /// National Rail "Trains to show", as the app wrote it; empty for every company.
+        var railPicked: [String] = []
         /// For the trace only — an empty id reads as nothing at all in a log line.
         var label: String { stationId.isEmpty ? "legacy" : stationId }
         var isBus: Bool { BoardGroup.isBus(mode: mode) }
+        /// A rail board, by its mode or, for one an older build wrote with a
+        /// blank mode, by its feeds' line (as `RailMode.isRail` reads it).
+        var isRail: Bool { RailTick.isRail(mode: mode) || feeds.contains { RailTick.isRail(line: $0.line) } }
     }
 
     /// Record a failed attempt against ONE station and re-render so its header
@@ -181,7 +186,13 @@ enum WidgetRefreshService {
     /// [configuredStation] is the grouping id of the widget that was tapped. It
     /// is included even if WidgetKit does not list it, so the board under the
     /// user's finger can never be the one board left out.
-    static func refresh(stationId configuredStation: String = "") async -> RefreshOutcome {
+    /// [forTimeline]: called by a timeline build that fetches for itself
+    /// (`StationlyWidget.refreshBounded`). That build draws what this writes, so
+    /// it is not a press and asks for no further build: the press's time and a
+    /// reload made the build that followed it one second later read as a tap, an
+    /// 18-entry timeline that never turned its pages, and it replaced the full
+    /// one (owner's widget, 2026-12-23: 08:02:53 quiet, 08:02:54 "tap").
+    static func refresh(stationId configuredStation: String = "", forTimeline: Bool = false) async -> RefreshOutcome {
         guard let d = defaults else { return .unavailable }
 
         // ── A signed-out account fetches nothing ──
@@ -256,12 +267,19 @@ enum WidgetRefreshService {
         // error, which would turn one station's timeout into a total failure
         // and undo the per-station isolation below.
         var payloads: [String: Data] = [:]
-        await withTaskGroup(of: (String, Data?).self) { group in
+        // National Rail stations the backend says are switched off (503
+        // `rail_off`). Not failures: those boards are written paused below.
+        var railOff = Set<String>()
+        await withTaskGroup(of: (String, Fetched).self) { group in
             for naptan in naptans {
                 group.addTask { (naptan, await fetch(naptan, baseUrl: baseUrl, apiKey: apiKey)) }
             }
-            for await (naptan, data) in group where data != nil {
-                payloads[naptan] = data
+            for await (naptan, fetched) in group {
+                switch fetched {
+                case .ok(let data): payloads[naptan] = data
+                case .railOff: railOff.insert(naptan)
+                case .failed: break
+                }
             }
         }
         let tFetch = Date()
@@ -278,16 +296,38 @@ enum WidgetRefreshService {
             let mine = target.feeds.map(\.station)
                 .filter { !$0.isEmpty && seen.insert($0).inserted }
 
+            // National Rail switched off: the board is written paused, as the
+            // app writes it (`WidgetBoard.railPaused`), not flagged as failed.
+            // A rail station is one naptan, so "all of mine" is that one.
+            let rail = target.isRail
+            if rail, !mine.isEmpty, mine.allSatisfy(railOff.contains), !target.stationId.isEmpty {
+                guard writePaused(d, stationId: target.stationId) else {
+                    markFailed(target.stationId)
+                    failedAny = true
+                    continue
+                }
+                d.set(false, forKey: AppGroupKeys.refreshFailed(target.stationId))
+                trace("wrote \(target.label) paused")
+                wroteAny = true
+                continue
+            }
+
             // Rows kept WITH the naptan they came from, because on bus that is
             // the group key and it exists nowhere else — merge first and two
             // poles reporting a blank platform are one indistinguishable block.
             var perNaptan: [(naptan: String, rows: [DepartureRow])] = []
+            // Each naptan's `coversUntil`, read from the same decode as its rows:
+            // a rail board of 40 trains with their stops was decoded twice
+            // (PR #126 review).
+            var coversByNaptan: [String: Double?] = [:]
             var ok = !mine.isEmpty
             for naptan in mine {
                 guard let data = payloads[naptan],
-                      let mapped = mapPayload(data, feeds: target.feeds.filter { $0.station == naptan })
+                      let payload = try? JSONDecoder().decode(PredictionsResponse.self, from: data),
+                      let mapped = mapPayload(payload, feeds: target.feeds.filter { $0.station == naptan })
                 else { ok = false; break }
                 perNaptan.append((naptan, mapped))
+                coversByNaptan[naptan] = parseTargetEpochMs(payload.coversUntil).map { Double($0) }
             }
             guard ok else {
                 trace("skip \(target.label) incomplete")
@@ -300,7 +340,9 @@ enum WidgetRefreshService {
             // and its block order. An EMPTY result is a legitimate board (a
             // station after the last train), not a failure — only a missing
             // payload is.
-            let groups = regroup(perNaptan, isBus: target.isBus, reusing: target.groups)
+            let groups = target.isRail
+                ? regroupRail(perNaptan, reusing: target.groups, picked: target.railPicked)
+                : regroup(perNaptan, isBus: target.isBus, reusing: target.groups)
             guard let encodedGroups = try? JSONEncoder().encode(groups),
                   let groupsString = String(data: encodedGroups, encoding: .utf8)
             else {
@@ -337,7 +379,15 @@ enum WidgetRefreshService {
                 // the trace claimed success for boards that were never written,
                 // which is precisely the wrong thing for the one diagnostic a
                 // widget extension has.
-                guard writeBack(d, stationId: target.stationId, groups: groupsString, at: now) else {
+                // How far ahead the board is complete: the earliest of its
+                // naptans', and unknown if any one of them did not say, as the
+                // app works it out (`RailStation.of`).
+                let covers: Double? = rail ? {
+                    let all = mine.map { coversByNaptan[$0] ?? nil }
+                    return all.contains(where: { $0 == nil }) ? nil : all.compactMap { $0 }.min()
+                }() : nil
+                guard writeBack(d, stationId: target.stationId, groups: groupsString, at: now, rail: rail,
+                                coversUntilMs: covers) else {
                     trace("skip \(target.label) writeback failed")
                     markFailed(target.stationId)
                     failedAny = true
@@ -354,12 +404,15 @@ enum WidgetRefreshService {
 
         guard wroteAny else {
             d.synchronize()
-            WidgetCenter.shared.reloadTimelines(ofKind: StationlyDepartureBoardWidget.kind)
+            // A build that asked draws the failure itself: another would redo it.
+            if !forTimeline { WidgetCenter.shared.reloadTimelines(ofKind: StationlyDepartureBoardWidget.kind) }
             return .failed
         }
 
-        d.set(d.integer(forKey: AppGroupKeys.reloadSignal) &+ 1, forKey: AppGroupKeys.reloadSignal)
-        d.set(now, forKey: AppGroupKeys.lastRefreshOk)
+        if !forTimeline {
+            d.set(d.integer(forKey: AppGroupKeys.reloadSignal) &+ 1, forKey: AppGroupKeys.reloadSignal)
+            d.set(now, forKey: AppGroupKeys.lastRefreshOk)
+        }
 
         // MUST flush before asking for a reload. cfprefsd can hold the write in
         // cache, and WidgetKit may regenerate the timeline in a freshly-launched
@@ -368,18 +421,52 @@ enum WidgetRefreshService {
         // IosWidgetManager.refreshAllBoards ends the same way.
         d.synchronize()
 
-        WidgetCenter.shared.reloadTimelines(ofKind: StationlyDepartureBoardWidget.kind)
+        if !forTimeline { WidgetCenter.shared.reloadTimelines(ofKind: StationlyDepartureBoardWidget.kind) }
         return failedAny ? .failed : .refreshed
     }
 
-    /// One naptan's payload, or `nil` if it could not be had.
+    /// National Rail Enquiries' credit: Kotlin's `RailBoard.CREDIT` (the two
+    /// change together).
+    static let railCredit = "Powered by National Rail Enquiries"
+
+    /// A rail board, paused: no trains, no strip, the paused words. Keeps the
+    /// words the app wrote if it already wrote them (they may be served).
+    private static func writePaused(_ d: UserDefaults, stationId: String) -> Bool {
+        let key = AppGroupKeys.board(stationId)
+        guard let raw = d.string(forKey: key),
+              let data = raw.data(using: .utf8),
+              var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return false }
+        object["groups"] = [Any]()
+        object.removeValue(forKey: "predictions")
+        object.removeValue(forKey: "status")
+        if object["railPaused"] == nil {
+            let words = WidgetRailPaused.compiled
+            object["railPaused"] = ["title": words.title, "detail": words.detail, "footer": words.footer]
+        }
+        guard let out = try? JSONSerialization.data(withJSONObject: object),
+              let string = String(data: out, encoding: .utf8) else { return false }
+        d.set(string, forKey: key)
+        return true
+    }
+
+    /// What one fetch came back with.
+    enum Fetched {
+        case ok(Data)
+        /// 503 `rail_off`: National Rail is switched off on the backend.
+        case railOff
+        case failed
+    }
+
+    /// One naptan's payload, or `.failed` if it could not be had.
     ///
-    /// Every failure mode collapses to `nil` on purpose: the caller's job is to
-    /// decide which BOARDS are now incomplete, and a 500, a timeout and a
-    /// malformed URL are the same fact from that angle.
-    private static func fetch(_ naptan: String, baseUrl: String, apiKey: String) async -> Data? {
+    /// Every failure mode collapses to `.failed` on purpose: the caller's job is
+    /// to decide which BOARDS are now incomplete, and a 500, a timeout and a
+    /// malformed URL are the same fact from that angle. The one 503 that is
+    /// not a failure is National Rail switched off, `.railOff`.
+    private static func fetch(_ naptan: String, baseUrl: String, apiKey: String) async -> Fetched {
         guard let url = URL(string: "\(baseUrl)/api/v1/stations/predictions/\(naptan)") else {
-            return nil
+            return .failed
         }
         var request = URLRequest(url: url)
         request.setValue(apiKey, forHTTPHeaderField: "X-Stationly-Key")
@@ -387,14 +474,22 @@ enum WidgetRefreshService {
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                trace("http \((response as? HTTPURLResponse)?.statusCode ?? -1) \(naptan)")
-                return nil
+                let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+                trace("http \(code) \(naptan)")
+                if code == 503, isRailOff(data) { return .railOff }
+                return .failed
             }
-            return data
+            return .ok(data)
         } catch {
             trace("threw \(naptan) \(error.localizedDescription)")
-            return nil
+            return .failed
         }
+    }
+
+    /// Whether a 503 body is the backend's National Rail switch (`code: rail_off`).
+    static func isRailOff(_ data: Data) -> Bool {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        return (object["code"] as? String) == "rail_off"
     }
 
     /// Every station with a widget on the home screen, plus the tapped one.
@@ -464,9 +559,17 @@ enum WidgetRefreshService {
                 trace("skip \(board.stationId) closed")
                 continue
             }
+            // A rail board the app paused (its flag is off for this phone or
+            // account): the backend may still answer, and a fetch would put
+            // live trains back. Only the app lifts it (code review, 2026-12-25).
+            if board.railPaused?.byApp == true {
+                trace("skip \(board.stationId) paused by the app")
+                continue
+            }
             targets.append(RefreshTarget(
                 stationId: board.stationId, feeds: open,
-                mode: board.mode, groups: board.groups
+                mode: board.mode, groups: board.groups,
+                railPicked: board.railPicked
             ))
         }
         return targets
@@ -600,16 +703,38 @@ enum WidgetRefreshService {
     /// silent otherwise, and the caller reports the outcome to the user.
     @discardableResult
     private static func writeBack(_ d: UserDefaults, stationId: String,
-                                  groups: String, at now: TimeInterval) -> Bool {
+                                  groups: String, at now: TimeInterval,
+                                  rail: Bool = false, coversUntilMs: Double? = nil) -> Bool {
         let key = AppGroupKeys.board(stationId)
         guard let raw = d.string(forKey: key),
               let data = raw.data(using: .utf8),
               var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let blocks = (try? JSONSerialization.jsonObject(with: Data(groups.utf8))) as? [Any]
         else { return false }
+        // Never over a pause the app wrote: only the app lifts it.
+        if rail, let paused = object["railPaused"] as? [String: Any], (paused["byApp"] as? Bool) == true {
+            return true
+        }
         object["groups"] = blocks
         object.removeValue(forKey: "predictions")
         object["lastUpdated"] = Int(now)
+        if rail {
+            // The backend answered, so National Rail is on: no longer paused.
+            // A board the app wrote paused has no strip; it gets the credit
+            // back (their licence asks for it beside live data) until the app
+            // writes the station's own message.
+            object.removeValue(forKey: "railPaused")
+            if ((object["status"] as? String) ?? "").isEmpty {
+                object["status"] = railCredit
+            }
+            // From this fetch, never kept from an older one: a board that no
+            // longer says how far it goes claims nothing about the night.
+            if let coversUntilMs {
+                object["railCoversUntilMs"] = Int64(coversUntilMs)
+            } else {
+                object.removeValue(forKey: "railCoversUntilMs")
+            }
+        }
         guard let out = try? JSONSerialization.data(withJSONObject: object),
               let string = String(data: out, encoding: .utf8) else { return false }
         d.set(string, forKey: key)
@@ -636,9 +761,47 @@ enum WidgetRefreshService {
             /// Which branch the train takes, when TfL labels one. ABSENT for
             /// nearly every service; absent means "cannot narrow, show it".
             let viaKey: String?
+            // National Rail (backend CONTRACT §4); absent on every TfL prediction.
+            let std: String?
+            let status: String?
+            let expected: String?
+            let uncertain: Bool?
+            let reason: String?
+            let `operator`: String?
+            let operatorCode: String?
+            let coaches: Int?
+            let serviceType: String?
+            let callsAt: [String]?
+            let destinations: [RailDestination]?
+            let lineHint: String?
+            let circular: Bool?
+            let serviceId: String?
+            /// A train with no end and no calling point of ours but with stops
+            /// (a Eurostar) is judged, not let through, by the filter
+            /// (`RailFilter.matches`, 2026-12-18); an actual time at one of them
+            /// means it has left (`RailTick.hasLeft`).
+            let stops: [RailStopDetail]?
+
+            /// The rail detail, or nil for a TfL prediction. Twin of Kotlin `RailInfo.from`.
+            var railDetail: RailDetail? {
+                guard std != nil || status != nil else { return nil }
+                return RailDetail(
+                    stdMs: WidgetRefreshService.parseTargetEpochMs(std).map(Double.init),
+                    status: status?.uppercased(),
+                    expectedMs: WidgetRefreshService.parseTargetEpochMs(expected).map(Double.init),
+                    uncertain: uncertain ?? false, reason: reason, operator: `operator`,
+                    operatorCode: operatorCode, coaches: coaches.flatMap { $0 > 0 ? $0 : nil },
+                    serviceType: serviceType?.lowercased(), callsAt: callsAt ?? [],
+                    destinations: (destinations ?? []).filter { !$0.id.isEmpty },
+                    lineHint: lineHint, circular: circular ?? false, serviceId: serviceId ?? "",
+                    stops: stops)
+            }
         }
         let lines: [String: Line]?
+        /// National Rail: up to when the board is complete (CONTRACT §4). Absent on TfL.
+        let coversUntil: String?
     }
+
 
     /// Every tracked (line, direction) at ONE naptan, merged — ungrouped and
     /// unsorted, in payload order.
@@ -651,9 +814,8 @@ enum WidgetRefreshService {
     /// Grouping and ordering deliberately do NOT happen here: they need the
     /// naptan these rows came from (the bus group key) and the blocks KMP
     /// already built, neither of which is in scope. See [regroup].
-    static func mapPayload(_ data: Data, feeds: [BoardFeed]) -> [DepartureRow]? {
-        guard let payload = try? JSONDecoder().decode(PredictionsResponse.self, from: data),
-              let lines = payload.lines else { return nil }
+    private static func mapPayload(_ payload: PredictionsResponse, feeds: [BoardFeed]) -> [DepartureRow]? {
+        guard let lines = payload.lines else { return nil }
 
         var seen = Set<String>()
         var mapped: [DepartureRow] = []
@@ -682,6 +844,16 @@ enum WidgetRefreshService {
             // than an empty widget. A widget has no empty state to explain
             // itself with, so a filter matching nothing would read as "no trains
             // at all" — indistinguishable from a genuinely dead line.
+            if RailTick.isRail(line: feed.line) {
+                // "Calling at", not TfL's destination closure; fails open the same way.
+                let allowed = Set(feed.destinationIds)
+                let kept = preds.filter {
+                    RailTick.admits(destId: $0.destId, rail: $0.railDetail, allowed: allowed,
+                                    hasStops: !($0.stops ?? []).isEmpty, endsOnly: feed.railEndsOnly)
+                }
+                mapRailRows(kept.isEmpty ? preds : kept, into: &mapped, seen: &seen)
+                continue
+            }
             let kept = preds.filter { feed.admits(destId: $0.destId, viaKey: $0.viaKey) }
             mapRows(kept.isEmpty ? preds : kept,
                     into: &mapped, seen: &seen, lineShort: feed.lineShort)
@@ -728,6 +900,105 @@ enum WidgetRefreshService {
             ))
         }
     }
+
+    /// Rail rows: the full destination (no TfL 25-character trim; "Portsmouth
+    /// Harbour & Southampton Central" is one train), deduped on Darwin's
+    /// service id so two trains to Reading in the same minute stay two rows.
+    private static func mapRailRows(_ preds: [PredictionsResponse.Pred],
+                                    into mapped: inout [DepartureRow],
+                                    seen: inout Set<String>) {
+        for p in preds {
+            let detail = p.railDetail
+            let target = parseTargetEpochMs(p.eta)
+            let destination = (p.displayName ?? "").trimmingCharacters(in: .whitespaces)
+            let platform = (p.platform ?? "").trimmingCharacters(in: .whitespaces)
+            let key = detail?.serviceId.flatMap { $0.isEmpty ? nil : "rail_\($0)" }
+                ?? "rail_\(destination)_\(platform)_\(target.map(String.init) ?? (p.eta ?? ""))"
+            if !seen.insert(key).inserted { continue }
+            mapped.append(DepartureRow(
+                destination: destination, platform: platform, eta: "", isDue: false, stopLetter: nil,
+                targetEpochMs: target.map(Double.init), lineShort: "", rail: detail))
+        }
+    }
+
+    /// A rail board is a block a page (Kotlin `RailPages.widgetPages`): one a
+    /// company, busiest first, or one a direction where one company runs. A
+    /// refresh keeps KMP's pages, headers and order, and puts each fresh train
+    /// on the page it was on, else its company's page, else the page of a train
+    /// to the same place. A train none of those place waits for the app's next
+    /// write: most likely it is a company the station is not showing. With no
+    /// pages yet (the board was empty or paused), one "Departures" block.
+    private static func regroupRail(_ perNaptan: [(naptan: String, rows: [DepartureRow])],
+                                    reusing previous: [BoardGroup],
+                                    picked: [String] = []) -> [BoardGroup] {
+        func company(_ row: DepartureRow) -> String {
+            (row.rail?.operatorCode ?? "").trimmingCharacters(in: .whitespaces).uppercased()
+        }
+        // "Trains to show", matched as Kotlin's `RailOperators.picked` matches
+        // it. A train of any other company stays off, even on an empty board
+        // with no pages to go by (code review, 2026-12-22).
+        let wanted = Set(picked.map { $0.trimmingCharacters(in: .whitespaces).uppercased() })
+        let rows = perNaptan.flatMap(\.rows).filter { wanted.isEmpty || wanted.contains(company($0)) }
+        // No train: the empty "Departures" block KMP writes, not no groups, which
+        // the reader takes for an old board (code review, 2026-12-27).
+        guard !rows.isEmpty else {
+            return [BoardGroup(key: "all", header: "Departures", headerVariants: [], label: "",
+                               mixesLines: false, isBus: false, rows: [])]
+        }
+        // Trains past the cap: no page can then say its last train is the last.
+        let cut = rows.count > RailTick.rowCap
+        let sorted = Array(rows.sorted {
+            ($0.rail?.stdMs ?? $0.targetEpochMs ?? .greatestFiniteMagnitude)
+                < ($1.rail?.stdMs ?? $1.targetEpochMs ?? .greatestFiniteMagnitude)
+        }.prefix(RailTick.rowCap))
+
+        func one(_ prior: BoardGroup?) -> [BoardGroup] {
+            [BoardGroup(
+                key: prior?.key ?? "all", header: prior?.header ?? "Departures",
+                headerVariants: prior?.headerVariants ?? [], label: prior?.label ?? "",
+                mixesLines: false, isBus: false, rows: sorted)]
+        }
+        // Only the empty board's "Departures" block: nothing to place by.
+        let pages = previous.filter { !($0.key == "all" && $0.rows.isEmpty) }
+        guard !pages.isEmpty else { return one(previous.first) }
+
+        let catchAll = pages.firstIndex { $0.key == "all" }
+        var byService: [String: Int] = [:]
+        var byPlace: [String: Int] = [:]
+        var byCompany: [String: Int] = [:]
+        for (i, page) in pages.enumerated() {
+            if page.key.hasPrefix("co:") { byCompany[String(page.key.dropFirst(3)).uppercased()] = i }
+            for row in page.rows {
+                if let id = row.rail?.serviceId, !id.isEmpty, byService[id] == nil { byService[id] = i }
+                if byPlace[row.destination] == nil { byPlace[row.destination] = i }
+            }
+        }
+        var buckets = Array(repeating: [DepartureRow](), count: pages.count)
+        for row in sorted {
+            let id = row.rail?.serviceId ?? ""
+            let code = company(row)
+            // On company pages a train goes on its own company's page or none:
+            // by its destination, a Southern train to Brighton landed under the
+            // Thameslink mark. A company with no page yet waits for the app.
+            let place = byCompany.isEmpty ? byPlace[row.destination] : nil
+            guard let i = (id.isEmpty ? nil : byService[id]) ?? byCompany[code] ?? place ?? catchAll,
+                  buckets[i].count < perPage else { continue }
+            buckets[i].append(row)
+        }
+        let groups = pages.enumerated().compactMap { i, page -> BoardGroup? in
+            buckets[i].isEmpty ? nil : BoardGroup(
+                key: page.key, header: page.header, headerVariants: page.headerVariants,
+                label: page.label, mixesLines: false, isBus: false, rows: buckets[i],
+                // Still every train of the page only while the page is not full:
+                // a full one may have been cut, and then its last is not the last.
+                railComplete: page.railComplete && buckets[i].count < perPage && !cut)
+        }
+        // Trains, but none placed: better one list than an empty board.
+        return groups.isEmpty ? one(nil) : groups
+    }
+
+    /// The most trains a page holds: Kotlin's `RailPages.MOST_TRAINS`.
+    private static let perPage = 12
 
     private static let isoFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()

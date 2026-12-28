@@ -9,6 +9,8 @@ import com.stationly.core.config.LinePalette
 import com.stationly.core.config.RemoteConfig
 import com.stationly.core.model.PredictionsPayload
 import com.stationly.core.model.PredictionDisplay
+import com.stationly.core.model.RailMode
+import com.stationly.core.util.RailFilter
 import com.stationly.core.model.UserSelection
 import com.stationly.core.model.WidgetState
 import com.stationly.core.repository.DepartureRepository
@@ -118,6 +120,8 @@ object AppGroupKeys {
     const val WIDGET_MODE             = "widget_mode"
     const val WIDGET_LAST_UPDATED     = "widget_last_updated"
     const val WIDGET_RELOAD_SIGNAL    = "widget_reload_signal"
+    /** The board text setting's wire value ("classic" / "dots"); absent means classic. See `WidgetManager.setBoardText`. */
+    const val WIDGET_BOARD_TEXT       = "widget_board_text"
 
     // Everything the widget extension needs to refresh ITSELF against the
     // REST API when the user taps refresh. The extension is a separate
@@ -374,6 +378,16 @@ class IosWidgetManager : WidgetManager {
 
     override suspend fun showWaitingState(station: String, line: String) = refreshAllBoards()
 
+    /** Written and the widgets reloaded only when it changed: WidgetKit meters reloads. */
+    override suspend fun setBoardText(wire: String) = withContext(Dispatchers.IO) {
+        val d = appGroupDefaults ?: return@withContext
+        if (d.stringForKey(AppGroupKeys.WIDGET_BOARD_TEXT) == wire) return@withContext
+        d.setObject(wire, forKey = AppGroupKeys.WIDGET_BOARD_TEXT)
+        bumpReloadSignal(d)
+        d.synchronize()
+        Unit
+    }
+
     /**
      * The session ended — leave nothing for the widget to show, and say so.
      *
@@ -385,6 +399,10 @@ class IosWidgetManager : WidgetManager {
     override suspend fun clearWidgetData() = withContext(Dispatchers.IO) {
         val d = appGroupDefaults ?: return@withContext
         d.setBool(true, forKey = AppGroupKeys.WIDGET_SIGNED_OUT)
+        // Signed out: the lettering was this account's choice, and the next
+        // account's load writes its own (PR #126 review). Not in wipe(), which
+        // also runs when a signed-in user deletes their last board.
+        d.removeObjectForKey(AppGroupKeys.WIDGET_BOARD_TEXT)
         wipe(d)
     }
 
@@ -643,7 +661,7 @@ class IosWidgetManager : WidgetManager {
      * `lineName` is the canonical line only when the station tracks exactly one;
      * with two lines the fallback header has no single line to name.
      */
-    private fun buildBoard(
+    private suspend fun buildBoard(
         stationId: String,
         boards: List<UserSelection>,
         prefs: BoardConfig,
@@ -687,7 +705,48 @@ class IosWidgetManager : WidgetManager {
                 predictions = predictionsByBoard[selection].orEmpty(),
             )
         }
-        val groups = MultiLineBoardProcessor.buildGroups(
+        // National Rail: one list in scheduled order, never platform blocks
+        // (see RailBoard). The extension's tick applies the time-dependent
+        // rules (stale status, clock shedding); this only orders and caps.
+        val rail = RailMode.isRail(first?.mode, first?.line)
+        // National Rail switched off: no trains and no strip, the paused words
+        // in their place (as the Android widget, `WidgetRail.paused`).
+        val railPaused = rail && com.stationly.core.repository.RailStation.isPaused()
+        // A page a company, busiest first, or a page a direction where one
+        // company runs (`RailPages.paged`, as the Android widget and the
+        // screensaver): the extension pages between groups already. The
+        // station's picked companies apply. No "All trains" page (owner,
+        // 2026-12-18). One "Departures" group while paused or empty, so the
+        // board keeps its header and its message.
+        val railStation = if (!rail || railPaused) null else com.stationly.core.repository.RailStation.of(
+            openBoards, com.stationly.core.config.BoardPolicyStore.current.forWidget(),
+        )
+        val railGroups: List<WidgetGroup> = if (!rail) emptyList() else {
+            val stored = openBoards.flatMap { predictionsByBoard[it].orEmpty() }
+            val station = railStation
+            val shown = station?.rows(nowMs).orEmpty()
+            val found = com.stationly.core.util.RailPages.widgetPages(stored, shown)
+                .filter { it.predictions.isNotEmpty() }
+            // Each page kept in its place while the busiest company changes:
+            // the extension turns pages by position (RailPageOrder).
+            val order = com.stationly.core.util.RailPageOrder.kept(stationId, found.map { it.key })
+            val pages = found.sortedBy { order.indexOf(it.key) }
+            if (pages.isEmpty()) listOf(
+                WidgetGroup(key = RailMode.DIRECTION, header = "Departures", label = "", predictions = emptyList()),
+            ) else pages.map { page ->
+                WidgetGroup(
+                    key = page.key,
+                    header = page.title,
+                    headerVariants = page.variants,
+                    label = "",
+                    mixesLines = false,
+                    isBus = false,
+                    predictions = page.predictions,
+                    railComplete = page.complete,
+                )
+            }
+        }
+        val groups = if (rail) emptyList() else MultiLineBoardProcessor.buildGroups(
             feeds, isBus, prefs,
             rowCap = MultiLineBoardProcessor.rowReserve,
             // Block order is fixed HERE, at write time, and the extension never
@@ -739,7 +798,19 @@ class IosWidgetManager : WidgetManager {
                 )
             }
         ).firstOrNull()
-        val status = worst?.let { entry ->
+        // A rail board has no line status (there is no "National Rail line"),
+        // and "Good Service" from an absent one would be a claim nobody made.
+        // Its strip carries the station's first message, else National Rail's
+        // credit once the board has live data (their licence asks for it
+        // beside the board; a static strip cannot fit both, and a message is
+        // the more useful). Paused: nothing.
+        val status = if (rail) {
+            if (railPaused) null
+            else boards.firstNotNullOfOrNull { sql.getStationMessages(it.station, it.line, it.direction).firstOrNull()?.text }
+                ?: com.stationly.core.util.RailBoard.CREDIT.takeIf {
+                    boards.any { b -> sql.getSyncTimestamp(b.station, b.line, b.direction) != null }
+                }
+        } else worst?.let { entry ->
             val label = LineStatusRanker.label(entry)
             // "Northern Part Closure: reason" — the strip splits on the first
             // colon and renders what precedes it bold, exactly as the home
@@ -756,7 +827,7 @@ class IosWidgetManager : WidgetManager {
         )
         val lines = boards.map { it.line }.distinct()
 
-        val wireGroups = groups.map { group ->
+        val wireGroups = railGroups + groups.map { group ->
             WidgetGroup(
                 key = group.key,
                 header = group.header,
@@ -781,12 +852,26 @@ class IosWidgetManager : WidgetManager {
             // and the hub id is not something the predictions endpoint knows.
             stationId = first?.station.orEmpty(),
             stationName = first?.stationName.orEmpty(),
+            stationNameVariants = if (!rail) emptyList()
+                else com.stationly.core.util.RailOneLine.placeVariants(first?.stationName.orEmpty()),
+            railPicked = railStation?.picked.orEmpty(),
+            railWalkMin = railStation?.walkMin ?: 0,
+            railCoversUntilMs = railStation?.coversUntilMs,
             lineName = lines.singleOrNull().orEmpty(),
             lineDisplay = lines.singleOrNull()?.let { LineShortNames.displayName(it) }.orEmpty(),
             direction = if (boards.size == 1) first?.direction.orEmpty() else "",
-            mode = first?.mode.orEmpty(),
+            // A rail board says so even when restored from an older record with
+            // a blank mode (RailMode.isRail reads the line too): the widget
+            // tells rail from TfL by this (code review, 2026-12-22).
+            mode = if (rail) RailMode.ID else first?.mode.orEmpty(),
             status = status,
             lastUpdated = tsMs / 1000,
+            railPaused = if (!railPaused) null else WidgetRailPaused(
+                title = com.stationly.core.repository.RailStation.PAUSED_TITLE,
+                detail = com.stationly.core.repository.RailStation.PAUSED_DETAIL,
+                footer = com.stationly.core.repository.RailStation.PAUSED_FOOTER,
+                byApp = true,
+            ),
             // Everything the extension's own refresh needs to rebuild this
             // exact board from one REST call: which naptan, and which
             // (station, line, direction) feeds to keep out of the payload.
@@ -797,8 +882,11 @@ class IosWidgetManager : WidgetManager {
                     // cannot resolve a filter (that needs route data) and must
                     // not try. This is what lets its own refresh narrow the
                     // board the same way the app already has.
-                    destinationIds = it.destinationIds,
+                    // A rail board's chosen stations, as RailFilter reads them, so
+                    // the widget's own refresh filters exactly as the app does.
+                    destinationIds = if (rail) RailFilter.allowedFor(it).toList() else it.destinationIds,
                     viaKeys = it.viaKeys,
+                    railEndsOnly = rail && it.filterMode == com.stationly.core.model.FilterMode.DESTINATIONS,
                 )
             },
             // The user's display depth, carried across the process boundary
@@ -1084,6 +1172,20 @@ class IosWidgetManager : WidgetManager {
             departedLabel = policy.departedLabel,
             freshMs = policy.freshMs,
             staleMs = policy.staleMs,
+            // The widget's own age, not the home board's: this table is the
+            // extension's policy, and its data is minutes old between updates.
+            railStatusMaxAgeMs = policy.railWidgetStatusMaxAgeMs,
+            railStaleDepartedGraceMs = policy.railStaleDepartedGraceMs,
+            railFeedTrustMs = policy.railFeedTrustMs,
+            railFreshMs = policy.railFreshMs,
+            railStaleMs = policy.railStaleMs,
+            widgetTurnMs = policy.widgetTurnMs,
+            // A National Rail board's own words for its silences (RailQuiet),
+            // served or compiled, so the extension says what Android's widget
+            // and the home board say: "No trains until 05:05".
+            railCopy = com.stationly.core.util.RailQuiet.KEYS.mapValues { (key, default) ->
+                strings[key]?.takeIf { it.isNotBlank() } ?: default
+            },
 
             // The four "this widget has no board" states. Resolved here rather
             // than in the extension for the same reason as everything else in

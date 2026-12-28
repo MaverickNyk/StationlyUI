@@ -1,6 +1,7 @@
 package com.stationly.core.service
 
 import com.stationly.core.model.StationNotices
+import com.stationly.core.model.RailOperatorsResponse
 
 import com.stationly.core.model.*
 import com.stationly.core.platform.LiveStreamManager
@@ -65,6 +66,14 @@ class StreamBackedTflApiService(private val rest: TflApiService) : TflApiService
     // Closures are REST (plus the socket's `station_status` frame, handled in
     // LiveStreamManager): nothing to hedge, so straight through.
     override suspend fun getStationNotices(ids: List<String>): StationNotices = rest.getStationNotices(ids)
+    // Train company list and logo pictures: plain REST, straight through. Left
+    // to the interface's old defaults, iOS showed no logos (2026-12-21).
+    override suspend fun getRailOperators(): RailOperatorsResponse = rest.getRailOperators()
+    override suspend fun getBytes(url: String): ByteArray? = rest.getBytes(url)
+    override suspend fun getRailStationOperators(naptanId: String): List<String> = rest.getRailStationOperators(naptanId)
+
+    override suspend fun getRailStationReach(naptanId: String): RailStationReachResponse? = rest.getRailStationReach(naptanId)
+    override suspend fun getRailIndex(etag: String?): RailIndexFetch? = rest.getRailIndex(etag)
 
     override suspend fun getLineStatuses(lineId: String?, mode: String?): List<LineStatus> {
         // Both null-checks matter: a query missing either half is the

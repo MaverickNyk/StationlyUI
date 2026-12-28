@@ -193,13 +193,26 @@ enum class WidgetSize(
             context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
 
         /**
+         * Whether the home screen can be taken as upright whatever the phone is
+         * doing: on a phone its launcher keeps it so unless the user asks
+         * otherwise, so a redraw behind a sideways video still knows the size its
+         * widget has. A tablet's or an unfolded foldable's does turn.
+         */
+        fun homeStaysUpright(context: Context): Boolean =
+            context.resources.configuration.smallestScreenWidthDp in 1 until LARGE_SCREEN_DP
+
+        private const val LARGE_SCREEN_DP = 600
+
+        /**
          * The size the widget is actually drawn at. Launchers report a range:
          * in portrait the width is the MIN and the height the MAX, in landscape
          * the other way round.
+         *
+         * [upright] reads the upright size however the phone is held. See [homeStaysUpright].
          */
-        fun measured(context: Context, options: Bundle?): Pair<Int, Int> {
+        fun measured(context: Context, options: Bundle?, upright: Boolean = false): Pair<Int, Int> {
             if (options == null) return 0 to 0
-            val portrait = context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
+            val portrait = upright || context.resources.configuration.orientation != Configuration.ORIENTATION_LANDSCAPE
             val w = options.getInt(
                 if (portrait) AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0,
             )
@@ -210,3 +223,30 @@ enum class WidgetSize(
         }
     }
 }
+
+/**
+ * Where the header's station block sits. The block (roundel and name) is a
+ * child of a FrameLayout with `layout_gravity="center"`, and RemoteViews cannot
+ * change a child's gravity, only its margins.
+ *
+ * FrameLayout centres such a child and THEN shifts it by the difference of its
+ * margins: `left = (parent - child) / 2 + marginStart - marginEnd`. Giving all
+ * the spare room to the end margin, as the compact header did, shifted a short
+ * name by the whole of it: "Farringdon" on a 3-column rail widget began about
+ * 20dp past the left edge, roundel and all (2026-12-18). A long name left
+ * little spare room, so the TfL widgets it was built on never showed it.
+ */
+internal object StationLockup {
+    /**
+     * The end margin that puts a block [blockDp] wide at [startDp] from the
+     * start of a header [headerDp] wide: half of what the block leaves, from
+     * the formula above, and never less than [startDp].
+     */
+    fun flushStartEndMarginDp(headerDp: Float, blockDp: Float, startDp: Float): Float =
+        ((headerDp - blockDp) / 2f).coerceAtLeast(startDp)
+
+    /** Where FrameLayout puts that block's start, for the test. */
+    fun startOf(headerDp: Float, blockDp: Float, startDp: Float, endDp: Float): Float =
+        (headerDp - blockDp) / 2f + startDp - endDp
+}
+

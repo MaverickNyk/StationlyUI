@@ -1,5 +1,7 @@
 package com.stationly.app.ui.summary.components
 
+import com.stationly.app.ui.common.boardText
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.scaleIn
@@ -103,6 +105,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -114,7 +117,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stationly.app.ui.common.BoardClockFace
+import com.stationly.app.ui.common.LedBoard
+import com.stationly.app.ui.common.LedText
+import com.stationly.app.ui.common.centredOnLeds
+import com.stationly.app.ui.common.ledGrid
+import com.stationly.app.ui.common.ledStyle
 import com.stationly.app.ui.common.pressScale
+import com.stationly.app.ui.common.rememberLedMeasure
+import com.stationly.app.ui.common.rememberUnlitLeds
+import com.stationly.app.ui.common.wholeLeds
 import com.stationly.app.ui.theme.TflAmber
 import com.stationly.app.ui.theme.isDarkTheme
 import com.stationly.core.util.BOARD_FALLBACK_ROW_COUNT
@@ -144,13 +156,14 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
+import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import com.stationly.app.ui.common.hapticClick
 
 // Fixed TfL dot-matrix amber — the signage board is locked to this regardless
 // of app theme (matches android `@color/tfl_amber` = #FFC819).
-private val BoardAmber = Color(0xFFFFC819)
+internal val BoardAmber = Color(0xFFFFC819)
 
 /**
  * The amber a retained already-departed row is drawn in — the widget's
@@ -158,10 +171,11 @@ private val BoardAmber = Color(0xFFFFC819)
  * the same row on the widget are the same fact and must not be two different
  * shades of it.
  */
-private val BoardAmberDim = Color(0xFFB88F1A)
-private val PanelBg = Color(0xFF0C0C0C)
-private val ActiveRowBg = Color(0xFF161616)
-private val StationlyRed = Color(0xFFE32017)
+internal val BoardAmberDim = Color(0xFFB88F1A)
+internal val PanelBg = Color(0xFF0C0C0C)
+/** A row of the sign with nothing lit: black, a shade warm from the lamps in it. */
+internal val ActiveRowBg = Color(0xFF12110F)
+internal val StationlyRed = Color(0xFFE32017)
 /** Status amber for the "delayed but running" pill dot — see LineStatusRanker.Tone. */
 private val StatusAmber = Color(0xFFFFA000)
 
@@ -218,7 +232,7 @@ private fun splitLineStatus(lineStatus: String?): Pair<String?, String?> {
  * out of the App Group — the strip and the widget draw the same roundel and must
  * not be two shades of it.
  */
-private fun modeRoundelColor(mode: String): Color =
+internal fun modeRoundelColor(mode: String): Color =
     parseLineHex(LinePaletteStore.current.modeHex(mode)) ?: StationlyRed
 
 /**
@@ -235,10 +249,39 @@ data class BoardSection(
     val lineStatus: String?,
     val lineStatusFailed: Boolean = false,
     val lastUpdated: Long = 0L,
+    /** National Rail station messages; always empty for a TfL board. */
+    val messages: List<com.stationly.core.model.StationMessage> = emptyList(),
+    /** Rail only: every train due before this is in [predictions]; null when the list was cut short. */
+    val coversUntil: Long? = null,
 ) {
     /** This board's identity — see [UserSelection.boardKey], the one definition. */
     val key: String get() = selection.boardKey
 }
+
+/** [computeBoardFallbackState] under the served thresholds, for the TfL board and the rail one alike. */
+internal fun servedFallbackState(
+    homeConfig: Map<String, String>,
+    hasPredictions: Boolean,
+    isOnline: Boolean,
+    lastUpdatedMs: Long,
+    nowMs: Long,
+    londonTime: LocalTime,
+    lineStatusSeverity: String? = null,
+    lineStatusReason: String? = null,
+): BoardFallbackState? = computeBoardFallbackState(
+    hasPredictions = hasPredictions,
+    isOnline = isOnline,
+    lastUpdatedMs = lastUpdatedMs,
+    nowMs = nowMs,
+    londonTime = londonTime,
+    lineStatusSeverity = lineStatusSeverity,
+    lineStatusReason = lineStatusReason,
+    signalLostMin = homeConfig["board.fallback.signalLostMin"]?.toLongOrNull()
+        ?: BoardFallbackDefaults.SIGNAL_LOST_MIN,
+    lateNightStart = parseHHmm(homeConfig["board.fallback.lateNightStart"], BoardFallbackDefaults.LATE_NIGHT_START),
+    lateNightEnd = parseHHmm(homeConfig["board.fallback.lateNightEnd"], BoardFallbackDefaults.LATE_NIGHT_END),
+    earlyMorningEnd = parseHHmm(homeConfig["board.fallback.earlyMorningEnd"], BoardFallbackDefaults.EARLY_MORNING_END),
+)
 
 /** Per-section values derived once per recomposition and reused by the chrome. */
 /**
@@ -410,6 +453,26 @@ fun StationBoard(
     val tracked = sections
     if (tracked.isEmpty()) return
 
+    // National Rail: its own card (one chronological list, clock times,
+    // station messages), not the TfL pipeline below. See RailStationBoard.
+    if (com.stationly.core.model.RailMode.isRail(mode, tracked.first().selection.line)) {
+        RailStationBoard(
+            stationName = stationName,
+            mode = mode,
+            sections = tracked,
+            modifier = modifier,
+            maxHeight = maxHeight,
+            maxWidth = maxWidth,
+            expanded = expanded,
+            onToggleExpanded = onToggleExpanded,
+            startsExpanded = startsExpanded,
+            onOpenSettings = onOpenSettings,
+            homeConfig = homeConfig,
+            isOnline = isOnline,
+        )
+        return
+    }
+
     val isDark = isDarkTheme()
     val isMulti = tracked.size > 1
 
@@ -538,7 +601,8 @@ fun StationBoard(
                 // one line can have ended service for the night while another at
                 // the same station is still running.
                 notice = noticeByBoard[section.key],
-                fallbackState = noticeByBoard[section.key]?.takeIf { it.hides }?.asFallback() ?: computeBoardFallbackState(
+                fallbackState = noticeByBoard[section.key]?.takeIf { it.hides }?.asFallback() ?: servedFallbackState(
+                    homeConfig,
                     hasPredictions = ticked.isNotEmpty(),
                     isOnline = isOnline,
                     lastUpdatedMs = section.lastUpdated,
@@ -546,11 +610,6 @@ fun StationBoard(
                     londonTime = londonTime,
                     lineStatusSeverity = sev,
                     lineStatusReason = reason,
-                    signalLostMin = homeConfig["board.fallback.signalLostMin"]?.toLongOrNull()
-                        ?: BoardFallbackDefaults.SIGNAL_LOST_MIN,
-                    lateNightStart = parseHHmm(homeConfig["board.fallback.lateNightStart"], BoardFallbackDefaults.LATE_NIGHT_START),
-                    lateNightEnd = parseHHmm(homeConfig["board.fallback.lateNightEnd"], BoardFallbackDefaults.LATE_NIGHT_END),
-                    earlyMorningEnd = parseHHmm(homeConfig["board.fallback.earlyMorningEnd"], BoardFallbackDefaults.EARLY_MORNING_END),
                 ),
                 lineColor = lineColorForTheme(section.selection.line, isDark),
             )
@@ -692,11 +751,7 @@ fun StationBoard(
                 .fillMaxWidth()
                 .height(CARD_RAIL_HEIGHT)
                 .graphicsLayer { alpha = railAlpha.value }
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(accent, accent.copy(alpha = 0.85f), accent.copy(alpha = 0.10f))
-                    )
-                )
+                .background(accent)
         )
 
         Column(
@@ -1022,10 +1077,10 @@ fun StationBoard(
 }
 
 /** Corner radius of the station card container. */
-private val CARD_CORNER = 20.dp
+internal val CARD_CORNER = 20.dp
 
 /** The station-colour rail across the top of the card. */
-private val CARD_RAIL_HEIGHT = 3.dp
+internal val CARD_RAIL_HEIGHT = 3.dp
 
 /**
  * The card's open/close timing. One set of numbers for every moving part of a
@@ -1149,7 +1204,7 @@ private fun LinePill(
  * why a second drag scrolls the page.
  */
 @Composable
-private fun boardScrollOwnership(scroll: ScrollState): NestedScrollConnection {
+internal fun boardScrollOwnership(scroll: ScrollState): NestedScrollConnection {
     return remember(scroll) {
         object : NestedScrollConnection {
             /** null = not yet decided for this gesture. */
@@ -1179,6 +1234,48 @@ private fun boardScrollOwnership(scroll: ScrollState): NestedScrollConnection {
                 val owned = rowsOwnGesture == true
                 // End of the gesture — the next touch decides again.
                 rowsOwnGesture = null
+                return if (owned) available else Velocity.Zero
+            }
+        }
+    }
+}
+
+/**
+ * [boardScrollOwnership] for a row that scrolls sideways inside the station
+ * carousel (a rail board's company plates). A swipe that starts while the row
+ * can still move that way is the row's, fling and all: flicking the plates
+ * back to "All" carried on into the carousel and showed the previous station
+ * (seen on the iPhone, 2026-12-22). One that starts at the row's end goes to
+ * the carousel, as before.
+ */
+@Composable
+internal fun rowScrollOwnership(state: androidx.compose.foundation.gestures.ScrollableState): NestedScrollConnection {
+    return remember(state) {
+        object : NestedScrollConnection {
+            /** null = not yet decided for this gesture. */
+            private var rowOwnsGesture: Boolean? = null
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (rowOwnsGesture == null && source == NestedScrollSource.UserInput) {
+                    // A finger moving left (negative) scrolls the row forward.
+                    rowOwnsGesture = when {
+                        available.x < 0f -> state.canScrollForward
+                        available.x > 0f -> state.canScrollBackward
+                        else -> null
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset = if (rowOwnsGesture == true) available else Offset.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                val owned = rowOwnsGesture == true
+                rowOwnsGesture = null
                 return if (owned) available else Velocity.Zero
             }
         }
@@ -1311,7 +1408,7 @@ private fun HeroHint(onEnable: () -> Unit) {
 private val LEG_HEIGHT = 22.dp
 
 /** Height of the nameplate row itself, mirrored by `STATION_HEADER_HEIGHT` in SummaryScreen. */
-private val HEADER_HEIGHT = 44.dp
+internal val HEADER_HEIGHT = 44.dp
 
 /**
  * How loud a collapsed card's alert is (owner, 2026-12-08: "an empty alert,
@@ -1673,7 +1770,12 @@ private fun DotMatrixPanel(
         } else null
     }
 
-    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val phoneText = LocalTextStyle.current
+    LedBoard(boardText()) {
+    val grid = ledGrid()
+    val gap = if (grid.classic) ClassicRowGap else grid.dots(ROW_GAP_DOTS)
+    CompositionLocalProvider(LocalTextStyle provides if (grid.classic) phoneText else LocalTextStyle.current) {
+    Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(gap)) {
 
         // NO station strip here. The roundel and station name moved OUT of the
         // panel and onto the card header (StationHeader), where they can label
@@ -1717,7 +1819,7 @@ private fun DotMatrixPanel(
         Box(modifier = rowsModifier) {
             Column(
                 modifier = Modifier.verticalScroll(rowsScroll),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(gap)
             ) {
                 // Nothing but departures lives in the rows area. Filter
                 // captions ("VIA GREEN PARK", "NO MATCHES · SHOWING ALL") used
@@ -1752,17 +1854,16 @@ private fun DotMatrixPanel(
         // ── Footer: roundel mark + live clock + "X ago" ──
         BoardFooter(lastUpdated)
     }
+    }
+    }
 }
 
 
 /**
  * The board's departure rows: a header per platform (rail) or stop (bus), with
  * every tracked line's departures merged underneath in true arrival order.
- *
- * Replaces the old per-section `SectionRows`. That rendered one line's rows at a
- * time, which meant a platform served by two tracked lines appeared as two
- * separate blocks, neither in real arrival order. Grouping now happens across
- * lines in [MultiLineBoardProcessor] — the one place that owns the rule.
+ * Grouping across lines happens in [MultiLineBoardProcessor], the one place
+ * that owns the rule.
  */
 @Composable
 private fun UnifiedBoardRows(rows: List<MultiLineBoardProcessor.Row>) {
@@ -1770,95 +1871,72 @@ private fun UnifiedBoardRows(rows: List<MultiLineBoardProcessor.Row>) {
         when (row) {
             is MultiLineBoardProcessor.Row.PlatformHeader ->
                 ActiveStrip { PlatformHeaderText(row.title) }
-            is MultiLineBoardProcessor.Row.Departure -> ActiveStrip {
-                // A train that has already left, held to keep the block from
-                // collapsing — see BoardTicker. Dimmed rather than removed,
-                // exactly as the widget dims it (WidgetTheme.amberDim): the row
-                // still carries a fact worth having ("the 14:32 has gone"), but
-                // it must never be mistaken for something you can still catch.
-                val tint = if (row.departed) BoardAmberDim else BoardAmber
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Line prefix, present only when this platform actually
-                    // mixes lines (the processor decides). Bold so the eye can
-                    // pick one line out of a merged platform without reading
-                    // every destination.
-                    if (row.linePrefix.isNotBlank()) {
-                        Text(
-                            row.linePrefix, color = tint, fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold, maxLines = 1
-                        )
-                        Spacer(Modifier.width(6.dp))
-                    }
-                    Text(
-                        // Match Android widget_departure_row.xml destination_text:
-                        // 15sp, REGULAR weight (no textStyle), system font (no
-                        // letter-spacing).
-                        row.destination, color = tint, fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                        modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                    if (row.eta.isNotBlank()) {
-                        Spacer(Modifier.width(8.dp))
-                        // ETA = bold, DEFAULT font (Android eta_text: textStyle=bold,
-                        // no monospace). Monospace bold read heavier than Android.
-                        Text(
-                            row.eta, color = tint, fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
+            is MultiLineBoardProcessor.Row.Departure -> ActiveStrip { BoardDeparture(row) }
         }
     }
 }
 
 /**
- * A platform header that shrinks its own text rather than ellipsising it.
- *
- * A header carries several facts — lines, platform number, direction — and at a
- * busy interchange ("Dist & Circ. Platform 2 Northbound") they do not fit a
- * phone board row. Ellipsising truncates the RIGHT, which is where the direction
- * and often the number live, so the row would lose exactly what it exists to
- * say.
- *
- * Instead it measures, and falls back through [MultiLineBoardProcessor.headerVariants]
- * — "Platform 7" → "Plat. 7" → drop the compass suffix — taking the first that
- * fits. Boards with room are untouched: the full text is the first rung, so the
- * common case renders exactly as before.
- *
- * Measurement, not a character-count guess: the board's glyph widths vary and a
- * heuristic would either shrink headers that fit or fail to shrink ones that
- * don't. `rememberTextMeasurer` caches its layouts, and the variants list is at
- * most three strings that only change when the departures do.
+ * A departure. In dot matrix, as an Underground sign writes it: the train's
+ * number on its platform, where it goes, and how long, in one lettering and
+ * one amber.
  */
 @Composable
-private fun PlatformHeaderText(title: String) {
-    val measurer = rememberTextMeasurer()
-    val style = androidx.compose.ui.text.TextStyle(
-        // Match Android widget_platform_header.xml: 15sp bold, centered,
-        // system font (no letter-spacing — the Android TextView sets none).
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Bold,
-    )
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
-        val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
-        val text = remember(title, widthPx) {
-            val variants = MultiLineBoardProcessor.headerVariants(title)
-            variants.firstOrNull { variant ->
-                measurer.measure(variant, style, maxLines = 1).size.width <= widthPx
-            } ?: variants.last()
+internal fun BoardDeparture(row: MultiLineBoardProcessor.Row.Departure) {
+    val grid = ledGrid()
+    if (grid.classic) {
+        ClassicDeparture(row)
+        return
+    }
+    // A train that has already left, held to keep the block from collapsing
+    // (BoardTicker). Dimmed rather than removed, exactly as the widget dims
+    // it: the row still says something worth having, but must never look like
+    // one to run for.
+    val ink = if (row.departed) BoardAmberDim else BoardAmber
+    Row(Modifier.fillMaxWidth().wholeLeds(grid).padding(horizontal = grid.dots(BOARD_MARGIN))) {
+        if (row.number > 0) LedText("${row.number}", Modifier.width(grid.dots(NUMBER_COLUMN)), ink)
+        // Only where this platform mixes lines (the processor decides).
+        // Bold, so the eye can pick one line out of a shared platform.
+        if (row.linePrefix.isNotBlank()) {
+            LedText(row.linePrefix, color = ink, bold = true)
+            Spacer(Modifier.width(grid.dots(3)))
         }
-        Text(
-            text, color = BoardAmber,
-            fontSize = style.fontSize, fontWeight = style.fontWeight,
-            // Still capped at one line: if even the shortest variant overflows
-            // (a very narrow device), ellipsising is the right last resort.
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
+        LedText(row.destination, Modifier.weight(1f), ink)
+        if (row.eta.isNotBlank()) {
+            Spacer(Modifier.width(grid.dots(4)))
+            LedText(row.eta, color = ink)
+        }
+    }
+}
+
+/** Clear dots at each side of a row. */
+internal const val BOARD_MARGIN = 2
+/** A train's number on its platform, and the gap after it. */
+private const val NUMBER_COLUMN = 9
+/** Dark dots between one row and the next. */
+internal const val ROW_GAP_DOTS = 1
+
+/**
+ * A platform header that shortens its own words rather than being cut off.
+ *
+ * A header carries several facts (lines, platform number, direction) and at a
+ * busy interchange they do not fit a phone's board. An ellipsis cuts the RIGHT,
+ * which is where the direction and often the number are, so the row would lose
+ * exactly what it is there to say. Instead it measures, and takes the first of
+ * [MultiLineBoardProcessor.headerVariants] that fits.
+ */
+@Composable
+internal fun PlatformHeaderText(title: String) {
+    val grid = ledGrid()
+    if (grid.classic) {
+        ClassicPlatformHeader(title)
+        return
+    }
+    val style = ledStyle(grid, bold = true)
+    Box(Modifier.fillMaxWidth().wholeLeds(grid).padding(horizontal = grid.dots(BOARD_MARGIN)).centredOnLeds(grid)) {
+        FittedText(
+            title, color = BoardAmber, fontSize = style.fontSize, fontWeight = FontWeight.Bold,
+            pick = fullestOf(remember(title) { MultiLineBoardProcessor.headerVariants(title) }),
         )
     }
 }
@@ -1872,42 +1950,53 @@ private fun PlatformHeaderText(title: String) {
  * collapsing to a two-line sliver.
  */
 @Composable
-private fun BoardFallbackRows(state: BoardFallbackState, homeConfig: Map<String, String> = emptyMap()) {
-    val measurer = rememberTextMeasurer()
+internal fun BoardFallbackRows(
+    state: BoardFallbackState,
+    homeConfig: Map<String, String> = emptyMap(),
+) {
+    val grid = ledGrid()
+    if (grid.classic) {
+        ClassicFallbackRows(state, homeConfig)
+        return
+    }
+    val width = rememberLedMeasure()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val roomPx = with(LocalDensity.current) { (maxWidth - 8.dp).toPx() }
-        val style = LocalTextStyle.current.copy(fontSize = 15.sp)
-        val rows: List<Pair<String, Boolean>> = remember(state, homeConfig, roomPx, style) {
+        val room = with(LocalDensity.current) { maxWidth.toPx() } / grid.dotPx - 2 * BOARD_MARGIN
+        val rows: List<Pair<String, Boolean>> = remember(state, homeConfig, room, width) {
             val copy = resolveBoardFallbackCopy(state, homeConfig)
             buildList {
                 add(copy.title to true)
-                copy.rows { measurer.measure(it, style, maxLines = 1).size.width <= roomPx }.forEach { add(it to false) }
+                copy.rows { width(it, false) <= room }.forEach { add(it to false) }
                 while (size < BOARD_FALLBACK_ROW_COUNT) add("" to false)
             }
         }
-        // Departure-row style (15sp, 4dp horizontal pad, centered);
-        // title bold, details normal — like Android's fallback rows.
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            rows.forEach { (text, bold) -> BoardMessageRow(text, bold, warn = bold && state.message != null) }
+        // A departure row's lettering, centred; the title bold, the detail plain.
+        Column(verticalArrangement = Arrangement.spacedBy(grid.dots(ROW_GAP_DOTS))) {
+            rows.forEach { (text, bold) -> BoardMessageRow(text, bold, warn = bold && state.message != null && state.warns) }
         }
     }
 }
 
 @Composable
-private fun BoardMessageRow(text: String, bold: Boolean, warn: Boolean = false) {
+internal fun BoardMessageRow(text: String, bold: Boolean, warn: Boolean = false) {
+    val grid = ledGrid()
+    if (grid.classic) {
+        ClassicMessageRow(text, bold, warn)
+        return
+    }
     ActiveStrip {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp),
-            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().wholeLeds(grid).padding(horizontal = grid.dots(BOARD_MARGIN)).centredOnLeds(grid),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (warn) BoardWarning(15.dp, Modifier.padding(end = 8.dp))
-            Text(
-                text, color = BoardAmber, fontSize = 15.sp,
-                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-                textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            if (warn) BoardWarning(15.dp, Modifier.padding(start = 8.dp))
+            if (warn) BoardWarning(grid.dots(8), Modifier.padding(end = grid.dots(4)))
+            // Bold only where it still fits: a cut title says less than a plain one.
+            val width = rememberLedMeasure()
+            BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                val room = with(LocalDensity.current) { maxWidth.toPx() } / grid.dotPx
+                LedText(text, bold = bold && width(text, true) <= room)
+            }
+            if (warn) BoardWarning(grid.dots(8), Modifier.padding(start = grid.dots(4)))
         }
     }
 }
@@ -1919,44 +2008,22 @@ internal fun BoardWarning(size: Dp, modifier: Modifier = Modifier) {
 }
 
 /**
- * Scrolls the disruption reason when it does not fit. BACK ON (2026-08-03).
- *
- * It was briefly off, and the history matters because it is easy to reintroduce:
- * this strip used to live INSIDE the departure rows' scroller, and a marquee
- * (then `basicMarquee`, now [boardMarquee], 2026-12-04, see BoardMarquee.kt for
- * the Android 9 crash) animates continuously, which kept that whole subtree dirty
- * every frame. The rows above it repainted at 60/120fps whether or not anything
- * had changed — and each row was then re-issuing ~800 `drawCircle` calls for its
- * dot grid. Together that is what made the in-card scroll feel clanky.
- *
- * Both causes are now fixed: the dot grid is a single tiled draw (see
- * [rememberDotGridBrush]), and this strip is pinned BELOW the scroller next to
- * the clock footer, so its invalidation no longer touches a departure row.
- *
- * The invariant to preserve: nothing that animates every frame may sit inside
- * the rows' scroller. Keep this strip outside it.
- */
-private const val STATUS_MARQUEE = true
-
-/** How long each line's status holds before the strip rotates to the next. */
-private const val STATUS_ROTATION_MS = 8_000L
-
-/**
  * ONE status strip for the whole board, pinned between the departures and the
  * clock footer.
  *
  * There used to be one of these per tracked line, rendered inside the scrolling
- * rows. At a four-line station that is four strips — usually four copies of
- * "Good Service" — eating the panel and pushing real departures out of view.
+ * rows. At a four-line station that is four strips, usually four copies of
+ * "Good Service", eating the panel and pushing real departures out of view.
  *
  * With several lines there is a genuine question of WHICH status to show, and
  * the answer is [LineStatusRanker]: worst first, then rotate through the rest so
  * nothing is hidden. Good Service never takes a rotation slot; it appears only
  * when every line is healthy, once, for the board.
  *
- * The rotation is a state change every [STATUS_ROTATION_MS], not a per-frame
- * animation — it costs one recomposition every 8s. That distinction matters
- * here: see [STATUS_MARQUEE] for what per-frame invalidation did to this panel.
+ * ## Keep it outside the rows' scroller
+ * It moves all the time, and nothing that does may sit inside that scroller:
+ * it kept the whole list dirty every frame, and with some 800 draw calls a row
+ * at the time, that was what made the in-card scroll feel clanky (2026-08-03).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -1991,18 +2058,8 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
     }
     if (entries.isEmpty()) return
 
+    // One status at a time, each read to its end before the next takes its place.
     var index by remember(entries) { mutableStateOf(0) }
-    // Only run a timer when there is more than one thing to say. A single
-    // status must not schedule a coroutine that wakes up forever to re-select
-    // index 0 — that is the sort of idle cost that is invisible until it isn't.
-    if (entries.size > 1) {
-        LaunchedEffect(entries) {
-            while (true) {
-                delay(STATUS_ROTATION_MS)
-                index = (index + 1) % entries.size
-            }
-        }
-    }
     val entry = entries[index.coerceIn(entries.indices)]
 
     // A healthy board still has something worth saying. The feed's own Good
@@ -2018,28 +2075,39 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
                 ?: "All lines running normally"
         } else ""
     }
+    val warns = rendered.any { it.notice?.strip == entry.severity && entry.lineLabel.isEmpty() }
+    // "Northern Part Closure": the line is named because on a board with several
+    // a bare severity does not say WHICH line is shut.
+    val label = LineStatusRanker.label(entry)
+    val next: (() -> Unit)? = if (entries.size > 1) ({ index = (index + 1) % entries.size }) else null
+    if (ledGrid().classic) ClassicStatusLine(label, reason, index, warns, next)
+    else BoardTicker(text = if (reason.isBlank()) label else "$label: $reason", turn = index, warn = warns, onRead = next)
+}
 
+/**
+ * The scrolling line at the foot of a board. Moves a dot at a time, as a
+ * station's does, and with several things to say ([onRead]) each is read to its
+ * end before the next takes its place: a timer used to cut a long one off a
+ * third of the way through. [turn] says which it is, so that each starts from
+ * rest.
+ */
+@Composable
+internal fun BoardTicker(
+    text: String,
+    turn: Int,
+    modifier: Modifier = Modifier,
+    warn: Boolean = false,
+    onRead: (() -> Unit)? = null,
+) {
+    val grid = ledGrid()
     ActiveStrip {
-        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 0.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (rendered.any { it.notice?.strip == entry.severity && entry.lineLabel.isEmpty() }) BoardWarning(13.dp, Modifier.padding(end = 4.dp))
-            // "Northern Part Closure" — the line is named because on a
-            // multi-line board a bare severity does not say WHICH line is shut.
-            Text(
-                LineStatusRanker.label(entry),
-                color = BoardAmber, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis
-            )
-            if (reason.isNotBlank()) {
-                Text(" : ", color = BoardAmber, fontSize = 12.sp)
-                Text(
-                    reason, color = BoardAmber, fontSize = 12.sp, maxLines = 1,
-                    // Truncate while the marquee is off (see STATUS_MARQUEE);
-                    // without this a long reason would clip mid-word with no
-                    // signal that there is more text.
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                        .then(if (STATUS_MARQUEE) Modifier.boardMarquee() else Modifier)
-                )
+        Row(
+            modifier.fillMaxWidth().wholeLeds(grid).padding(horizontal = grid.dots(BOARD_MARGIN)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (warn) BoardWarning(grid.dots(8), Modifier.padding(end = grid.dots(3)))
+            androidx.compose.runtime.key(turn, text) {
+                LedText(text, Modifier.weight(1f).boardMarquee(iterations = Int.MAX_VALUE, onRead = onRead), overflow = TextOverflow.Clip)
             }
         }
     }
@@ -2069,7 +2137,7 @@ private fun BoardStatusStrip(rendered: List<SectionRender>, homeConfig: Map<Stri
  * phase only, never the rows.
  */
 @Composable
-private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
+internal fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
     val minOverflowPx = with(LocalDensity.current) { 13.dp.toPx() }
     if (scroll.maxValue == Int.MAX_VALUE || scroll.maxValue < minOverflowPx) return
 
@@ -2105,15 +2173,7 @@ private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
                 val offsetY = (viewport - thumbHeight) * progress
                 val radius = size.width / 2f
                 drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA),
-                            ScrollThumb.copy(alpha = SCROLLBAR_PEAK_ALPHA),
-                            ScrollThumb.copy(alpha = SCROLLBAR_END_ALPHA),
-                        ),
-                        startY = offsetY,
-                        endY = offsetY + thumbHeight,
-                    ),
+                    color = ScrollThumb.copy(alpha = SCROLLBAR_ALPHA),
                     topLeft = Offset(0f, offsetY),
                     size = Size(size.width, thumbHeight),
                     cornerRadius = CornerRadius(radius, radius),
@@ -2126,91 +2186,31 @@ private fun BoardScrollbar(scroll: ScrollState, modifier: Modifier = Modifier) {
 private val ScrollThumb = Color(0xFFFFD54F)
 
 /**
- * The thumb's centre and end alphas.
- *
- * The widget's drawable is 0x70 (44%) at the centre and clear at the ends. On
- * the board's black panel that read as almost invisible (owner, 2026-12-04:
- * "keep the scroll bar a bit bright"), so the board's thumb is brighter, and its
- * ends stay faintly lit so the whole thumb shows. Same shape and colour.
+ * How lit the thumb is. The widget's is 0x70 (44%), which on the board's black
+ * panel read as almost invisible (owner, 2026-12-04: "keep the scroll bar a bit
+ * bright"). One flat tone: it used to fade at both ends (owner, 2026-12-21: no
+ * colour gradients anywhere in the app).
  */
-private const val SCROLLBAR_PEAK_ALPHA = 0.9f
-private const val SCROLLBAR_END_ALPHA = 0.3f
+private const val SCROLLBAR_ALPHA = 0.75f
 
 /**
- * A "lit cell" strip on the dot-matrix panel. Matches the Android board's
- * `departure_board_active_row_background`: a SQUARE-cornered strip (the
- * Android original is a tiled pixel bitmap — no per-row radius; only the
- * outer panel is rounded) with a faint unlit-dot grid so the rows read as
- * LED matrix cells rather than flat chips.
+ * One row of the sign: a black strip with its unlit LEDs showing. Square
+ * cornered, like the display it stands for; only the panel round it is rounded.
+ * What is set on it starts on the strip's own dots, so the letters light the
+ * lamps you can see behind them.
  */
 @Composable
-private fun ActiveStrip(content: @Composable () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(ActiveRowBg)
-            .background(rememberDotGridBrush())
-    ) { content() }
+internal fun ActiveStrip(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().background(rowBackground()).background(rememberUnlitLeds())) { content() }
 }
 
-/** Unlit-dot grid geometry. Kept as named constants so the tile below and any
- *  future consumer can never drift apart. */
-private val DOT_PITCH = 3.dp
-private val DOT_RADIUS = 0.6.dp
-private val DOT_COLOR = Color.White.copy(alpha = 0.030f)
-
-/**
- * The unlit-dot grid, as a ONE-CELL bitmap repeated by the GPU.
- *
- * This is the direct analogue of what Android has always done: the original
- * `departure_board_active_row_background` is a tiled pixel bitmap, i.e. one
- * small image the framework repeats. The Compose port reimplemented that as a
- * nested loop issuing an individual `drawCircle` per dot, and at a 3dp pitch a
- * single phone-width departure row is ~800 draw calls — a ten-row card is
- * ~8,000, re-issued on every repaint of that area. That was the board's scroll
- * jank: not layout, not the nested scroller, just an absurd draw-call count for
- * a texture that is by definition repetition.
- *
- * A `ShaderBrush` over a `TileMode.Repeated` `ImageShader` costs one draw. The
- * OUTPUT IS PIXEL-IDENTICAL: the loop started at `pitch / 2` and stepped by
- * `pitch`, which is exactly a tile of side `pitch` with the dot at its centre.
- * The board's look is non-negotiable (see docs/BOARD_AND_DREAM_UI.md) — this
- * changes only how those pixels are produced.
- *
- * Remembered against density, since the tile is authored in device pixels; a
- * fold/unfold or display-scale change re-bakes it. It is a handful of pixels,
- * so keeping one per density is free.
- */
+/** What a row is drawn on, in the lettering of the board it is part of. */
 @Composable
-private fun rememberDotGridBrush(): ShaderBrush {
-    val density = LocalDensity.current
-    val layoutDirection = LocalLayoutDirection.current
-    return remember(density) {
-        // At least 1px, or a very low density would round the pitch to zero and
-        // hand ImageBitmap a degenerate size.
-        val side = with(density) { DOT_PITCH.toPx() }.roundToInt().coerceAtLeast(1)
-        val tile = ImageBitmap(side, side)
-        CanvasDrawScope().draw(
-            density = density,
-            layoutDirection = layoutDirection,
-            // Fully qualified: `Canvas` in this file is the foundation
-            // COMPOSABLE (imported above), not the graphics drawing surface.
-            canvas = androidx.compose.ui.graphics.Canvas(tile),
-            size = Size(side.toFloat(), side.toFloat()),
-        ) {
-            drawCircle(
-                color = DOT_COLOR,
-                radius = DOT_RADIUS.toPx(),
-                center = Offset(side / 2f, side / 2f),
-            )
-        }
-        ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
-    }
-}
+internal fun rowBackground(): Color = if (ledGrid().classic) ClassicRowBg else ActiveRowBg
 
 /** TfL roundel: a coloured ring with a horizontal bar. */
 @Composable
-private fun TflRoundel(color: Color, size: androidx.compose.ui.unit.Dp) {
+internal fun TflRoundel(color: Color, size: androidx.compose.ui.unit.Dp) {
     Canvas(modifier = Modifier.size(size)) {
         val r = this.size.minDimension / 2f
         drawCircle(color = color, radius = r * 0.92f, style = Stroke(width = r * 0.34f))
@@ -2223,19 +2223,31 @@ private fun TflRoundel(color: Color, size: androidx.compose.ui.unit.Dp) {
 }
 
 @Composable
-private fun BoardFooter(lastUpdated: Long) {
+internal fun BoardFooter(
+    lastUpdated: Long,
+    /** The clock's zone. Rail boards pass London: their times are UK times wherever the phone is. */
+    zone: TimeZone = TimeZone.currentSystemDefault(),
+    /** Said in place of "X ago" when nothing is being updated (a paused rail board). */
+    status: String? = null,
+    /** A National Rail board, whose clock is drawn as its platforms' are. */
+    rail: Boolean = false,
+) {
     // Per-second tick for the live clock + "X ago" relative timer.
     var nowSec by remember { mutableLongStateOf(Clock.System.now().toEpochMilliseconds()) }
     LaunchedEffect(Unit) {
         while (true) { delay(1000); nowSec = Clock.System.now().toEpochMilliseconds() }
     }
     val clock = remember(nowSec / 1000) {
-        val t = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).time
+        val t = Clock.System.now().toLocalDateTime(zone).time
         "${t.hour.pad()}:${t.minute.pad()}:${t.second.pad()}"
     }
-    val ago = remember(nowSec / 1000, lastUpdated) { agoLabel(lastUpdated, nowSec) }
+    val ago = status ?: remember(nowSec / 1000, lastUpdated) { agoLabel(lastUpdated, nowSec) }
 
-    Box(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), contentAlignment = Alignment.Center) {
+    val grid = ledGrid()
+    Box(
+        if (grid.classic) Modifier.fillMaxWidth().padding(top = 2.dp) else Modifier.fillMaxWidth().wholeLeds(grid).padding(top = grid.dots(2)),
+        contentAlignment = Alignment.Center,
+    ) {
         // Stationly maker mark (left): the REAL brand logo, the same mark in
         // the same place as the widget footer (`stationly_logo`, 22dp) and the
         // screensaver. Through [StationlyLogo], the single source, which
@@ -2246,39 +2258,38 @@ private fun BoardFooter(lastUpdated: Long) {
             size = 22.dp,
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp),
         )
-        // Live clock (center) on its own lit strip, like Android's TextClock
-        // with the active-row background.
-        Box(modifier = Modifier.background(ActiveRowBg).padding(horizontal = 6.dp)) {
-            // Match Android TextClock (widget_departure_board.xml): 19sp bold,
-            // system font — Android's board clock is NOT monospace.
-            Text(clock, color = BoardAmber, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-        }
-        // X ago (right)
-        //
-        // UPRIGHT, where Android's `widget_departure_board.xml` sets
-        // `textStyle="italic"` on the same element. One deliberate divergence,
-        // and it is the board-wide rule rather than a decision about this label:
-        // every glyph on a signage panel comes off the same machine, so the
-        // panel carries ONE face in one style and lets size and weight do the
-        // ranking. This was the only slanted text on it — see the same change on
-        // the widget's `LiveAgo`, which the two surfaces have to agree on since
-        // a user sees them within seconds of each other.
-        Text(
-            ago, color = BoardAmber, fontSize = 12.sp,
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
-        )
+        if (grid.classic) ClassicClock(clock) else BoardClock(clock, rail = rail, Modifier.fillMaxWidth().centredOnLeds(grid))
+        // X ago (right), upright like every other word on the panel: a sign's
+        // letters all come off the same machine.
+        if (grid.classic) Text(ago, Modifier.align(Alignment.CenterEnd).padding(end = 6.dp), BoardAmber, 12.sp)
+        else LedText(ago, Modifier.align(Alignment.CenterEnd).padding(end = grid.dots(BOARD_MARGIN)), BoardAmber.copy(alpha = 0.8f))
+    }
+}
+
+/**
+ * The board's clock, as each network's signs show it: the Underground's six
+ * figures in one size, National Rail's hours and minutes tall with the seconds
+ * small beside them.
+ */
+@Composable
+internal fun BoardClock(clock: String, rail: Boolean, modifier: Modifier = Modifier) {
+    val grid = ledGrid()
+    if (!rail) {
+        LedText(clock, modifier, bold = true)
+        return
+    }
+    val tall = ledStyle(grid).copy(fontFamily = BoardClockFace, lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
+    Row(modifier.semantics(mergeDescendants = true) {}) {
+        Text(clock.take(5), color = BoardAmber, style = tall, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline())
+        LedText(clock.drop(5), Modifier.alignByBaseline(), bold = true)
     }
 }
 
 private fun Int.pad(): String = toString().padStart(2, '0')
 
-private fun agoLabel(lastUpdated: Long, nowMs: Long): String {
-    if (lastUpdated <= 0L) return "0:00 ago"
-    val secs = ((nowMs - lastUpdated) / 1000).coerceAtLeast(0L)
-    val m = secs / 60
-    val s = secs % 60
-    return "$m:${s.toInt().pad()} ago"
-}
+private fun agoLabel(lastUpdated: Long, nowMs: Long): String =
+    // Never heard from: nothing, rather than a "0:00 ago" that says it just was.
+    if (lastUpdated <= 0L) "" else StationlyFormatters.formatAgo(nowMs - lastUpdated)
 
 // ── Next departure hero (themed canvas card) ──
 
@@ -2604,8 +2615,10 @@ private fun NextDepartureRow(
                         Icon(Icons.Rounded.Warning, null, tint = alert, modifier = Modifier.size(if (compact) 24.dp else 34.dp))
                     }
                     if (prediction != null) {
+                        // "12" over "min"; "2h" over "40m" once it is hours (formatMinutes).
+                        val (big, under) = StationlyFormatters.heroCountdown(countdown, homeConfig["board.hero.min_label"] ?: "min")
                         SplitFlapText(
-                            text = if (isDue) "Due" else "$countdown",
+                            text = if (isDue) "Due" else big,
                             color = etaColor,
                             // Was Black at 28sp, which read as a shout: the glyphs
                             // were so heavy the counter looked like a warning
@@ -2618,9 +2631,9 @@ private fun NextDepartureRow(
                             fontFamily = FontFamily.Monospace,
                             fillWidth = false,
                         )
-                        if (!isDue) {
+                        if (!isDue && under != null) {
                             Text(
-                                homeConfig["board.hero.min_label"] ?: "min",
+                                under,
                                 color = etaColor.copy(alpha = 0.55f), fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp
                             )

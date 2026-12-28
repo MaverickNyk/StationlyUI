@@ -12,3 +12,6 @@ actual val widgetsAreEditableInApp: Boolean = true
  * saver. The app never starts it.
  */
 actual val screensaverIsStartedBySystem: Boolean = true
+
+/** Yes, since 2026-12-16 (`WidgetRail`, `RailPages`). */
+actual val railWidgetSupported: Boolean = true

@@ -84,6 +84,13 @@ struct BoardRenderState {
     /// Decides push-vs-flip; see `boardTransition`.
     var isPageMove: Bool = false
     var moveForward: Bool = true
+    /// Whether the widget turned to this page by itself (`turningEntries`).
+    /// Such a page changes quietly instead of sliding: nobody pressed anything.
+    var turnedItself: Bool = false
+    /// How many pages past the stored one this entry shows: a widget that
+    /// turns its own pages is handed one entry per turn, each a step further
+    /// (`turningEntries`). Applied per section, modulo its page count, at render.
+    var turn: Int = 0
     /// Whether this station's last refresh failed, so the header can offer a
     /// retry.
     var refreshFailed: Bool = false

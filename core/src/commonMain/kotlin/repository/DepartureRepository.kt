@@ -148,6 +148,9 @@ class DepartureRepository(
             // the SQL table are keyed on; two directions of one line are one
             // status.
             val statusJobs = selections
+                // A rail board has no line and no line status; asking TfL for
+                // "national-rail" is a wasted round trip on every refresh.
+                .filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
                 .map { it.mode.lowercase() to it.line.lowercase() }
                 .distinct()
                 .map { (mode, line) ->
@@ -173,10 +176,27 @@ class DepartureRepository(
                 }
 
             // ── Closures at them ── one request, beside the rest, never failing it.
-            val noticeJob = async { StationNoticeStore.refresh(selections) { apiService.getStationNotices(it) } }
+            // TfL stations only: the closures service files anything it does not
+            // know as a bus stop, so a rail id was a wasted bus check (PR #126 review).
+            val noticeJob = async {
+                StationNoticeStore.refresh(selections.filterNot { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }) { apiService.getStationNotices(it) }
+            }
 
             // ── Unique stops ──
-            val stopJobs = selections
+            // National Rail switched off (FeatureFlags.NATIONAL_RAIL): its boards
+            // are not asked for (the backend would only say "switched off"),
+            // and not counted, so a phone of rail boards never looks offline.
+            // Announced, so a spinner over one clears.
+            // The flags come from the served config: read the cached one first,
+            // or a refresh at a cold start, before any config is adopted, takes
+            // every rail board for paused and skips it.
+            if (selections.any { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }) {
+                guarded { com.stationly.core.config.SduiConfig.ensureLoaded() }
+            }
+            val railPaused = RailStation.isPaused()
+            val (paused, asked) = selections.partition { railPaused && com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
+            paused.forEach { onUpdated(it) }
+            val stopJobs = asked
                 .groupBy { it.station }
                 .map { (naptan, atThisStop) ->
                     async {

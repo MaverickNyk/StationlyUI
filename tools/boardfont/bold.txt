@@ -1,0 +1,780 @@
+# Stationly Board, bold: two LEDs per stroke, for headings, waits and the clock.
+# Same grid and format as regular.txt.
+
+= A
+.XXXX.
+XX..XX
+XX..XX
+XXXXXX
+XX..XX
+XX..XX
+XX..XX
+= B
+XXXXX.
+XX..XX
+XX..XX
+XXXXX.
+XX..XX
+XX..XX
+XXXXX.
+= C
+.XXXX.
+XX..XX
+XX....
+XX....
+XX....
+XX..XX
+.XXXX.
+= D
+XXXXX.
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XXXXX.
+= E
+XXXXX
+XX...
+XX...
+XXXX.
+XX...
+XX...
+XXXXX
+= F
+XXXXX
+XX...
+XX...
+XXXX.
+XX...
+XX...
+XX...
+= G
+.XXXX.
+XX..XX
+XX....
+XX.XXX
+XX..XX
+XX..XX
+.XXXX.
+= H
+XX..XX
+XX..XX
+XX..XX
+XXXXXX
+XX..XX
+XX..XX
+XX..XX
+= I
+XXXX
+.XX.
+.XX.
+.XX.
+.XX.
+.XX.
+XXXX
+= J
+...XX
+...XX
+...XX
+...XX
+...XX
+XX.XX
+.XXX.
+= K
+XX..XX
+XX.XX.
+XXXX..
+XXX...
+XXXX..
+XX.XX.
+XX..XX
+= L
+XX...
+XX...
+XX...
+XX...
+XX...
+XX...
+XXXXX
+= M
+XX...XX
+XXX.XXX
+XXXXXXX
+XX.X.XX
+XX...XX
+XX...XX
+XX...XX
+= N
+XX..XX
+XXX.XX
+XXX.XX
+XXXXXX
+XX.XXX
+XX.XXX
+XX..XX
+= O
+.XXXX.
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+.XXXX.
+= P
+XXXXX.
+XX..XX
+XX..XX
+XXXXX.
+XX....
+XX....
+XX....
+= Q
+.XXXX.
+XX..XX
+XX..XX
+XX..XX
+XX.XXX
+XX..XX
+.XXX.X
+= R
+XXXXX.
+XX..XX
+XX..XX
+XXXXX.
+XXXX..
+XX.XX.
+XX..XX
+= S
+.XXXX.
+XX..XX
+XX....
+.XXXX.
+....XX
+XX..XX
+.XXXX.
+= T
+XXXXXX
+..XX..
+..XX..
+..XX..
+..XX..
+..XX..
+..XX..
+= U
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+.XXXX.
+= V
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+.XXXX.
+..XX..
+= W
+XX...XX
+XX...XX
+XX...XX
+XX.X.XX
+XXXXXXX
+XXX.XXX
+XX...XX
+= X
+XX..XX
+XX..XX
+.XXXX.
+..XX..
+.XXXX.
+XX..XX
+XX..XX
+= Y
+XX..XX
+XX..XX
+XX..XX
+.XXXX.
+..XX..
+..XX..
+..XX..
+= Z
+XXXXXX
+....XX
+...XX.
+..XX..
+.XX...
+XX....
+XXXXXX
+
+= a
+.....
+.....
+.XXX.
+...XX
+.XXXX
+XX.XX
+.XXXX
+= b
+XX...
+XX...
+XXXX.
+XX.XX
+XX.XX
+XX.XX
+XXXX.
+= c
+....
+....
+.XXX
+XX..
+XX..
+XX..
+.XXX
+= d
+...XX
+...XX
+.XXXX
+XX.XX
+XX.XX
+XX.XX
+.XXXX
+= e
+.....
+.....
+.XXX.
+XX.XX
+XXXXX
+XX...
+.XXXX
+= f
+.XXX
+.XX.
+XXXX
+.XX.
+.XX.
+.XX.
+.XX.
+= g
+.....
+.....
+.XXXX
+XX.XX
+XX.XX
+XX.XX
+.XXXX
+...XX
+.XXX.
+= h
+XX...
+XX...
+XXXX.
+XX.XX
+XX.XX
+XX.XX
+XX.XX
+= i
+XX
+..
+XX
+XX
+XX
+XX
+XX
+= j
+.XX
+...
+.XX
+.XX
+.XX
+.XX
+.XX
+.XX
+XX.
+= k
+XX...
+XX...
+XX.XX
+XXXX.
+XXX..
+XXXX.
+XX.XX
+= l
+XX
+XX
+XX
+XX
+XX
+XX
+XX
+= m
+........
+........
+XXXXXXX.
+XX.XX.XX
+XX.XX.XX
+XX.XX.XX
+XX.XX.XX
+= n
+.....
+.....
+XXXX.
+XX.XX
+XX.XX
+XX.XX
+XX.XX
+= o
+.....
+.....
+.XXX.
+XX.XX
+XX.XX
+XX.XX
+.XXX.
+= p
+.....
+.....
+XXXX.
+XX.XX
+XX.XX
+XX.XX
+XXXX.
+XX...
+XX...
+= q
+.....
+.....
+.XXXX
+XX.XX
+XX.XX
+XX.XX
+.XXXX
+...XX
+...XX
+= r
+....
+....
+XX.X
+XXXX
+XX..
+XX..
+XX..
+= s
+.....
+.....
+.XXXX
+XX...
+.XXX.
+...XX
+XXXX.
+= t
+.XX.
+.XX.
+XXXX
+.XX.
+.XX.
+.XX.
+.XXX
+= u
+.....
+.....
+XX.XX
+XX.XX
+XX.XX
+XX.XX
+.XXXX
+= v
+.....
+.....
+XX.XX
+XX.XX
+XX.XX
+.XXX.
+..X..
+= w
+........
+........
+XX.XX.XX
+XX.XX.XX
+XX.XX.XX
+XXXXXXXX
+.XX..XX.
+= x
+.....
+.....
+XX.XX
+XX.XX
+.XXX.
+XX.XX
+XX.XX
+= y
+.....
+.....
+XX.XX
+XX.XX
+XX.XX
+XX.XX
+.XXXX
+...XX
+.XXX.
+= z
+.....
+.....
+XXXXX
+...XX
+.XXX.
+XX...
+XXXXX
+
+= 0
+.XXXX.
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+XX..XX
+.XXXX.
+= 1
+..XX..
+.XXX..
+..XX..
+..XX..
+..XX..
+..XX..
+.XXXX.
+= 2
+.XXXX.
+XX..XX
+....XX
+...XX.
+..XX..
+.XX...
+XXXXXX
+= 3
+.XXXX.
+XX..XX
+....XX
+..XXX.
+....XX
+XX..XX
+.XXXX.
+= 4
+...XX.
+..XXX.
+.XXXX.
+XX.XX.
+XXXXXX
+...XX.
+...XX.
+= 5
+XXXXXX
+XX....
+XXXXX.
+....XX
+....XX
+XX..XX
+.XXXX.
+= 6
+..XXX.
+.XX...
+XX....
+XXXXX.
+XX..XX
+XX..XX
+.XXXX.
+= 7
+XXXXXX
+....XX
+...XX.
+..XX..
+..XX..
+..XX..
+..XX..
+= 8
+.XXXX.
+XX..XX
+XX..XX
+.XXXX.
+XX..XX
+XX..XX
+.XXXX.
+= 9
+.XXXX.
+XX..XX
+XX..XX
+.XXXXX
+....XX
+...XX.
+.XXX..
+
+= space
+...
+= .
+..
+..
+..
+..
+..
+XX
+XX
+= ,
+..
+..
+..
+..
+..
+XX
+XX
+.X
+X.
+= :
+..
+XX
+XX
+..
+XX
+XX
+= ;
+..
+XX
+XX
+..
+..
+XX
+XX
+.X
+X.
+= !
+XX
+XX
+XX
+XX
+XX
+..
+XX
+= ?
+.XXXX.
+XX..XX
+....XX
+...XX.
+..XX..
+......
+..XX..
+= -
+....
+....
+....
+XXXX
+= '
+XX
+XX
+= "
+XX.XX
+XX.XX
+= (
+.XX
+XX.
+XX.
+XX.
+XX.
+XX.
+.XX
+= )
+XX.
+.XX
+.XX
+.XX
+.XX
+.XX
+XX.
+= [
+XXX
+XX.
+XX.
+XX.
+XX.
+XX.
+XXX
+= ]
+XXX
+.XX
+.XX
+.XX
+.XX
+.XX
+XXX
+= /
+..XX
+..XX
+.XX.
+.XX.
+.XX.
+XX..
+XX..
+= \
+XX..
+XX..
+.XX.
+.XX.
+.XX.
+..XX
+..XX
+= |
+XX
+XX
+XX
+XX
+XX
+XX
+XX
+= _
+.....
+.....
+.....
+.....
+.....
+.....
+XXXXX
+= &
+.XXX..
+XX.XX.
+XX.XX.
+.XXX..
+XX.XXX
+XX.XX.
+.XXX.X
+= +
+......
+..XX..
+..XX..
+XXXXXX
+..XX..
+..XX..
+= =
+.....
+.....
+XXXXX
+.....
+XXXXX
+= *
+.....
+X.X.X
+.XXX.
+XXXXX
+.XXX.
+X.X.X
+= #
+.XX.XX.
+XXXXXXX
+.XX.XX.
+.XX.XX.
+.XX.XX.
+XXXXXXX
+.XX.XX.
+= %
+XX..XX
+XX..XX
+...XX.
+..XX..
+.XX...
+XX..XX
+XX..XX
+= <
+...XX
+..XX.
+.XX..
+XX...
+.XX..
+..XX.
+...XX
+= >
+XX...
+.XX..
+..XX.
+...XX
+..XX.
+.XX..
+XX...
+= @
+.XXXX.
+XX..XX
+XX.XXX
+XX.XXX
+XX.XXX
+XX....
+.XXXX.
+= £
+..XXX.
+.XX.XX
+.XX...
+XXXX..
+.XX...
+.XX...
+XXXXXX
+= €
+..XXXX
+.XX...
+XXXXX.
+.XX...
+XXXXX.
+.XX...
+..XXXX
+= ·
+..
+..
+..
+XX
+XX
+= •
+....
+....
+.XX.
+XXXX
+XXXX
+.XX.
+= …
+........
+........
+........
+........
+........
+........
+XX.XX.XX
+= →
+......
+...X..
+...XX.
+XXXXXX
+...XX.
+...X..
+= ←
+......
+..X...
+.XX...
+XXXXXX
+.XX...
+..X...
+= ↑
+......
+..XX..
+.XXXX.
+XXXXXX
+..XX..
+..XX..
+..XX..
+= ↓
+......
+..XX..
+..XX..
+..XX..
+XXXXXX
+.XXXX.
+..XX..
+= °
+.XXX.
+XX.XX
+XX.XX
+.XXX.

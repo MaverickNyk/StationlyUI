@@ -3,6 +3,7 @@ package com.stationly.app.ui.dream
 import com.stationly.core.model.LineStatus
 import com.stationly.core.model.BoardNotice
 import com.stationly.core.model.PredictionDisplay
+import com.stationly.core.repository.RailStation
 import com.stationly.core.repository.StationNoticeStore
 import com.stationly.core.model.UserSelection
 import com.stationly.core.model.user.BoardConfig
@@ -38,6 +39,11 @@ data class DreamSnapshot(
     val notice: BoardNotice? = null,
     /** Whether any board here is still open. */
     val someOpen: Boolean = true,
+    /**
+     * Set for a National Rail station, instead of [feeds]: it has no platform
+     * blocks, countdowns or line status for the fields above to carry.
+     */
+    val rail: RailStation? = null,
 ) {
     val hasData: Boolean get() = selection != null
 
@@ -159,6 +165,16 @@ private fun loadDreamSnapshot(preferredStationId: String?, selections: List<User
     val boards = dreamBoardsFor(selections, preferredStationId, byHub)
     val selection = boards.firstOrNull()
         ?: return DreamSnapshot(null, emptyList(), null)
+
+    RailStation.of(boards)?.let { rail ->
+        return DreamSnapshot(
+            selection, rail.predictions, lineStatus = null,
+            // 0 when never synced: the board shows no "ago" at all rather than
+            // "0:00 ago" for a station that has not heard yet (PR #126 review).
+            lastUpdatedMs = rail.syncedAtMs ?: 0L,
+            rail = rail,
+        )
+    }
 
     // One feed per board at this station, the way the widget and the home
     // screen build them. The dream used to read the FIRST board's predictions

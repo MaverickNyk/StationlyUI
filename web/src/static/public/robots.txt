@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://stationly.co.uk/sitemap.xml
+Sitemap: https://stationly.co.uk/sitemap-trains.xml

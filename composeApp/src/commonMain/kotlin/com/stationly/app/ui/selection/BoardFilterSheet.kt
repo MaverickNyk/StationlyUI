@@ -19,6 +19,11 @@ import androidx.compose.animation.expandHorizontally
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.stationly.core.util.SearchText
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material3.IconButton
@@ -148,10 +153,13 @@ fun BoardFilterSheet(
         // Horizontal padding lives on the CHILDREN, not here, so the route map
         // can run edge to edge — it scrolls sideways and every pixel of width is
         // one more stop you can see without dragging.
+        val sheetScroll = rememberScrollState()
+        val sheetContent = remember { CoordsRef() }
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(sheetScroll)
+                .onGloballyPositioned { sheetContent.value = it }
                 .navigationBarsPadding()
         ) {
             // NOT "Which buses?" — a bus board is a single route, so asking
@@ -246,6 +254,8 @@ fun BoardFilterSheet(
                     vehiclePlural = vehicles,
                     onToggleStop = onToggleVia,
                     onToggleBranch = onToggleBranch,
+                    sheetScroll = sheetScroll,
+                    sheetContent = sheetContent,
                 )
             }
 
@@ -485,18 +495,26 @@ private fun ViaStopPicker(
     vehiclePlural: String,
     onToggleStop: (SduiRouteStop) -> Unit,
     onToggleBranch: (List<RouteGraph.Pattern>) -> Unit,
+    /** The sheet's own scroll, and where its content sits, so the field and a found stop can be lifted above the keyboard. */
+    sheetScroll: ScrollState,
+    sheetContent: CoordsRef,
 ) {
     var query by remember { mutableStateOf("") }
     var searchOpen by remember { mutableStateOf(false) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val searchRow = remember { CoordsRef() }
+    val mapBox = remember { CoordsRef() }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
 
+    // Punctuation-blind, as the station search is: "st jamess" finds
+    // St. James's Park, "earls" finds Earl's Court.
     val match = remember(tree, query) {
         if (query.isBlank()) null
-        else tree.allStops.firstOrNull { it.name.contains(query.trim(), ignoreCase = true) }
+        else tree.allStops.firstOrNull { SearchText.matches(it.name, query) }
     }
     val noMatch = query.isNotBlank() && match == null
 
@@ -520,6 +538,42 @@ private fun ViaStopPicker(
         )
     }
 
+    // The keyboard takes the lower part of the sheet. Lift the field to the
+    // top of it, so the map under the field stays in sight while typing
+    // (the search-keyboard rule: results are never left under the keyboard).
+    LaunchedEffect(searchFocused) {
+        if (!searchFocused) return@LaunchedEffect
+        delay(320) // the keyboard's rise shrinks the sheet first
+        val content = sheetContent.value ?: return@LaunchedEffect
+        val row = searchRow.value ?: return@LaunchedEffect
+        if (!content.isAttached || !row.isAttached) return@LaunchedEffect
+        val y = content.localPositionOf(row, Offset.Zero).y
+        sheetScroll.animateScrollTo((y - with(density) { 8.dp.toPx() }).toInt().coerceAtLeast(0))
+    }
+
+    // And the row the found stop is on: into view above the keyboard, as the
+    // effect above brings it into view sideways.
+    LaunchedEffect(match?.id) {
+        val stop = match ?: return@LaunchedEffect
+        val row = tree.positionOf(stop.id)?.second ?: return@LaunchedEffect
+        delay(380) // after the field has risen
+        val content = sheetContent.value ?: return@LaunchedEffect
+        val map = mapBox.value ?: return@LaunchedEffect
+        if (!content.isAttached || !map.isAttached) return@LaunchedEffect
+        val rowH = with(density) { ROUTE_ROW_H.toPx() }
+        val margin = with(density) { 12.dp.toPx() }
+        val top = content.localPositionOf(map, Offset(0f, rowH * row)).y
+        val bottom = top + rowH
+        val visTop = sheetScroll.value.toFloat()
+        val visBottom = visTop + sheetScroll.viewportSize
+        val target = when {
+            bottom + margin > visBottom -> bottom + margin - sheetScroll.viewportSize
+            top - margin < visTop -> top - margin
+            else -> return@LaunchedEffect
+        }
+        sheetScroll.animateScrollTo(target.toInt().coerceAtLeast(0))
+    }
+
     fun dismissKeyboard() {
         keyboard?.hide()
         focusManager.clearFocus()
@@ -534,7 +588,10 @@ private fun ViaStopPicker(
         // expands in place, takes focus, and folds away once a match is found.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { searchRow.value = it }
+                .padding(horizontal = 20.dp),
         ) {
             AnimatedVisibility(
                 visible = !searchOpen,
@@ -581,7 +638,7 @@ private fun ViaStopPicker(
                             searchOpen = false
                             dismissKeyboard()
                         }) {
-                            Icon(Icons.Rounded.Clear, null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Clear, com.stationly.core.config.SduiConfig.text("search.clear", "Clear search"), modifier = Modifier.size(16.dp))
                         }
                     },
                     isError = noMatch,
@@ -592,7 +649,10 @@ private fun ViaStopPicker(
                         focusedBorderColor = primary.copy(0.6f),
                         unfocusedBorderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(0.25f),
                     ),
-                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(searchFocus)
+                        .onFocusChanged { searchFocused = it.isFocused }
                 )
             }
         }
@@ -641,7 +701,11 @@ private fun ViaStopPicker(
                     dismissKeyboard()
                 },
                 scrollState = scrollState,
+                modifier = Modifier.onGloballyPositioned { mapBox.value = it },
             )
         }
     }
 }
+
+/** Where a piece of the sheet was last laid out; read when scrolling, never drawn from. */
+internal class CoordsRef { var value: LayoutCoordinates? = null }

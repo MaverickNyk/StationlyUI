@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.stationly.app.ui.common.LocalOpenUrl
 import com.stationly.app.ui.theme.LocalThemeTokens
 import com.stationly.app.ui.theme.ThemeTokens
+import com.stationly.app.ui.util.RailNetwork
 import com.stationly.core.util.LineStatusRanker
 import com.stationly.core.util.StationlyFormatters
 
@@ -295,7 +296,7 @@ private fun breakdownPhrase(incidents: List<Incident>, strings: Map<String, Stri
 }
 
 /** The tone colour, resolved against the theme's semantic tokens. */
-private fun ThemeTokens.toneColor(tone: LineStatusRanker.Tone): Color = when (tone) {
+internal fun ThemeTokens.toneColor(tone: LineStatusRanker.Tone): Color = when (tone) {
     LineStatusRanker.Tone.GREEN -> live
     LineStatusRanker.Tone.AMBER -> warning
     LineStatusRanker.Tone.RED   -> error
@@ -318,6 +319,8 @@ internal fun LineStatusSheet(
     strings: Map<String, String>,
     isDark: Boolean,
     onDismiss: () -> Unit,
+    /** The user's National Rail stations, under their lines. Null without any. */
+    rail: RailNetwork? = null,
 ) {
     val t = LocalThemeTokens.current
     val openUrl = LocalOpenUrl.current
@@ -401,6 +404,22 @@ internal fun LineStatusSheet(
                         strings["explore.status.tflUrl"] ?: "https://tfl.gov.uk/tube-dlr-overground/status/",
                         "TfL Status",
                     )
+                }
+            }
+
+            if (rail != null) {
+                // After a link, as the fares sheet spaces its National Rail part.
+                Spacer(Modifier.height(26.dp))
+                Text(
+                    strings["explore.rail.sheet.section"] ?: "National Rail",
+                    color = t.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(10.dp))
+                RailStations(rail, strings)
+                // Its own way to the source, as the fares sheet gives each network.
+                Spacer(Modifier.height(16.dp))
+                SheetLinkButton(label = strings["explore.rail.sheet.link"] ?: "See full status on National Rail") {
+                    exit { openUrl(strings["explore.rail.statusUrl"] ?: "https://www.nationalrail.co.uk/status-and-disruptions/", "National Rail") }
                 }
             }
 
@@ -687,11 +706,19 @@ internal data class NetworkSummary(
     val subtitle: String,
     /** False before any status has loaded, so the card can say so. */
     val hasData: Boolean,
+    /** National Rail switched off: a neutral pause, never a green "all good". */
+    val paused: Boolean = false,
 )
 
 internal fun networkSummary(
     status: NetworkStatus,
     strings: Map<String, String>,
+    /**
+     * The home also has National Rail stations, so "lines" alone could be
+     * theirs: the count says TfL (UX review, 2026-12-25). Off for a home of
+     * TfL stations only, which reads exactly as before.
+     */
+    tflNamed: Boolean = false,
 ): NetworkSummary {
     if (!status.hasData) {
         return NetworkSummary(
@@ -725,7 +752,8 @@ internal fun networkSummary(
         val only = worst.lines.first()
         "${only.displayLine} ${humanSeverity(worst.severity, strings).replaceFirstChar { it.lowercase() }}"
     } else {
-        (strings["explore.status.card.affected"] ?: "{n} lines affected").withCount(affected)
+        if (tflNamed) (strings["explore.status.card.affected_tfl"] ?: "{n} TfL lines affected").withCount(affected)
+        else (strings["explore.status.card.affected"] ?: "{n} lines affected").withCount(affected)
     }
 
     // The breakdown, always — "1 closed · 2 delayed" is the most useful 18

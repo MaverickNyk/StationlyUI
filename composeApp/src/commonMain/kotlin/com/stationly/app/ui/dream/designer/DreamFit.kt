@@ -129,7 +129,10 @@ object DreamFit {
      * same lines. When the rows are stacked one above another, the height
      * they have between them is shared by what each row's stations need
      * ([BoardLinePlan.share]); when a space spans rows (one big, two small),
-     * each row keeps its own height.
+     * each row keeps its own height, and the spanning board is as tall as the
+     * boards stacked beside it: boards side by side match (owner, 2026-12-05),
+     * and on its side "One big, two small" had St Pancras, three trains, at
+     * half the height of the two boards next to it (2026-12-18).
      */
     fun shareLines(
         rowOf: Map<Int, Pair<Int, Int>>,
@@ -150,8 +153,20 @@ object DreamFit {
         val spans = rows.indices.any { a ->
             rows.indices.any { b -> a < b && top(rows[a]) < bottom(rows[b]) - 0.5f && top(rows[b]) < bottom(rows[a]) - 0.5f }
         }
-        val lines = if (spans) rows.mapIndexed { k, r -> BoardLinePlan.share(listOf(needs[k]), roomIn(height(r)), most = most).single() }
-        else {
+        val lines = if (spans) {
+            val own = rows.mapIndexed { k, r -> BoardLinePlan.share(listOf(needs[k]), roomIn(height(r)), most = most).single() }.toMutableList()
+            rows.forEachIndexed { k, r ->
+                // The rows that lie within this one, one above another.
+                val stack = rows.indices.filter { j -> j != k && top(rows[j]) >= top(r) - 0.5f && bottom(rows[j]) <= bottom(r) + 0.5f }
+                    .sortedBy { top(rows[it]) }
+                if (stack.size < 2) return@forEachIndexed
+                val gaps = stack.zipWithNext().sumOf { (a, b) -> (top(rows[b]) - bottom(rows[a])).coerceAtLeast(0f).toDouble() }.toFloat()
+                val stackDp = stack.sumOf { (chromeDp + own[it] * lineDp).toDouble() }.toFloat() + gaps
+                // Spare lines beyond its trains are unlit, as on any board with room.
+                own[k] = maxOf(own[k], minOf(((stackDp - chromeDp) / lineDp + 0.001f).toInt(), roomIn(height(r))))
+            }
+            own
+        } else {
             val total = ((rows.sumOf { height(it).toDouble() }.toFloat() - rows.size * chromeDp) / lineDp + 0.001f).toInt()
             BoardLinePlan.share(needs, total.coerceAtLeast(rows.size), most = most)
         }

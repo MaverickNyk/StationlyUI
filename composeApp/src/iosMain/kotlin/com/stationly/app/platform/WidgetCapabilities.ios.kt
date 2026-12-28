@@ -13,3 +13,6 @@ actual val widgetsAreEditableInApp: Boolean = false
  * one and the Start button is the whole entry point.
  */
 actual val screensaverIsStartedBySystem: Boolean = false
+
+/** Yes: the iOS widget ticks rail rows with `RailTick` (Phase 4). */
+actual val railWidgetSupported: Boolean = true

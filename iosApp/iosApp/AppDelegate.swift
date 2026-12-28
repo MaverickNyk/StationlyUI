@@ -55,6 +55,20 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         if ProcessInfo.processInfo.arguments.contains("-StationlyUITestQuiet") {
             UiTestMode.shared.quietPrompts = true
         }
+        // The National Rail banner's test (RailShotsTests.testRailBannerFlow):
+        // this phone's memory of the banner cleared, as on a phone that has never
+        // seen it, before `warmStartApp` reads it. Its kept places (`percent`,
+        // the split) stay. Keys: RailBanner.kt, in both stores (older builds kept
+        // the hide with the account).
+        if ProcessInfo.processInfo.arguments.contains("-StationlyUITestRailBannerFresh") {
+            let keys = ["rail_banner_hidden_at", "rail_banner_closes", "rail_banner_first_seen",
+                        "rail_banner_shown_day_home", "rail_banner_shown_day_mode"]
+            let group = UserDefaults(suiteName: AppGroupID.value)
+            for key in keys {
+                group?.removeObject(forKey: key)
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
         #endif
 
         let firebaseReady = configureFirebaseIfAvailable()

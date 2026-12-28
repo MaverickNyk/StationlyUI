@@ -71,3 +71,7 @@ actual fun openAppNotificationSettings() {
     val url = NSURL.URLWithString(UIApplicationOpenSettingsURLString) ?: return
     UIApplication.sharedApplication.openURL(url, emptyMap<Any?, Any?>(), null)
 }
+
+/** See the expect: on iOS the authorization status is the whole answer. */
+actual suspend fun appNotificationsAllowed(): Boolean =
+    notificationAuthState() == NotificationAuthState.AUTHORIZED

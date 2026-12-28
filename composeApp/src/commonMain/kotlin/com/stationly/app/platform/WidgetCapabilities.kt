@@ -48,3 +48,14 @@ expect val widgetsAreEditableInApp: Boolean
  * what it can do rather than inferring it from a callback being non-null.
  */
 expect val screensaverIsStartedBySystem: Boolean
+
+/**
+ * Whether this platform's home-screen widget can draw a National Rail board.
+ *
+ * iOS: yes, since Phase 4 (`RailTick` in AppGroupStorage.swift: scheduled order,
+ * stale statuses withdrawn, "Cancelled" kept). Android: yes, since 2026-12-16
+ * (`WidgetRail`, with the pages of core's `RailPages`). Kept as a question for
+ * the next surface that cannot: the TfL countdown pipeline would draw a
+ * cancelled train as a countdown to its scheduled time.
+ */
+expect val railWidgetSupported: Boolean

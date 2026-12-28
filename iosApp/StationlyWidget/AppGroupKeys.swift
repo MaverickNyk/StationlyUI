@@ -43,6 +43,11 @@ enum AppGroupKeys {
     /// successful in-extension refresh.
     static let reloadSignal  = "widget_reload_signal"
 
+    /// The board text setting: "classic" or "dots"; absent means classic.
+    /// Written by KMP (`WidgetManager.setBoardText`) on start, on a change and
+    /// after a config sync, with a reload when it moved. See `WidgetTheme.lineFont`.
+    static let boardText     = "widget_board_text"
+
     /// The naptan and API coordinates the in-extension refresh needs. It cannot
     /// reach KMP or the SQLite file, so its addressing has to be mirrored.
     static let stationId     = "widget_station_id"

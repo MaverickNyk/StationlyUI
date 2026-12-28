@@ -62,11 +62,12 @@ class SchemaHarnessTest {
      * fails at runtime on the phones that have had the app longest.
      *
      * Bumped to 2 by AV2-2.1, which added `migrations/1.sqm` — the Android
-     * upgrade. It fired exactly as intended. **Bump it again with the next
-     * migration; do not delete it to make it pass.**
+     * upgrade. It fired exactly as intended. Bumped to 4 by `3.sqm` (National
+     * Rail), to 5 by `4.sqm` (how far ahead its boards go). **Bump it again with the next migration; do not delete it to make
+     * it pass.**
      */
     @Test
     fun `the schema version matches the migration count`() {
-        assertEquals(3L, StationlyDatabase.Schema.version)
+        assertEquals(5L, StationlyDatabase.Schema.version)
     }
 }

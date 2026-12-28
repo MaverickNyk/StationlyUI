@@ -28,11 +28,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
@@ -40,10 +41,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.stationly.app.ui.util.RailCopy
+import com.stationly.app.ui.util.rememberMinuteTick
+import com.stationly.app.ui.util.rememberTickedPredictions
 import com.stationly.core.model.PredictionDisplay
-import com.stationly.core.model.UserSelection
+import com.stationly.core.model.RailStatus
+import com.stationly.core.util.RailOneLine
+import com.stationly.core.util.RailOperators
+import com.stationly.core.util.RailQuiet
+import com.stationly.core.util.RailRow
 import com.stationly.core.util.StationlyFormatters
 import com.stationly.app.ui.summary.components.lineColorForTheme
+import com.stationly.app.ui.summary.components.BoardMark
+import com.stationly.app.ui.summary.components.RailOperatorLogos
 
 /**
  * Dream summary group — line/station header, next-train hero, empty state.
@@ -51,12 +61,66 @@ import com.stationly.app.ui.summary.components.lineColorForTheme
  */
 
 /**
+ * What sits above the board in the clock and board layout: the station's line
+ * and how it is running, then the next train.
+ */
+@Composable
+internal fun StationSummary(snapshot: DreamSnapshot, lineColor: Color, dim: DreamDims) {
+    val selection = snapshot.selection ?: return
+    val rail = snapshot.rail
+    if (rail != null) {
+        val nowMs by rememberMinuteTick()
+        val rows = remember(rail, nowMs) { rail.rows(nowMs) }
+        val logos by RailOperatorLogos.logos.collectAsState()
+        val sole = remember(rows) { RailOperators.soleOperator(rows) }
+        StationHeader(
+            // Format matches the home card's: the one company that runs every
+            // train here, else the network. In the company's own lettering
+            // where it reads this small, as the board's company tabs.
+            label = sole?.name ?: StationlyFormatters.formatModeName(selection.mode),
+            mark = sole?.code?.let { logos[it] }?.takeIf { it.onBoard },
+            lineColor = lineColor,
+            isDisrupted = rows.any { it.status == RailStatus.CANCELLED },
+            // National Rail switched off: say so, rather than nothing.
+            statusLine = if (rail.paused) RailCopy.PAUSED else RailCopy.health(rows),
+            dim = dim,
+        )
+        rows.firstOrNull { it.status != RailStatus.CANCELLED }?.let { next ->
+            // Where several companies run, the next train says whose it is:
+            // where one does, the label above already has.
+            val company = if (sole != null) null
+                else next.operatorCode?.let { RailOperators.badge(it, next.operator) }
+            RailNextTrainHero(next, lineColor, dim, company = company, art = company?.code?.let { logos[it] }?.takeIf { it.onBoard })
+        }
+        return
+    }
+    StationHeader(
+        // Format matches the home screen's line pill exactly
+        // ("Piccadilly Line") so the same station looks the
+        // same on the home card and on the dream.
+        label = "${prettyLineName(selection.line)} Line",
+        lineColor = lineColor,
+        isDisrupted = snapshot.isDisrupted,
+        statusLine = snapshot.statusLine,
+        dim = dim,
+    )
+    // Hero through the shared tick layer, sorted by ETA AFTER ticking so it
+    // picks the soonest train ACROSS platforms (SQL order goes stale).
+    StationlyFormatters
+        .sortPredictions(rememberTickedPredictions(snapshot.predictions))
+        .firstOrNull { it.destination.isNotBlank() && it.eta.isNotBlank() }
+        ?.let { NextTrainHero(prediction = it, lineColor = lineColor, dim = dim) }
+}
+
+/**
  * Floating header — no boxed Surface. Line pill (left) + live status (right).
  */
 @Composable
-internal fun StationHeader(
-    selection: UserSelection,
+private fun StationHeader(
+    label: String,
     lineColor: Color,
+    /** The company's own lettering, drawn in place of [label] (which it then names to a screen reader). */
+    mark: com.stationly.app.ui.summary.components.RailLogoArt? = null,
     isDisrupted: Boolean,
     statusLine: String,
     dim: DreamDims,
@@ -83,11 +147,10 @@ internal fun StationHeader(
                             .background(lineColor)
                     )
                     Spacer(Modifier.width(7.dp))
-                    Text(
-                        // Format matches the home screen's line pill exactly
-                        // ("Piccadilly Line") so the same station looks the
-                        // same on the home card and on the dream.
-                        text = "${prettyLineName(selection.line)} Line",
+                    if (mark != null) {
+                        BoardMark(mark, label, type = directionSize, maxWidth = (directionSize.value * 9f).dp, tint = onCanvas)
+                    } else Text(
+                        text = label,
                         color = onCanvas,
                         fontSize = directionSize,
                         fontWeight = FontWeight.Black,
@@ -109,7 +172,7 @@ internal fun StationHeader(
                 label = "pulse_alpha"
             )
             val pulse = if (LocalStillFrame.current) 1f else pulseAnim
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (statusLine.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isDisrupted) {
                     Icon(
                         imageVector = Icons.Outlined.Warning,
@@ -152,19 +215,12 @@ internal fun StationHeader(
  * → destination, platform pill, monospace ETA hero and an ETA depletion bar.
  */
 @Composable
-internal fun NextTrainHero(
+private fun NextTrainHero(
     prediction: PredictionDisplay,
     lineColor: Color,
     dim: DreamDims,
 ) {
-    val labelSize  = dim.labelSize
-    val destSize   = dim.destSize
-    val platSize   = dim.platSize
-    val etaSize    = dim.etaSize
-    val minSize    = dim.minSize
     val themeColors = LocalDreamColors.current
-    val onCanvas    = themeColors.onCanvas
-    val onCanvasMute = onCanvas.copy(alpha = 0.55f)
     val isLightCanvas = themeColors === LightDreamColors
 
     // `prediction.eta` is already through tickPredictions (minute-aligned
@@ -183,6 +239,76 @@ internal fun NextTrainHero(
         else                                                                                    -> etaBase
     }
 
+    HeroCard(
+        label = "NEXT DEPARTURE",
+        destination = prediction.destination,
+        // Platform subtitle — raw platform value, no "Platform"
+        // prefixing (mirrors home logic).
+        platform = prediction.platform.takeIf { it.isNotBlank() && !it.equals("null", true) },
+        value = if (isDue) "Due" else StationlyFormatters.heroCountdown(countdown).first,
+        unit = if (isDue) null else StationlyFormatters.heroCountdown(countdown).second,
+        valueColor = etaColor,
+        // Depletion bar progress — full at 10+ min, empty at 0.
+        progress = (countdown / 10f).coerceIn(0f, 1f),
+        lineColor = lineColor,
+        dim = dim,
+    )
+}
+
+/** [NextTrainHero] for a National Rail train: its time and status, which is how a rail board tells it, and the minutes as a hint. */
+@Composable
+private fun RailNextTrainHero(
+    row: RailRow,
+    lineColor: Color,
+    dim: DreamDims,
+    company: com.stationly.core.util.RailOperatorBadge? = null,
+    art: com.stationly.app.ui.summary.components.RailLogoArt? = null,
+) {
+    val themeColors = LocalDreamColors.current
+    val minutes = row.departsInMin
+    val ink = themeColors.onCanvas.copy(alpha = 0.75f)
+    HeroCard(
+        company = company?.let { c ->
+            {
+                if (art != null) BoardMark(art, c.name, type = dim.platSize, maxWidth = (dim.platSize.value * 8f).dp, tint = ink)
+                else Text(c.name, color = ink, fontSize = dim.platSize, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        label = if (minutes != null) "NEXT DEPARTURE IN ${RailQuiet.span(minutes).uppercase()}" else "NEXT DEPARTURE",
+        destination = row.destination,
+        platform = if (row.isBus || row.platform.isNotBlank()) RailCopy.platformLine(row) else null,
+        value = row.scheduled,
+        unit = row.statusLabel.ifBlank { null },
+        valueColor = if (themeColors === LightDreamColors || RailOneLine.isLate(row)) themeColors.brandAccent else lineColor,
+        progress = ((minutes ?: 0) / 10f).coerceIn(0f, 1f),
+        lineColor = lineColor,
+        dim = dim,
+    )
+}
+
+/** The next-train card's frame: label, destination and platform on the left, the time on the right, a bar that runs down. */
+@Composable
+private fun HeroCard(
+    label: String,
+    destination: String,
+    platform: String?,
+    value: String,
+    unit: String?,
+    valueColor: Color,
+    progress: Float,
+    lineColor: Color,
+    dim: DreamDims,
+    /** Who runs the train, beside its platform; null where the station's label already says. */
+    company: (@Composable () -> Unit)? = null,
+) {
+    val labelSize  = dim.labelSize
+    val destSize   = dim.destSize
+    val platSize   = dim.platSize
+    val etaSize    = dim.etaSize
+    val minSize    = dim.minSize
+    val onCanvas     = LocalDreamColors.current.onCanvas
+    val onCanvasMute = onCanvas.copy(alpha = 0.55f)
+
     // Slow live-dot pulse only, so the card breathes without flickering.
     val infiniteTransition = rememberInfiniteTransition(label = "dream_next_train")
     val livePulseAnim by infiniteTransition.animateFloat(
@@ -193,9 +319,6 @@ internal fun NextTrainHero(
         label = "live_dot_alpha",
     )
     val livePulse = if (LocalStillFrame.current) 1f else livePulseAnim
-
-    // Depletion bar progress — full at 10+ min, empty at 0.
-    val etaProgress = (countdown / 10f).coerceIn(0f, 1f)
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -225,7 +348,7 @@ internal fun NextTrainHero(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "NEXT DEPARTURE",
+                            label,
                             color = onCanvasMute,
                             fontSize = labelSize,
                             fontWeight = FontWeight.Bold,
@@ -234,7 +357,7 @@ internal fun NextTrainHero(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "→ ${prediction.destination}",
+                        "→ $destination",
                         color = onCanvas,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = destSize,
@@ -242,25 +365,26 @@ internal fun NextTrainHero(
                         overflow = TextOverflow.Ellipsis,
                         letterSpacing = (-0.2).sp,
                     )
-                    // Platform subtitle — raw platform value, no "Platform"
-                    // prefixing (mirrors home logic).
-                    val platform = prediction.platform.takeIf {
-                        it.isNotBlank() && !it.equals("null", true)
-                    }
-                    if (platform != null) {
+                    if (platform != null || company != null) {
                         Spacer(Modifier.height(5.dp))
-                        Surface(
-                            color = onCanvas.copy(alpha = 0.08f),
-                            shape = RoundedCornerShape(5.dp),
-                        ) {
-                            Text(
-                                text = platform,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                color = onCanvas.copy(alpha = 0.75f),
-                                fontSize = platSize,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.3.sp,
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (platform != null) Surface(
+                                color = onCanvas.copy(alpha = 0.08f),
+                                shape = RoundedCornerShape(5.dp),
+                            ) {
+                                Text(
+                                    text = platform,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    color = onCanvas.copy(alpha = 0.75f),
+                                    fontSize = platSize,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.3.sp,
+                                )
+                            }
+                            if (company != null) {
+                                if (platform != null) Spacer(Modifier.width(9.dp))
+                                company()
+                            }
                         }
                     }
                 }
@@ -268,17 +392,17 @@ internal fun NextTrainHero(
                 // Right column — ETA hero + min label
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = if (isDue) "Due" else "$countdown",
-                        color = etaColor,
+                        text = value,
+                        color = valueColor,
                         fontWeight = FontWeight.Black,
                         fontSize = etaSize,
                         fontFamily = FontFamily.Monospace,
                         letterSpacing = (-1).sp,
                     )
-                    if (!isDue) {
+                    if (unit != null) {
                         Text(
-                            "min",
-                            color = etaColor.copy(alpha = 0.60f),
+                            unit,
+                            color = valueColor.copy(alpha = 0.60f),
                             fontSize = minSize,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.5.sp,
@@ -291,14 +415,10 @@ internal fun NextTrainHero(
             // train gets closer.
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(etaProgress)
+                    .fillMaxWidth(progress)
                     .height(2.dp)
                     .align(Alignment.BottomStart)
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(etaColor.copy(alpha = 0.85f), etaColor.copy(alpha = 0.20f))
-                        )
-                    )
+                    .background(valueColor.copy(alpha = 0.85f))
             )
         }
     }

@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class StationlyApplication : Application() {
     private val screenReceiver = object : BroadcastReceiver() {
@@ -38,6 +39,19 @@ class StationlyApplication : Application() {
         super.onCreate()
         val env = if (BuildConfig.FLAVOR == "staging") AppEnvironment.STAGING else AppEnvironment.PRODUCTION
         Platform.initialize(this, BuildConfig.STATIONLY_API_KEY, env)
+        // Who is signed in, for the flags on for an account before everyone
+        // (backend FEATURE_FLAGS.md, "Some people first"). Here, not only in
+        // App.kt: a widget update or a push can start this process and adopt a
+        // config with no screen ever made. Firebase answers synchronously.
+        // Before warmStartApp, whose config load can read the flags: set
+        // after it, that first read could not tell whose answer it was
+        // (PR #126 review).
+        com.stationly.core.config.FeatureFlags.signedInUid = {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        }
+        // Off the main thread, so home's first frame has what it needs (the
+        // National Rail banner's memory); see warmStartApp.
+        com.stationly.app.warmStartApp()
         AuthLog.init(this)
         // Widgets placed by v1 keep their station. Does nothing on any other start.
         V1WidgetAdoption.onAppStart(this)
@@ -83,6 +97,26 @@ class StationlyApplication : Application() {
         WidgetDefaultSize.onAppStart(this)
     }
 
+    /** Every National Rail board, fetched whole, each redrawn as it lands. */
+    private suspend fun refreshRailBoards() {
+        val rail = Platform.sqlStorage.getAllSelections().filter { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
+        if (rail.isEmpty()) return
+        try {
+            com.stationly.core.repository.DepartureRepository(
+                com.stationly.core.service.TflApiServiceFactory.create(),
+                Platform.storageManager,
+                Platform.sqlStorage,
+                com.stationly.core.usecase.SyncPredictionsUseCase(Platform.sqlStorage),
+            ).refreshBoards(rail) { selection ->
+                withContext(Dispatchers.Main) { FreshDataNotifier.notifyPredictions(this@StationlyApplication, selection.station) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("NationalRail", "Fetching rail boards after the switch came on failed", e)
+        }
+    }
+
     /**
      * A closure reaches the widget and the screensaver however it was learned: a
      * push, or the app asking. The home screen watches the store itself.
@@ -95,6 +129,20 @@ class StationlyApplication : Application() {
         scope.launch {
             SduiConfig.ensureLoaded()
             StationNoticeStore.ensureLoaded()
+            launch {
+                // National Rail switched on or off from the backend: every rail
+                // widget redraws now (paused, or back to its trains), rather
+                // than at its next push or tick.
+                FeatureFlags.on.map { FeatureFlags.NATIONAL_RAIL in it }.distinctUntilChanged().drop(1).collect { on ->
+                    FreshDataNotifier.notifyAll(this@StationlyApplication)
+                    // Back on: fetch the rail boards now. None was fetched while
+                    // paused (a cold start that read the old value skipped them
+                    // too), and pushes alone carry only the next few trains:
+                    // St Pancras "calling at Brighton" showed one train of three
+                    // after the switch came back on (2026-12-19, Pixel Fold).
+                    if (on) refreshRailBoards()
+                }
+            }
             launch {
                 FeatureFlags.on.map { FeatureFlags.STATION_STATUS in it }.distinctUntilChanged().drop(1).collect {
                     // Just switched on: ask, rather than wait for the next open.

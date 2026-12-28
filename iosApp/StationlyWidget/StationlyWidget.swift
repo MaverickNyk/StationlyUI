@@ -1,5 +1,6 @@
 import WidgetKit
 import SwiftUI
+import UIKit
 import os
 
 /// os_log (NOT print — print goes to stdout, invisible on a device) so the
@@ -171,7 +172,26 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
         // refresh on every single build to produce nothing. It is the same
         // predicate `WidgetRefreshService.targetStations` filters on, so the two
         // cannot disagree about what is worth a round trip. See `WidgetData`.
-        if data.isFetchable,
+        //
+        // ── Never for an arrow press's own build ──
+        //
+        // A press asks for the next page, drawn from the board we hold. Fetching
+        // first made the first tap after a quiet spell wait for the network (up
+        // to the six-second budget on a weak signal) and, worse, left the fresh
+        // board newer than the press, so `isPageMove` below read the tap as a
+        // refresh: the board relit in place instead of sliding to the page the
+        // finger asked for (measured 2026-12-22: the stale tap took 0.4 s
+        // longer). The rows still tick and the "ago" timer says how old the
+        // board is; the next scheduled build, a push or the refresh button
+        // fetches. Android's arrows do not fetch either.
+        let pagedJustNow = Date().timeIntervalSince1970 - WidgetBoardPage.lastMoveAt(data.stationId) < 3
+        // Read BEFORE the fetch below: a refresh this build makes for itself is
+        // not somebody's tap. Read after, every build that fetched (a scheduled
+        // one, a push) counted as a tap, so it laid out 18 minutes instead of an
+        // hour and never turned its pages; with iOS's next build late, the rows
+        // stood still from minute 18 (owner's widget, 2026-12-23: 07:20 to 07:32).
+        let refreshTappedAt = AppGroupDefaults.shared?.double(forKey: AppGroupKeys.lastRefreshOk) ?? 0
+        if data.isFetchable, !pagedJustNow,
            Date().timeIntervalSince(data.lastUpdated) > Self.staleAfterSeconds {
             let outcome = await Self.refreshBounded(stationId: data.stationId)
             if outcome == .refreshed {
@@ -249,7 +269,7 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
             deepLink: StationlyDeepLink.board(stationId: data.stationId)
         )
 
-        let interactionAt = max(movedAt, refreshedAt)
+        let interactionAt = max(movedAt, refreshTappedAt)
         let isInteraction = now.timeIntervalSince1970 - interactionAt < 3
 
         // ── The cadence, decided by KMP and looked up here ──
@@ -320,6 +340,7 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
         // the tick rules now, and both halves are properties of the payload
         // rather than of any entry.
         let table = AppGroupStorage.shared.readFallbackTable()
+        data.railWords = table.railCopy ?? [:]
         let fallback = BoardFallbackResolver(data, table: table)
         let tickPolicy = table.tickPolicy
 
@@ -348,6 +369,35 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
             if let date = calendar.date(byAdding: .minute, value: offset, to: currentMinute) {
                 entries.append(entry(at: date))
             }
+        }
+
+        // ── Pages that turn by themselves (owner, 2026-12-22) ──
+        //
+        // A widget cannot run a timer, so a turning board is handed one entry
+        // per turn, each a page further on, and every minute entry in between
+        // carries the turn it falls in so nothing jumps back. Only for a window
+        // after each build: entry count is what a tap waits on (see above),
+        // and Apple meters builds, not entries. After the window the board
+        // rests on the page it reached until the next build turns it again.
+        // An arrow press holds it still: the turns count from the press plus
+        // [TURN_HOLD], as on Android, but they only start at the next build
+        // that is not the press's own (below). Android turns again 30 s after
+        // a press; here the page chosen stays until WidgetKit's next build,
+        // 15 to 45 minutes in the day, or a departure nudge (code review,
+        // 2026-12-25: said plainly rather than "a while").
+        // Held still for VoiceOver, as Android holds it for TalkBack: a page
+        // that changes while it is being read out loses the listener's place.
+        // Read on the main actor, where UIKit keeps it: this builder runs off it.
+        let voiceOver = await MainActor.run { UIAccessibility.isVoiceOverRunning }
+        if configuration.turnPages, !context.isPreview, !voiceOver,
+           data.sections(BoardMetrics.forFamily(context.family).sectionCount).contains(where: { $0.count > 1 }) {
+            // None on a tap's own build: every entry is drawn before the tap
+            // paints (see INTERACTION_HORIZON), and the page just chosen is the
+            // one to read. The next build that is not a tap's (WidgetKit's own,
+            // or a departure nudge) starts turning again, from the page the
+            // count from the press has reached by then.
+            entries = Self.turning(entries, now: now, anchor: movedAt > 0 ? movedAt + Self.TURN_HOLD : 0,
+                                   every: table.turnSeconds, window: isInteraction ? 0 : Self.TURN_WINDOW) { date in entry(at: date) }
         }
         // Written to the App Group as well as os_log: a widget extension has no
         // attachable console, so this is the only way to see where a slow tap
@@ -426,6 +476,63 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
         return Timeline(entries: entries, policy: .after(nextRefresh))
     }
 
+    /// How long the pages keep turning after a scheduled build: 75 entries at
+    /// 8 s. Not the whole timeline, which runs 15 to 45 minutes between builds
+    /// and an hour long; a tap's own build adds none (see `turning`'s caller).
+    static let TURN_WINDOW: TimeInterval = 600
+    /// The most turn entries one build adds, whatever the served turn time: 75
+    /// is the window at the 8 s default, and a 4 s turn (the served floor) would
+    /// otherwise double it inside WidgetKit's memory (PR #126 review). A faster
+    /// turn turns for a shorter time instead.
+    static let MAX_TURN_ENTRIES = 75
+    /// How long an arrow press holds the pages still before they turn again.
+    static let TURN_HOLD: TimeInterval = 30
+
+    /// [entries] with one more per turn over the next [window], and each
+    /// entry's `turn` set to the turns made by its time (the last one after
+    /// the window, where the board then rests), in date order.
+    ///
+    /// Turns are counted on the clock from [anchor], not from this build: the
+    /// last arrow press plus its hold, or 1970 on a widget never pressed. So a
+    /// build that lands mid-turn (new departures arriving) carries on from the
+    /// page on show instead of jumping back to the stored one, and a press
+    /// starts the count again from the page it chose.
+    static func turning(_ entries: [DepartureEntry], now: Date, anchor: TimeInterval, every: TimeInterval,
+                        window: TimeInterval, make: (Date) -> DepartureEntry) -> [DepartureEntry] {
+        guard every > 0 else { return entries }
+        let window = min(window, Double(MAX_TURN_ENTRIES) * every)
+        func made(by t: Date) -> Int {
+            let s = t.timeIntervalSince1970
+            return s < anchor ? 0 : Int((s - anchor) / every)
+        }
+        let current = made(by: now)
+        let last = made(by: now.addingTimeInterval(window))
+        var all = entries
+        if last > current {
+            for k in (current + 1)...last {
+                all.append(make(Date(timeIntervalSince1970: anchor + Double(k) * every)))
+            }
+        }
+        all.sort { $0.date < $1.date }
+        // One entry a moment: a turn that lands on a minute entry's second
+        // (8 s and 60 s meet every 2 minutes) was a second, identical one
+        // (PR #126 review). Both are drawn by `make` for that date.
+        var seen = Set<Date>()
+        all = all.filter { seen.insert($0.date).inserted }
+        var previous = current
+        return all.map { e in
+            var e = e
+            let k = min(made(by: e.date), last)
+            e.render.turn = k
+            // A quiet change, as a platform sign turns its page. Only an arrow
+            // press slides (Android `widget_turn_in/out`: "motion means you
+            // did that").
+            if k != previous { e.render.turnedItself = true }
+            previous = k
+            return e
+        }
+    }
+
     /// How many minutes of entries to build — and the single biggest lever on
     /// how a widget TAP feels.
     ///
@@ -468,7 +575,10 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
         var last: Double?
         for group in data.groups {
             for row in group.rows {
-                guard let t = row.targetEpochMs else { continue }
+                // A train's own time first, as the board's drop rule
+                // (AppGroupStorage): a rail row's timeline reaches its last train
+                // (PR #126 review).
+                guard let t = row.rail?.departsMs ?? row.targetEpochMs else { continue }
                 if last == nil || t > last! { last = t }
             }
         }
@@ -520,7 +630,7 @@ struct DepartureBoardProvider: AppIntentTimelineProvider {
     /// operation as the caller experiences it.
     private static func refreshBounded(stationId: String) async -> WidgetRefreshService.RefreshOutcome {
         await withTaskGroup(of: WidgetRefreshService.RefreshOutcome?.self) { group in
-            group.addTask { await WidgetRefreshService.refresh(stationId: stationId) }
+            group.addTask { await WidgetRefreshService.refresh(stationId: stationId, forTimeline: true) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(refreshBudgetSeconds * 1_000_000_000))
                 return nil
@@ -640,7 +750,9 @@ struct StationlyDepartureBoardWidget: Widget {
         // station you follow", which named the wrong unit — a board is what the
         // app calls a station's departures, and what you add here is a widget.
         .configurationDisplayName("Station Boards")
-        .description("Choose one of your stations to show live departures. Add one widget per station.")
+        // Shown when adding the widget and in Edit Widget, above "Turn pages by
+        // themselves": it says what that switch is about before anyone asks.
+        .description("Choose one of your stations to show live departures, one widget per station. A busy station's pages take turns by themselves.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         // The black dot-matrix panel IS the product identity — keep it under
         // the amber text everywhere (StandBy, lock screen contexts) instead of

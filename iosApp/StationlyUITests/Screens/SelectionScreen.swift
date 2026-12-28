@@ -86,7 +86,13 @@ struct SelectionScreen: Screen {
     func chooseEveryDirection(file: StaticString = #filePath, line: UInt = #line) -> SelectionScreen {
         let cards = app.elements(id: A11yID.Selection.direction)
         cards.firstMatch.waitToExist(Timeout.network, "direction cards", file: file, line: line)
-        for i in 0..<cards.count { cards.element(boundBy: i).tapWhenReady(file: file, line: line) }
+        // Tap only the unticked ones. A terminus has one direction and the app
+        // ticks it by itself (Bank DLR), so tapping every card unticked it and
+        // the save button never came.
+        for i in 0..<cards.count {
+            let card = cards.element(boundBy: i)
+            if !card.isSelected { card.tapWhenReady(file: file, line: line) }
+        }
         return self
     }
 

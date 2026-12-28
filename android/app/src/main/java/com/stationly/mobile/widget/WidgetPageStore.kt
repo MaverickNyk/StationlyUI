@@ -53,8 +53,17 @@ object WidgetPageStore {
      */
     const val PAGE_ON_REBIND = 0
 
+    /**
+     * `pageat_<appWidgetId>`: when an arrow last moved this widget, so a widget
+     * that turns its own pages on Android 8 to 11 (which rebuilds its pages on
+     * every redraw) carries on from the page tapped to, not the clock's page
+     * (PR #126 review). Cleared on a rebind.
+     */
+    internal const val STEPPED_AT_PREFIX = "pageat_"
+
     internal fun keyFor(appWidgetId: Int) = "$KEY_PREFIX$appWidgetId"
     internal fun blockKeyFor(appWidgetId: Int) = "$BLOCK_KEY_PREFIX$appWidgetId"
+    internal fun steppedAtKeyFor(appWidgetId: Int) = "$STEPPED_AT_PREFIX$appWidgetId"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(WidgetBindingStore.PREFS, Context.MODE_PRIVATE)
@@ -62,6 +71,10 @@ object WidgetPageStore {
     /** The stored index, unvalidated — clamp it against the live board. */
     fun pageOf(context: Context, appWidgetId: Int): Int =
         prefs(context).getInt(keyFor(appWidgetId), 0)
+
+    /** When an arrow last moved the widget (epoch ms), or null. See [STEPPED_AT_PREFIX]. */
+    fun steppedAtOf(context: Context, appWidgetId: Int): Long? =
+        prefs(context).getLong(steppedAtKeyFor(appWidgetId), 0L).takeIf { it > 0L }
 
     /** The block the widget was last on, or null. See [BLOCK_KEY_PREFIX]. */
     fun blockOf(context: Context, appWidgetId: Int): String? =
@@ -71,12 +84,14 @@ object WidgetPageStore {
      * Records the page AND the block on it. [blockKey] null clears the block,
      * which is right for a rebind: the old station's block means nothing here.
      */
-    fun setPage(context: Context, appWidgetId: Int, page: Int, blockKey: String? = null) {
+    fun setPage(context: Context, appWidgetId: Int, page: Int, blockKey: String? = null, steppedAtMs: Long? = null) {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
         prefs(context).edit().apply {
             putInt(keyFor(appWidgetId), page)
             if (blockKey.isNullOrBlank()) remove(blockKeyFor(appWidgetId))
             else putString(blockKeyFor(appWidgetId), blockKey)
+            if (steppedAtMs == null) remove(steppedAtKeyFor(appWidgetId))
+            else putLong(steppedAtKeyFor(appWidgetId), steppedAtMs)
         }.apply()
     }
 
@@ -87,7 +102,7 @@ object WidgetPageStore {
     fun forget(context: Context, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         prefs(context).edit().apply {
-            appWidgetIds.forEach { remove(keyFor(it)); remove(blockKeyFor(it)) }
+            appWidgetIds.forEach { remove(keyFor(it)); remove(blockKeyFor(it)); remove(steppedAtKeyFor(it)) }
         }.apply()
     }
 }

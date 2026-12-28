@@ -328,7 +328,24 @@ data class PredictionsPayload(
      */
     val name: String = "",
     /** Last update time. Defaulted for the same reason as [name]. */
-    val lut: String = ""
+    val lut: String = "",
+    /**
+     * National Rail station messages (Darwin NRCC), HTML already stripped by
+     * the backend. Empty on every TfL payload.
+     */
+    val messages: List<StationMessage> = emptyList(),
+    /**
+     * National Rail: every train due before this (ISO) is in the payload. Null
+     * when the list was cut short, and on every TfL payload. See
+     * [com.stationly.core.util.RailQuiet].
+     */
+    val coversUntil: String? = null,
+    /**
+     * National Rail: true on a push cut down to fit FCM (Syncer `RailFcmTrim`):
+     * no stops, maybe fewer trains. It refreshes the head of the board this
+     * device holds; it is never the whole board. Absent everywhere else.
+     */
+    val trimmed: Boolean? = null,
 )
 
 /**
@@ -379,6 +396,36 @@ data class PredictionItem(
      * train costs a glance, hiding the needed one costs the journey.
      */
     val viaKey: String? = null,
+
+    // ── National Rail (backend docs/national-rail/CONTRACT.md §4) ──────────
+    // All absent on TfL predictions. Additive and defaulted, so a TfL payload
+    // decodes exactly as before. `eta` above is still the time the train is
+    // expected to LEAVE (the expected time, else the scheduled one).
+    /** Scheduled departure, ISO UTC. Rail boards sort and display by this. */
+    val std: String? = null,
+    /** ON_TIME, EXPECTED, DELAYED, CANCELLED or NO_REPORT. */
+    val status: String? = null,
+    /** Expected departure, ISO UTC, only when Darwin gave a time. */
+    val expected: String? = null,
+    /** Darwin marked the estimate as uncertain (a trailing `*`). */
+    val uncertain: Boolean? = null,
+    /** Cancellation reason when cancelled, else the delay reason. */
+    val reason: String? = null,
+    val operator: String? = null,
+    val operatorCode: String? = null,
+    val coaches: Int? = null,
+    /** "bus" or "ferry"; absent for a train. */
+    val serviceType: String? = null,
+    /** Station ids of every later stop, all portions of a splitting train. */
+    val callsAt: List<String>? = null,
+    /** Each end of a splitting train; absent when it has one destination. */
+    val destinations: List<RailDestination>? = null,
+    /** "elizabeth-line" or "overground" when the operator is that TfL service. */
+    val lineHint: String? = null,
+    val circular: Boolean? = null,
+    val serviceId: String? = null,
+    /** Every later stop with its times. The FCM copy leaves it out to stay small. */
+    val stops: List<RailStop>? = null,
 )
 
 /**
@@ -491,6 +538,12 @@ data class PredictionDisplay(
      * they queried. Defaulted so no existing construction site changes.
      */
     val lineShort: String = "",
+    /**
+     * National Rail detail for this departure; null on every TfL row. Persisted
+     * as JSON in `PredictionEntity.rail`, rendered by
+     * [com.stationly.core.util.RailBoard].
+     */
+    val rail: RailInfo? = null,
 )
 
 /**

@@ -1,0 +1,14 @@
+-- Schema version 4 → 5: how far ahead a National Rail board is complete.
+--
+-- `SyncStatusEntity` gains `coversUntil` (epoch ms): every train due before it
+-- is on the board. It is what lets a rail board at night say "No more trains
+-- tonight" and not merely stop. Null on TfL boards, and on a busy rail board,
+-- whose list is cut short.
+--
+-- The key does not change, so a plain ALTER: every row and its "X ago" stamp
+-- stay, and the next sync fills the column in.
+--
+-- Not folded into `3.sqm`, though neither has shipped: staging phones already
+-- hold a version 4 database, and would never run a changed `3.sqm`.
+
+ALTER TABLE SyncStatusEntity ADD COLUMN coversUntil INTEGER;
