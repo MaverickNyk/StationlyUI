@@ -1094,8 +1094,13 @@ struct PlatformPagerHeader: View {
                                 .resizable()
                                 .scaledToFit()
                                 .foregroundColor(WidgetTheme.amber)
-                                .frame(width: min(mark.width(for: m.platform), small ? 64 : RailMarkProvider.mostWidth),
-                                       height: mark.height(for: m.platform))
+                                // At most its own width (64 pt on a small
+                                // widget), and smaller where the dots and an
+                                // iPhone SE's narrower widget leave less: a
+                                // fixed width pushed them out (PR #126
+                                // re-review). It keeps its shape as it shrinks.
+                                .frame(maxWidth: min(mark.width(for: m.platform), small ? 64 : RailMarkProvider.mostWidth),
+                                       maxHeight: mark.height(for: m.platform))
                                 .accessibilityLabel(variants.first ?? "")
                         } else {
                             HeaderLadder(variants: variants, size: m.platform)

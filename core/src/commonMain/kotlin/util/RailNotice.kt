@@ -147,7 +147,7 @@ object RailNotice {
                 MONTH_DAY.findAll(s).map { it to dateNear(it.groupValues[2], it.groupValues[1], today) }
             ).toList()
         val known = dates.mapNotNull { it.second }
-        if (known.size >= 2 && isSpan(s, dates) && known.minOf { it } <= today && today <= known.maxOf { it }) return Day.TODAY
+        if (spans(s, dates).any { today in it }) return Day.TODAY
         // Weekdays alone only where no date pins the week: "from Saturday 26
         // December until Monday 28 December" is not today a week later.
         if (known.isEmpty()) WEEKDAY_SPAN.find(s)?.let { span ->
@@ -183,22 +183,25 @@ object RailNotice {
     }
 
     /**
-     * Whether the dates in [s] are a span ("from 20 December until 4 January",
+     * The spans of days [s] names ("from 20 December until 4 January",
      * "between Saturday 26 December and Monday 28 December", "26 to 28
-     * December") rather than days apart: "on Saturday 26 December and Monday
+     * December"), as opposed to days apart: "on Saturday 26 December and Monday
      * 28 December" names two days and not the Sunday between, and "on Friday 25
      * December; services resume on Sunday 27 December" names a closed day and
-     * the day back (PR #126 review). Read from the words between the first and
-     * last dates in the sentence.
+     * the day back (PR #126 review). Each pair of neighbouring dates is read
+     * from the words between them, so a third date elsewhere in the sentence
+     * ("… until 28 December (next closure 4 January)") neither hides a span nor
+     * stretches it (PR #126 re-review).
      */
-    private fun isSpan(s: String, dates: List<Pair<MatchResult, LocalDate?>>): Boolean {
-        val placed = dates.filter { it.second != null }.map { it.first }.sortedBy { it.range.first }
-        if (placed.size < 2) return false
-        val first = placed.first()
-        val gap = s.substring(first.range.last + 1, placed.last().range.first)
-        val joiner = WEEKDAY.replace(gap, " ").replace(Regex("[,\\s]+"), " ").trim().lowercase()
-        if (joiner in SPAN_WORDS) return true
-        return joiner == "and" && SPAN_OPEN.containsMatchIn(s.substring(0, first.range.first))
+    private fun spans(s: String, dates: List<Pair<MatchResult, LocalDate?>>): List<ClosedRange<LocalDate>> {
+        val placed = dates.mapNotNull { (m, d) -> d?.let { m to it } }.sortedBy { it.first.range.first }
+        return placed.zipWithNext().mapNotNull { (a, b) ->
+            val gap = s.substring(a.first.range.last + 1, b.first.range.first)
+            val joiner = WEEKDAY.replace(gap, " ").replace(Regex("[,\\s]+"), " ").trim().lowercase()
+            val span = joiner in SPAN_WORDS ||
+                (joiner == "and" && SPAN_OPEN.containsMatchIn(s.substring(0, a.first.range.first)))
+            if (span && a.second <= b.second) a.second..b.second else null
+        }
     }
 
     private val SPAN_WORDS = setOf("until", "till", "to", "through", "thru", "-", "–", "up to and including")

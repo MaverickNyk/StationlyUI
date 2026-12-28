@@ -126,4 +126,16 @@ class RailNoticeTest {
         val resume = "No service on Friday 25 December; services resume on Sunday 27 December."
         assertNull(RailNotice.service(listOf(resume), sunday))
     }
+
+    @Test
+    fun aSpanIsFoundAmongOtherDates() {
+        // PR #126 re-review: only the first and last dates were read, so a third
+        // date hid a real span, and a span with a later date ran on to that date.
+        val works = "No trains from 26 December until 28 December (next closure 4 January)."
+        assertEquals(works, RailNotice.service(listOf(works), LocalDate(2026, 12, 27)))
+        assertNull(RailNotice.service(listOf(works), LocalDate(2026, 12, 30)), "not the days up to the next closure")
+        val listed = "No trains on 24 December, or from 26 December until 28 December."
+        assertEquals(listed, RailNotice.service(listOf(listed), LocalDate(2026, 12, 27)))
+        assertNull(RailNotice.service(listOf(listed), christmas), "the day between the closures runs")
+    }
 }

@@ -109,7 +109,7 @@ export function coachCount(coaches) {
 
 /** How many of [trains] each company runs, by code: the tabs' counts. */
 export function countByCompany(trains) {
-    const n = {};
+    const n = Object.create(null); // no inherited keys: a code "toString" counts from 0
     for (const t of trains) if (t.operatorCode) n[t.operatorCode] = (n[t.operatorCode] || 0) + 1;
     return n;
 }

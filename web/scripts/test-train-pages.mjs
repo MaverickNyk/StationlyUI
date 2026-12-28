@@ -38,7 +38,11 @@ test('board: passed trains leave once the data is old, as on the apps (PR #126 r
 test('board: coach counts, tab counts and the clock take bad data quietly (PR #126 review)', () => {
     assert.equal(coachCount(8), 8);
     for (const bad of [0, -3, 2.5, '8', null, undefined, NaN]) assert.equal(coachCount(bad), 0, String(bad));
-    assert.deepEqual(countByCompany([{ operatorCode: 'TL' }, { operatorCode: 'TL' }, { operatorCode: 'SN' }, {}]), { TL: 2, SN: 1 });
+    assert.deepEqual({ ...countByCompany([{ operatorCode: 'TL' }, { operatorCode: 'TL' }, { operatorCode: 'SN' }, {}]) }, { TL: 2, SN: 1 });
+    // PR #126 re-review: a code that is also an object's own word counts from 0.
+    const odd = countByCompany([{ operatorCode: 'toString' }, { operatorCode: 'constructor' }, { operatorCode: 'toString' }]);
+    assert.equal(odd.toString, 2);
+    assert.equal(odd.constructor, 1);
     for (const bad of [null, undefined, '', 0, 'not a time']) assert.equal(clockOf(bad), '', String(bad));
     assert.equal(clockOf('2026-12-27T21:07:30Z'), '21:07');
     assert.equal(clockOf('2026-07-01T20:07:00Z'), '21:07', 'British Summer Time');
