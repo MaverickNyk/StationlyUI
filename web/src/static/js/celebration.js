@@ -14,6 +14,8 @@
  * - Strictly zero em dashes in code and copy.
  */
 
+import { wireShareButton } from './share.js';
+
 const CONFETTI_COLORS = [
     '#FFC819', // Stationly amber (weighted)
     '#FFC819',
@@ -181,6 +183,7 @@ export function showThankYouModal(thanks) {
             </div>
             <h2 id="thx-title" class="gradient-text"></h2>
             <p class="thx-note"></p>
+            <button type="button" class="thx-share" data-share-url="https://stationly.co.uk/" data-share-title="Stationly: live London departure boards on your home screen" hidden>Tell a friend about Stationly</button>
             <button type="button" class="thx-done">Close</button>
         </div>
     `;
@@ -189,6 +192,8 @@ export function showThankYouModal(thanks) {
     const note = overlay.querySelector('.thx-note');
     if (thanks?.note) note.textContent = thanks.note;
     else note.remove();
+
+    wireShareButton(overlay.querySelector('.thx-share'));
 
     document.body.appendChild(overlay);
     requestAnimationFrame(() => requestAnimationFrame(() => overlay.classList.add('is-open')));
@@ -200,7 +205,7 @@ export function showThankYouModal(thanks) {
         if (e.key === 'Escape') dismiss();
         if (e.key === 'Tab') {
             // Keep focus inside the dialog
-            const f = overlay.querySelectorAll('button');
+            const f = overlay.querySelectorAll('button:not([hidden])');
             const first = f[0];
             const last = f[f.length - 1];
             if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }

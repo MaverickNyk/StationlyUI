@@ -8,6 +8,11 @@
     --green: #4ADE80;
     --green-dim: rgba(74, 222, 128, 0.12);
 
+    /* Service status: the same green, amber and red on every page */
+    --tone-green: var(--green);
+    --tone-amber: var(--amber);
+    --tone-red: #FF5C63;
+
     /* Backgrounds */
     --bg-dark: #080D1A;
     --bg-darker: #040810;

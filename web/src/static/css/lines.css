@@ -353,6 +353,11 @@
     grid-template-columns: repeat(auto-fill, minmax(min(265px, 100%), 1fr));
     gap: 0.85rem;
 }
+.line-grid-detailed .line-card-link { height: 100%; }
+@media (min-width: 1200px) {
+    /* four columns here: a card left alone on the last row takes the whole row */
+    .line-grid-detailed > li:last-child:nth-child(4n + 1) { grid-column: 1 / -1; }
+}
 
 .line-card-link {
     --card-line: var(--primary);

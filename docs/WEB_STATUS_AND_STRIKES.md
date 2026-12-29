@@ -131,6 +131,17 @@ its source with the "last updated" time.
 - **Line colours** come from the API (`LinePaletteService.darkHex`). The static
   line grid uses the same values, written into the HTML.
 
+- **"London right now" on the home page**: names and links are in `index.html`,
+  `js/home-status.js` adds the status. Overground is one row for its six lines.
+- **Night Tube page**: the banner answers "is it running tonight?" from the date
+  (`js/night-tube.js`, tests in `scripts/test-night-tube.mjs`). Christmas and New
+  Year exceptions are a list in that file: check them against TfL each December.
+- **Line page titles** lead with "status today", the words people search for. The
+  live panel is headed "Is the ... line running?" and answers it.
+- **Support and share card** (`.keep-free-page`): one per page, in the HTML. The
+  share button is `js/share.js`: any `<button data-share hidden>` works, and it
+  shares the page's canonical link.
+
 ## Owner steps before or at launch
 
 0. See "Going to production" below for the full order. In short:

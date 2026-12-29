@@ -161,6 +161,22 @@
             </div>
         </section>
 
+        <!-- Support and share: js/share.js runs the button -->
+        <section class="line-section" aria-labelledby="keep-free-heading">
+            <div class="container">
+                <div class="keep-free keep-free-page">
+                    <div>
+                        <h2 id="keep-free-heading">Did this save you a wasted trip?</h2>
+                        <p>Stationly is free, with no ads. You can chip in towards the servers, or send this page to someone who travels with you.</p>
+                    </div>
+                    <div class="keep-free-buttons">
+                        <button type="button" class="keep-free-share" data-share hidden>Share this page</button>
+                        <a href="/support/" class="keep-free-cta">Support Stationly</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section class="line-section" aria-labelledby="monitored-lines-heading">
             <div class="container">
                 <div class="line-directory-head">
@@ -212,7 +228,6 @@
                             </div>
                         </a>
                     </div>
-                    <p class="hero-support-note">Free for everyone, thanks to the people who <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
                 </div>
             </div>
         </section>
@@ -267,7 +282,6 @@
     <!-- Footer -->
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -293,6 +307,7 @@
     </footer>
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
     <script>
         function toggleFaq(btn) {
             var item = btn.parentElement, isOpen = item.classList.contains('open');

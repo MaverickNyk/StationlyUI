@@ -88,7 +88,7 @@ function updateHeroStatusPanel(main, lines, updatedAt) {
         if (body) {
             body.textContent = disruptedOg.length > 0
                 ? disruptedOg.map((l) => `${l.name}: ${l.reason || l.displayStatus}`).join(' ')
-                : `Good service on all ${matches.length} London Overground lines right now.`;
+                : `Yes. Good service on all ${matches.length} London Overground lines right now.`;
         }
         return;
     }
@@ -98,12 +98,12 @@ function updateHeroStatusPanel(main, lines, updatedAt) {
         // no reason must not read "no delays".
         if (worst.id === 'tram') {
             body.textContent = worst.tone === 'green'
-                ? 'No delays or closures reported on London Trams right now.'
+                ? 'Yes. London Trams are running with no delays or closures reported.'
                 : (worst.reason || `${worst.displayStatus} on London Trams. See TfL for details.`);
         } else {
             const lineName = /\bline$/i.test(worst.name) || worst.name === 'DLR' ? worst.name : `${worst.name} line`;
             if (worst.tone === 'green') {
-                body.textContent = `No delays or closures reported on the ${lineName} right now.`;
+                body.textContent = `Yes. The ${lineName} is running with no delays or closures reported.`;
             } else {
                 body.textContent = worst.reason || `${worst.displayStatus} on the ${lineName}. See TfL for details.`;
             }
@@ -117,21 +117,22 @@ function showUnavailable(main) {
     if (!panel || main.getAttribute('data-line-slug') === 'london-buses') return;
     const label = panel.querySelector('[data-status-label]');
     const body = panel.querySelector('.line-status-panel-body');
+    const pill = panel.querySelector('.status-pill');
+    if (pill) pill.className = 'status-pill status-pill-amber';
+    panel.querySelectorAll('.line-overground-row').forEach((row) => row.remove());
     if (label) label.textContent = 'Unavailable';
     if (body) {
         body.innerHTML = 'Live status could not be loaded. <a href="https://tfl.gov.uk/tube-dlr-overground/status/" target="_blank" rel="noopener noreferrer">Check TfL status</a>.';
     }
 }
 
-async function enhanceLinePages() {
-    const main = document.querySelector('main[data-line-slug]');
-    if (main && main.getAttribute('data-line-slug') === 'london-buses') {
-        updateHeroStatusPanel(main, [], null);
-    }
+const main = document.querySelector('main[data-line-slug]');
 
+async function refresh() {
     const data = await fetchPublicJson('/api/v1/web/lines/status');
     if (!data || !Array.isArray(data.lines)) {
         showUnavailable(main);
+        document.querySelectorAll('.line-live-chip').forEach((chip) => chip.remove());
         return;
     }
 
@@ -151,7 +152,7 @@ async function enhanceLinePages() {
 
         const worst = matches.sort((a, b) => TONE_PRIORITY[b.tone] - TONE_PRIORITY[a.tone] || a.rank - b.rank)[0];
         const textWrap = card.querySelector('.line-card-text');
-        if (card.querySelector('.line-live-chip')) return;
+        card.querySelector('.line-live-chip')?.remove();
 
         const chip = document.createElement('span');
         chip.className = `line-live-chip line-live-chip-${worst.tone}`;
@@ -172,4 +173,10 @@ async function enhanceLinePages() {
     });
 }
 
-enhanceLinePages();
+// The bus page has its own checker, wired once.
+if (main?.getAttribute('data-line-slug') === 'london-buses') updateHeroStatusPanel(main, [], null);
+
+// "Yes, it is running" must not outlive the status it came from.
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 60_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
