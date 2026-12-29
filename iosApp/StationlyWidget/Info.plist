@@ -29,5 +29,10 @@
 	<string>$(STATIONLY_APP_GROUP)</string>
 	<key>StationlyUrlScheme</key>
 	<string>$(STATIONLY_URL_SCHEME)</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>board_regular.ttf</string>
+		<string>board_bold.ttf</string>
+	</array>
 </dict>
 </plist>

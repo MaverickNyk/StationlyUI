@@ -191,7 +191,7 @@ data class NotificationPolicy(
                 recoveredBody = "Easing off. Earlier: {previous}.",
                 recoveredBodyGood = "Back to normal. Earlier: {previous}.",
                 muteAction = "Mute for 12 hours",
-                levelSevere = "Only severe delays and suspensions on your lines. Quiet overnight.",
+                levelSevere = "Only severe delays and suspensions on your TfL lines. Quiet overnight.",
                 levelAll = "Minor delays and part closures too. Quiet overnight.",
                 levelOff = "No line alerts. Your boards still show every change.",
             ),

@@ -1,5 +1,8 @@
 package com.stationly.app.ui.profile
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import kotlinx.datetime.toLocalDateTime
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -18,7 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Email
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Info
@@ -35,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -98,6 +100,10 @@ private const val APP_STORE_URL = "itms-apps://apps.apple.com/app/id6799715716?a
 private const val PLAY_STORE_URL = "market://details?id=com.stationly.mobile"
 private const val PLAY_STORE_WEB_URL = "https://play.google.com/store/apps/details?id=com.stationly.mobile"
 
+/** The year now, for the credits' Crown copyright line. */
+private fun aboutYear(): Int =
+    kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault()).year
+
 private val ProfileAboutFallback: List<SduiAppComponent> = listOf(
     SduiAppComponent.Card(
         id = "about_info",
@@ -122,7 +128,8 @@ private val ProfileAboutFallback: List<SduiAppComponent> = listOf(
     ),
     SduiAppComponent.Card(
         id = "acknowledgements",
-        body = "Powered by TfL Open Data. Contains OS data \u00a9 Crown copyright and database rights 2025. Neither TfL nor the UK Government endorse this app.",
+        // This year, as the served credits say it (sduiService getAboutLayout).
+        body = "Powered by TfL Open Data. Contains OS data \u00a9 Crown copyright and database rights ${aboutYear()}. Neither TfL nor the UK Government endorse this app.",
         style = "subtle"
     ),
 )
@@ -170,7 +177,7 @@ fun ProfileScreen(
                         onClick = onNavigateBack,
                         modifier = Modifier.testTag(TestTags.Profile.BACK).padding(8.dp).size(40.dp).background(White08, CircleShape)
                     ) {
-                        Icon(Icons.Rounded.ArrowBackIosNew, "Back", tint = White90, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = White90, modifier = Modifier.size(24.dp))
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent)
@@ -443,7 +450,7 @@ private fun ProfileHeaderCard(
             // sign-ins fall back to the first-letter monogram (blank while the
             // identity keys are still resolving — never an "U"-for-User).
             Box(contentAlignment = Alignment.Center) {
-                Box(Modifier.size(96.dp).border(2.5.dp, Brush.linearGradient(listOf(Amber, Amber.copy(0.3f))), CircleShape))
+                Box(Modifier.size(96.dp).border(2.5.dp, Amber, CircleShape))
                 if (photoUrl != null) {
                     coil3.compose.AsyncImage(
                         model = photoUrl,
@@ -572,8 +579,13 @@ private fun AboutCard(card: SduiAppComponent.Card) {
                     // alive, and this sits inside a list item that recomposes
                     // with the rest of the About card.
                     val version = remember { com.stationly.core.platform.Platform.appVersion() }
+                    // National Rail beside TfL while rail is on for this app
+                    // (nationalRail.enabled), as the served About line then
+                    // names it too.
+                    val flags by com.stationly.core.config.FeatureFlags.on.collectAsState()
                     InfoChip("v$version")
                     InfoChip("TfL Powered")
+                    if (com.stationly.core.config.FeatureFlags.NATIONAL_RAIL in flags) InfoChip("National Rail")
                     InfoChip("Made in London")
                 }
             }

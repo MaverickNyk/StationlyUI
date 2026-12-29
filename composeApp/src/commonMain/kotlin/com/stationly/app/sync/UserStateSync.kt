@@ -182,6 +182,7 @@ object UserStateSync {
         UserSettings.reset()
         repository.reset()
         clearDreamSettings()
+        com.stationly.app.ui.common.RailNearby.forget()
     }
 
     /**
@@ -208,6 +209,7 @@ object UserStateSync {
         UserSettings.forgetAccount(uid)
         repository.reset()
         clearDreamSettings()
+        com.stationly.app.ui.common.RailNearby.forget()
     }
 
     /**

@@ -3,12 +3,6 @@
    Flat dark surfaces, solid headings, crisp TfL status indicators.
    ═══════════════════════════════════════════════════════════════ */
 
-.status-page {
-    --tone-green: var(--green);
-    --tone-amber: var(--amber);
-    --tone-red: #FF5C63;
-}
-
 .status-hero {
     background: rgba(255, 255, 255, 0.02);
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -316,7 +310,21 @@
     grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
     gap: 0.75rem;
 }
+.bus-checker-results:empty { margin-top: 0; }
+.bus-checker:last-child { margin-bottom: 0; }
 
+.status-tab-count {
+    min-width: 1.25rem;
+    padding: 0 0.3rem;
+    border-radius: 6px;
+    background: rgba(221, 44, 51, 0.18);
+    color: var(--tone-red);
+    font-size: 0.74rem;
+    font-weight: 700;
+    line-height: 1.25rem;
+    text-align: center;
+}
+.status-tab-count[data-tone="amber"] { background: rgba(245, 166, 35, 0.14); color: var(--tone-amber); }
 .status-tab:hover {
     color: white;
     background: rgba(255, 255, 255, 0.05);
@@ -372,10 +380,12 @@
     margin: 0;
 }
 
+/* js/pack-cards.js then moves each card into the shortest column. */
 .status-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
     gap: 0.85rem;
+    align-items: start;
 }
 
 .status-card {
@@ -450,12 +460,12 @@ a.status-card-name:hover {
 
 .status-pill-amber {
     background: rgba(245, 166, 35, 0.14);
-    color: #FFD27A;
+    color: var(--tone-amber);
 }
 
 .status-pill-red {
     background: rgba(221, 44, 51, 0.18);
-    color: #FF8E93;
+    color: var(--tone-red);
 }
 
 .status-pill-dot {
@@ -466,6 +476,7 @@ a.status-card-name:hover {
 }
 
 .status-card-reason {
+    max-width: 80ch;
     margin: 0;
     font-size: 0.89rem;
     line-height: 1.6;
@@ -538,7 +549,19 @@ a.status-card-name:hover {
     display: grid;
     grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
     gap: 1.5rem;
-    align-items: start;
+    align-items: stretch;
+}
+.strikes-grid > div > :last-child { flex: 1; }   /* both columns end level */
+.strikes-promo { margin-top: 1.5rem; }
+
+/* Night Tube: the line list runs full width, with the two side cards in a row below. */
+@media (min-width: 901px) {
+    .strikes-grid-wide { grid-template-columns: minmax(0, 1fr); }
+    .strikes-grid-wide > article { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 2rem; }
+    .strikes-grid-wide > article > h2 { grid-column: 1 / -1; margin-bottom: 0; }
+    .strikes-grid-wide > article > .strikes-section { margin: 0; padding: 0; border: 0; }
+    .strikes-grid-wide > div { flex-direction: row !important; }
+    .strikes-grid-wide > div > * { flex: 1; }
 }
 
 .strikes-card {
@@ -822,8 +845,8 @@ a.status-card-name:hover {
 }
 
 .line-live-chip-green { color: var(--tone-green); }
-.line-live-chip-amber { color: #FFD27A; }
-.line-live-chip-red   { color: #FF8E93; }
+.line-live-chip-amber { color: var(--tone-amber); }
+.line-live-chip-red   { color: var(--tone-red); }
 
 .line-board-live[data-tone="amber"] { color: var(--amber); }
 .line-board-live[data-tone="red"]   { color: #FF5C63; }

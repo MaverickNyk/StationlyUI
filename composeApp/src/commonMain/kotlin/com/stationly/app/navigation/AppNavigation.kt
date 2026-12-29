@@ -153,6 +153,12 @@ fun AppNavigation(
      */
     var pendingFocusLine by remember { mutableStateOf<String?>(null) }
 
+    /** A mode the picker should open on, past the mode step: the National Rail banner's "Add a train station". */
+    var pendingStartMode by remember { mutableStateOf<String?>(null) }
+
+    /** A station the picker should open on, with [pendingStartMode]: one of the banner's nearby train stations. */
+    var pendingStartStation by remember { mutableStateOf<com.stationly.core.model.sdui.SduiDropdownOption?>(null) }
+
     /**
      * Navigate, but only from the screen that asked.
      *
@@ -318,6 +324,22 @@ fun AppNavigation(
                 onNavigateToSelection = {
                     pendingEditStation = null
                     pendingFocusLine = null
+                    pendingStartMode = null
+                    pendingStartStation = null
+                    navigateFrom("summary", "selection")
+                },
+                onAddRailStation = {
+                    pendingEditStation = null
+                    pendingFocusLine = null
+                    pendingStartMode = com.stationly.core.model.RailMode.ID
+                    pendingStartStation = null
+                    navigateFrom("summary", "selection")
+                },
+                onAddRailStationAt = { station ->
+                    pendingEditStation = null
+                    pendingFocusLine = null
+                    pendingStartMode = com.stationly.core.model.RailMode.ID
+                    pendingStartStation = station
                     navigateFrom("summary", "selection")
                 },
                 onOpenStationSettings = { stationId, mode, stationName ->
@@ -390,8 +412,13 @@ fun AppNavigation(
                     mode = mode,
                     // Bound to THIS station: the row is on its screen, so the
                     // station never has to be chosen again.
-                    onAddWidget = onAddWidgetForStation?.let { add -> { add(stationId) } },
+                    // A rail board only where the widget can draw rail
+                    // (railWidgetSupported): both platforms', today.
+                    onAddWidget = onAddWidgetForStation
+                        ?.takeIf { widgetCanShow(mode) }
+                        ?.let { add -> { add(stationId) } },
                     onOpenWidgetSettings = onOpenWidgetSettingsForStation
+                        ?.takeIf { widgetCanShow(mode) }
                         ?.let { open -> { open(stationId) } },
                     // Straight off the store the placement probe keeps current,
                     // so the row knows whether this station already has a widget
@@ -419,6 +446,8 @@ fun AppNavigation(
                     onEditLines = { line ->
                         pendingEditStation = target
                         pendingFocusLine = line
+                        pendingStartMode = null
+                        pendingStartStation = null
                         navigateFrom("station/settings", "selection")
                     },
                 )
@@ -429,6 +458,8 @@ fun AppNavigation(
             SelectionScreen(
                 editStation = pendingEditStation,
                 focusLine = pendingFocusLine,
+                startMode = pendingStartMode,
+                startStation = pendingStartStation,
                 onNavigateToSummary = {
                     // Saving REBUILDS the summary destination (`popUpTo …
                     // inclusive`), which throws away its pager page and scroll
@@ -481,3 +512,7 @@ fun AppNavigation(
         }
     }
 }
+
+/** Whether this platform's widget can show a board of this mode (National Rail needs [railWidgetSupported]). */
+internal fun widgetCanShow(mode: String?): Boolean =
+    !com.stationly.core.model.RailMode.isRail(mode) || com.stationly.app.platform.railWidgetSupported

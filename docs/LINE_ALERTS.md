@@ -111,7 +111,7 @@ with `"push": true`.
 | `notify.copy.recoveredBody` | Easing off. Earlier: {previous}. | Recovery body, still some disruption |
 | `notify.copy.recoveredBodyGood` | Back to normal. Earlier: {previous}. | Recovery body, Good Service |
 | `notify.copy.muteAction` | Mute for 12 hours | Mute button; keep in step with notify.line.muteMs |
-| `notify.copy.levelSevere` | Only severe delays and suspensions on your lines. Quiet overnight. | Caption under Severe |
+| `notify.copy.levelSevere` | Only severe delays and suspensions on your TfL lines. Quiet overnight. | Caption under Severe |
 | `notify.copy.levelAll` | Minor delays and part closures too. Quiet overnight. | Caption under All |
 | `notify.copy.levelOff` | No line alerts. Your boards still show every change. | Caption under Off |
 

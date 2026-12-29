@@ -144,7 +144,7 @@ class NotificationPolicyTest {
                 "notify.copy.recoveredBody" to "Easing off. Earlier: {previous}.",
                 "notify.copy.recoveredBodyGood" to "Back to normal. Earlier: {previous}.",
                 "notify.copy.muteAction" to "Mute for 12 hours",
-                "notify.copy.levelSevere" to "Only severe delays and suspensions on your lines. Quiet overnight.",
+                "notify.copy.levelSevere" to "Only severe delays and suspensions on your TfL lines. Quiet overnight.",
                 "notify.copy.levelAll" to "Minor delays and part closures too. Quiet overnight.",
                 "notify.copy.levelOff" to "No line alerts. Your boards still show every change.",
         )

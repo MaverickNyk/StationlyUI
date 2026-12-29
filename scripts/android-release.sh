@@ -119,7 +119,7 @@ echo "╔═══════════════════════�
 printf "║  %s  →  Play bundle (.aab), NOTHING uploaded\n" "$(tr '[:lower:]' '[:upper:]' <<< "$ENVIRONMENT")"
 echo "╟──────────────────────────────────────────────────────────────────"
 printf "║  package       %s\n" "$EXPECT_PACKAGE"
-printf "║  version       2.0 (code %s)\n" "$VERSION_CODE"
+printf "║  version       %s (code %s)\n" "$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' android/app/build.gradle.kts | awk 'NR==1')" "$VERSION_CODE"
 printf "║  backend       api.stationly.co.uk\n"
 printf "║  firebase      %s\n" "$EXPECT_FIREBASE"
 printf "║  source        %s @ %s%s\n" "$BRANCH" "$COMMIT" "$([[ -n "$DIRTY" ]] && echo '  (DIRTY)')"

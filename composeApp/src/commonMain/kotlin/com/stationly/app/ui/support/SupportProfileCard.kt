@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.stationly.app.testing.TestTags
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -108,8 +107,7 @@ fun SupportProfileCard(
 private fun SupportCardShell(
     borderAlpha: Float,
     borderWidth: Dp,
-    washFrom: Float,
-    washTo: Float,
+    wash: Float,
     testTag: String,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -124,11 +122,7 @@ private fun SupportCardShell(
             Box(
                 Modifier
                     .matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(t.primary.copy(alpha = washFrom), t.primary.copy(alpha = washTo)),
-                        ),
-                    ),
+                    .background(t.primary.copy(alpha = wash)),
             )
             Column(Modifier.fillMaxWidth().padding(18.dp), content = content)
         }
@@ -144,7 +138,7 @@ private fun SupportAskCard(
 ) {
     val t = LocalThemeTokens.current
     SupportCardShell(
-        borderAlpha = 0.28f, borderWidth = 1.dp, washFrom = 0.10f, washTo = 0f,
+        borderAlpha = 0.28f, borderWidth = 1.dp, wash = 0.05f,
         testTag = TestTags.Profile.SUPPORT_CARD_ASK,
     ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,7 +220,7 @@ private fun SupporterStateCard(
 ) {
     val t = LocalThemeTokens.current
     SupportCardShell(
-        borderAlpha = 0.55f, borderWidth = 1.5.dp, washFrom = 0.22f, washTo = 0.06f,
+        borderAlpha = 0.55f, borderWidth = 1.5.dp, wash = 0.12f,
         testTag = TestTags.Profile.SUPPORT_CARD_SUPPORTER,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

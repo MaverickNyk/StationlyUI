@@ -6,6 +6,8 @@ import {
     lineWebHref,
     wireBusChecker,
 } from './web-status-api.js';
+import { packStatusCards } from './pack-cards.js';
+import { nightTubeTonight } from './night-tube.js';
 
 const TONE_PRIORITY = { red: 2, amber: 1, green: 0 };
 
@@ -127,7 +129,25 @@ async function refresh() {
                 <h2 class="status-group-title" style="margin-top:0;">Disrupted or altered right now</h2>
                 <div class="status-grid">${disrupted.map(renderCard).join('')}</div>
             `;
+            packStatusCards(gridEl);
         }
+        return;
+    }
+
+    if (hubMode === 'night-tube') {
+        // The question people arrive with is about tonight; the lines follow it.
+        const windows = strikesData?.available && Array.isArray(strikesData.windows) ? strikesData.windows : null;
+        const tonight = nightTubeTonight(new Date(), windows, { tone: worstTone, disrupted: disrupted.length, total: sorted.length });
+        setBanner(
+            tonight.tone,
+            tonight.headline,
+            disrupted.length === 0
+                ? `Good service on all ${sorted.length} Night Tube and Night Overground lines right now.`
+                : `Right now: ${disrupted.map((l) => `${l.name} (${l.displayStatus})`).join(', ')}.`,
+            updatedIso,
+        );
+        gridEl.innerHTML = `<div class="status-grid">${sorted.map(renderCard).join('')}</div>`;
+        packStatusCards(gridEl);
         return;
     }
 
@@ -151,6 +171,7 @@ async function refresh() {
     }
 
     gridEl.innerHTML = `<div class="status-grid">${sorted.map(renderCard).join('')}</div>`;
+    packStatusCards(gridEl);
 }
 
 wireBusChecker(document.getElementById('hub-bus-checker'));

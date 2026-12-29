@@ -228,6 +228,20 @@ object MultiLineBoardProcessor {
              * leave it dimming nothing.
              */
             val departed: Boolean = false,
+            /**
+             * The National Rail train this row is, on a board built by
+             * [RailPages]; null on every TfL row. A surface that knows rail
+             * draws a clock row from it. [linePrefix] and [eta] carry the time
+             * and status as plain text for one that does not.
+             */
+            val rail: RailRow? = null,
+            /**
+             * Which train this is on its platform, "1" for the next one, as an
+             * Underground platform sign numbers its lines. 0 draws none: a bus
+             * (its stop's sign leads with the route), a train that has gone, a
+             * padding row, or the numbers switched off ([BoardPolicy.rowNumbers]).
+             */
+            val number: Int = 0,
         ) : Row()
     }
 
@@ -839,7 +853,9 @@ object MultiLineBoardProcessor {
 
             val shown =
                 if (rowCap > 0) group.departures.take(rowCap) else group.departures
+            var number = 0
             shown.forEach { departure ->
+                val gone = BoardTicker.isGone(departure.prediction, policy)
                 rows.add(
                     Row.Departure(
                         linePrefix = if (group.showsLinePrefix) {
@@ -847,7 +863,8 @@ object MultiLineBoardProcessor {
                         } else "",
                         destination = departure.prediction.destination,
                         eta = departure.prediction.eta,
-                        departed = BoardTicker.isGone(departure.prediction, policy),
+                        departed = gone,
+                        number = if (gone || group.isBus || !policy.rowNumbers) 0 else ++number,
                     )
                 )
                 departureCount++

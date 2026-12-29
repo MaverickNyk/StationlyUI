@@ -157,6 +157,50 @@ object BoardLinePlan {
         }
     }
 
+    /** The most lines past its screen's usual number that a [listPages] board asks for. */
+    const val LIST_EXTRA = 2
+
+    /**
+     * The pages of a board that is one list seen several ways (National Rail:
+     * every train, then each company's). A heading to a page, never two sharing
+     * one, with as many of its trains as [budget] lines hold and the rest unlit.
+     */
+    fun listPages(pages: List<Platform>, budget: Int): List<List<Slot>> {
+        val lines = budget.coerceAtLeast(1)
+        return pages.indices.filter { pages[it].trains > 0 }.map { i ->
+            val room = lines - (if (pages[i].named && lines > 1) 1 else 0)
+            val trains = minOf(pages[i].trains, room)
+            listOf(Slot(i, trains, room - trains))
+        }
+    }
+
+    /**
+     * The lines a [listPages] board wants: its longest page, up to [LIST_EXTRA]
+     * over its screen's usual number ([base]). A page there is the whole list
+     * rather than a platform's next few trains, so it is worth a little more of
+     * the screen, and never all of it.
+     */
+    fun listNeed(pages: List<Platform>, base: Int): Int =
+        longest(pages).coerceIn(1 + PER_PLATFORM, base + LIST_EXTRA)
+
+    /**
+     * The lines it spends where it stands alone (One board; Clock and board's
+     * board): its longest page, never fewer than [base], within its space's
+     * [room] (0: not known) and the most its screen takes ([mostFor]). Alone,
+     * a busy station's list of real trains is worth the screen rather than a
+     * small sign in a dark one (owner, 2026-12-18: "without any space
+     * wasting"); a quiet station keeps [base], never padded out with unlit
+     * lines. Beside other boards it asks for [listNeed] and the layout shares
+     * the lines out.
+     */
+    fun listLines(pages: List<Platform>, base: Int, room: Int): Int = when {
+        room <= 0 -> base
+        else -> minOf(maxOf(base, longest(pages)), room, maxOf(base, mostFor(base)))
+    }
+
+    /** A page's heading and its trains, for the longest page. */
+    private fun longest(pages: List<Platform>): Int = pages.maxOfOrNull { (if (it.named) 1 else 0) + it.trains } ?: 0
+
     /** The lines a station wants: each platform's name and its next two trains. */
     fun need(platforms: List<Platform>): Int =
         platforms.filter { it.trains > 0 }.sumOf { (if (it.named) 1 else 0) + PER_PLATFORM }

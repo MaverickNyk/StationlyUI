@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const linePages = Object.fromEntries(readdirSync('src/static/lines', { withFileTypes: true })
     .filter((d) => d.isDirectory())
@@ -13,7 +13,7 @@ const trailingSlashRedirect = {
     name: 'trailing-slash-redirect',
     configureServer(server) {
         server.middlewares.use((req, res, next) => {
-            if (req.url === '/privacy' || req.url === '/terms' || req.url === '/support' || req.url === '/help' || req.url === '/developers' || req.url === '/lines' || req.url === '/status' || req.url === '/strikes' || req.url === '/strikes/dates' || req.url === '/strikes/alternatives' || req.url === '/strikes/travel-advice' || req.url === '/christmas' || req.url === '/airports' || req.url === '/night-tube' || req.url === '/weekend' || req.url === '/fares' || req.url === '/stations' || req.url === '/mobile/app/android' || req.url === '/mobile/app/ios') {
+            if (req.url === '/privacy' || req.url === '/terms' || req.url === '/support' || req.url === '/help' || req.url === '/developers' || req.url === '/lines' || req.url === '/status' || req.url === '/strikes' || req.url === '/strikes/dates' || req.url === '/strikes/alternatives' || req.url === '/strikes/travel-advice' || req.url === '/christmas' || req.url === '/airports' || req.url === '/night-tube' || req.url === '/weekend' || req.url === '/fares' || req.url === '/stations' || req.url === '/trains' || req.url === '/mobile/app/android' || req.url === '/mobile/app/ios') {
                 res.writeHead(301, { Location: req.url + '/' });
                 res.end();
                 return;
@@ -43,8 +43,39 @@ const trailingSlashRedirect = {
     }
 };
 
+/**
+ * Dev only: /trains/ and /trains/<slug>/ made on the fly from the same template
+ * and data as the build (scripts/train-pages.mjs), so `npm run dev` shows them.
+ */
+const trainPagesDev = {
+    name: 'train-pages-dev',
+    configureServer(server) {
+        server.middlewares.use(async (req, res, next) => {
+            const path = (req.url || '').split('?')[0];
+            const m = /^\/trains\/(?:([a-z0-9-]+)\/)?$/.exec(path);
+            if (!m || m[1] === '_station') return next();
+            try {
+                const lib = await import('./scripts/train-pages-lib.mjs');
+                const data = JSON.parse(readFileSync('src/data/rail-stations.json', 'utf8'));
+                let html;
+                if (!m[1]) {
+                    html = lib.hubPage(readFileSync('src/static/trains/index.html', 'utf8'), data);
+                } else {
+                    const station = data.stations.find((s) => s.slug === m[1]);
+                    if (!station) return next();
+                    html = lib.stationPage(readFileSync('src/static/trains/_station/index.html', 'utf8'), station, data);
+                }
+                res.setHeader('Content-Type', 'text/html; charset=utf-8');
+                res.end(await server.transformIndexHtml(path, html));
+            } catch (e) {
+                next(e);
+            }
+        });
+    }
+};
+
 export default defineConfig({
-    plugins: [trailingSlashRedirect],
+    plugins: [trailingSlashRedirect, trainPagesDev],
     root: 'src/static',
     build: {
         outDir: '../../build/dist',
@@ -73,6 +104,9 @@ export default defineConfig({
                 fares: 'src/static/fares/index.html',
                 stations: 'src/static/stations/index.html',
                 notFound: 'src/static/404.html',
+                // One template for every station: scripts/train-pages.mjs copies it after the build.
+                trains: 'src/static/trains/index.html',
+                trainsStation: 'src/static/trains/_station/index.html',
                 ...linePages,
                 ...stationPages,
             },

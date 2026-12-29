@@ -99,6 +99,28 @@ class DreamScreenSweepTest {
         }
     }
 
+    @Test
+    fun aBigBoardIsAsTallAsTheTwoBesideIt() {
+        // One big, two small, on its side: St Pancras (a few trains) big, Farringdon and Bicester small.
+        val layout = DreamLayouts.byId("big_two_small")
+        for ((name, size) in screens) for (font in fonts) {
+            val (sw, sh) = size
+            if (sw <= sh || !DreamFit.fits(layout, sw, sh, Distance.ARM, font)) continue
+            val ex = DreamFit.edgeDp(sw); val ey = DreamFit.edgeYDp(sh)
+            val w = sw - 2 * ex; val h = sh - 2 * ey
+            val gap = DreamFit.gapDp(Distance.ARM)
+            val rects = DreamFit.rects(layout.formFor(ScreenShape.of(w, h)), w, h, gap)
+            val ts = rects.indices.minOf { DreamFit.boardTextScale(rects[it], Distance.ARM, font) }
+            val needs = listOf(4, 14, 8)
+            val demands = rects.indices.associateWith { demandFor(needs[it], ts, font) }
+            val alloc = DreamFit.shareLines(rects.indices.associateWith { i -> rects[i].let { (it.y * 10).roundToInt() to (it.h * 10).roundToInt() } }, demands)
+            val line = demands.getValue(0).lineDp
+            val stack = alloc.getValue(1).second + gap + alloc.getValue(2).second
+            val big = alloc.getValue(0).second
+            assertTrue(big <= stack + 0.5f && stack - big < line + 1.5f, "$name font $font: big $big beside $stack (a line is $line)")
+        }
+    }
+
     private fun overlap(a: SpaceRect, b: SpaceRect): Boolean =
         a.x < b.x + b.w - 0.5f && b.x < a.x + a.w - 0.5f && a.y < b.y + b.h - 0.5f && b.y < a.y + a.h - 0.5f
 }

@@ -75,6 +75,22 @@ object StationlyAuth {
             path.endsWith("/support-money/verify-play") ||
             path.endsWith("/support-money/verify-iap")
 
+    /**
+     * Whether a request to [path] carries the sign-in token when there is one:
+     * every route that needs it ([needsUserToken]), and the three that answer
+     * everyone but work out the feature flags for the caller's account
+     * (backend `optionalUid`, owner 2026-12-25: a feature can be on for some
+     * accounts before everyone). home-config carries the `flag.*` keys,
+     * `/modes` decides the National Rail tile, About names National Rail where
+     * it is offered. The backend never answers 401 for a bad token on these;
+     * that caller just gets everyone's flags.
+     */
+    internal fun sendsUserToken(path: String): Boolean =
+        needsUserToken(path) ||
+            path.endsWith("/sdui/app/home-config") ||
+            path.endsWith("/api/v1/modes") ||
+            path.endsWith("/sdui/app/about")
+
     val Plugin = plugin(
         apiKey = { Platform.getApiKey() },
         identity = { clientIdentity() },
@@ -95,8 +111,9 @@ object StationlyAuth {
             // gate; see `clientIdentity`.
             request.headers.append("X-Stationly-Client", identity())
 
-            // LAYER 3: Firebase Auth (only where the backend asks for it)
-            if (needsUserToken(request.url.encodedPath)) {
+            // LAYER 3: Firebase Auth (where the backend asks for it, or reads it
+            // for the caller's own feature flags)
+            if (sendsUserToken(request.url.encodedPath)) {
                 val token = userToken()
                 if (token != null) {
                     request.headers.append(HttpHeaders.Authorization, "Bearer $token")

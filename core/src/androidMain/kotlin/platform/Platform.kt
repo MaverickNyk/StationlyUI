@@ -3,6 +3,7 @@ package com.stationly.core.platform
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.work.WorkManager
+import com.google.android.gms.tasks.Task
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.auth.FirebaseAuth
 import com.stationly.core.model.UserSelection
@@ -49,6 +50,12 @@ class AndroidWidgetManager(
         )
     }
 
+    // No setBoardText: an Android widget cannot draw in the app's own font.
+    // The launcher inflates RemoteViews in a restricted context, and TextView
+    // loads a font resource only when the context is not restricted, so an
+    // `@font` layout is silently drawn in the phone's face (tried on the Fold,
+    // 2026-12-27). The interface's default (nothing) stands.
+
     override suspend fun clearWidgetData() {
         val intent = android.content.Intent("com.stationly.mobile.ACTION_UPDATE_WIDGET")
         intent.setComponent(android.content.ComponentName(context.packageName, "com.stationly.mobile.widget.DepartureWidgetProvider"))
@@ -88,8 +95,9 @@ class AndroidNotificationManager(
 
     override suspend fun subscribeToTopics(topics: List<String>) {
         if (topics.isEmpty()) return
-        val added = topics.filter { subscribe(it) }
+        val (added, unanswered) = subscribe(topics)
         if (added.isNotEmpty()) writeLedger(readLedger() + added)
+        notePending(added = unanswered, settled = added)
     }
 
     override suspend fun unsubscribeFromTopics(topics: List<String>) {
@@ -98,8 +106,9 @@ class AndroidNotificationManager(
         // live subscription behind, and the ledger entry is the only thing that
         // will ever find it again — the next reconcile sees a topic no board
         // wants and retries. Forgetting it here is how a leak becomes permanent.
-        val removed = topics.filter { unsubscribe(it) }
+        val (removed, _) = unsubscribe(topics)
         if (removed.isNotEmpty()) writeLedger(readLedger() - removed.toSet())
+        notePending(added = emptyList(), settled = removed)
     }
 
     /**
@@ -115,16 +124,19 @@ class AndroidNotificationManager(
     override suspend fun reconcileTopics(desired: List<String>) {
         val ledger = readLedger()
         val plan = TopicLedger.plan(ledger, desired)
-        if (plan.isEmpty) return
+        // Asked for while unanswered, and no board wants them now (TopicLedger.stalePending).
+        val release = TopicLedger.stalePending(readPending(), desired) - plan.unsubscribe.toSet()
+        if (plan.isEmpty && release.isEmpty()) return
 
         android.util.Log.d(
             TAG,
-            "reconcile: +${plan.subscribe.size} -${plan.unsubscribe.size} " +
+            "reconcile: +${plan.subscribe.size} -${plan.unsubscribe.size} release ${release.size} " +
                 "(ledger ${ledger.size} → ${desired.distinct().size})",
         )
-        val added = plan.subscribe.filter { subscribe(it) }
-        val removed = plan.unsubscribe.filter { unsubscribe(it) }
+        val (added, unanswered) = subscribe(plan.subscribe)
+        val (removed, _) = unsubscribe(plan.unsubscribe + release)
         writeLedger(readLedger() + added - removed.toSet())
+        notePending(added = unanswered, settled = added + removed)
     }
 
     override suspend fun handleNotification(payload: Map<String, String>) {
@@ -152,7 +164,8 @@ class AndroidNotificationManager(
         // All requested first, then a bounded wait. FCM keeps a request and
         // retries it by itself, but its Task stays open until it succeeds, so
         // awaiting without a limit hung a sign-out made offline.
-        val requests = readLedger().map { FirebaseMessaging.getInstance().unsubscribeFromTopic(it) }
+        // The unanswered too: FCM may have carried any of them out since.
+        val requests = (readLedger() + readPending()).map { FirebaseMessaging.getInstance().unsubscribeFromTopic(it) }
         withTimeoutOrNull(CLEAR_TOPICS_WAIT_MS) {
             requests.forEach { request ->
                 try {
@@ -164,7 +177,7 @@ class AndroidNotificationManager(
                 }
             }
         }
-        prefs().edit().remove(KEY_TOPICS).apply()
+        prefs().edit().remove(KEY_TOPICS).remove(KEY_PENDING).apply()
     }
 
     // ── the ledger ───────────────────────────────────────────────────────────
@@ -184,27 +197,108 @@ class AndroidNotificationManager(
         prefs().edit().putStringSet(KEY_TOPICS, HashSet(topics)).apply()
     }
 
-    private suspend fun subscribe(topic: String): Boolean = try {
-        FirebaseMessaging.getInstance().subscribeToTopic(topic).await()
-        android.util.Log.d(TAG, "subscribed $topic")
-        true
-    } catch (e: Exception) {
-        android.util.Log.e(TAG, "Failed to subscribe to $topic", e)
-        false
+    /** Subscribes asked for with no answer yet (TopicLedger.stalePending). A copy, as [readLedger]. */
+    private fun readPending(): Set<String> =
+        (prefs().getStringSet(KEY_PENDING, emptySet()) ?: emptySet()).toSet()
+
+    /** [added] now unanswered; [settled] answered either way, so no longer pending. */
+    private fun notePending(added: List<String>, settled: List<String>) {
+        if (added.isEmpty() && settled.isEmpty()) return
+        val before = readPending()
+        val after = before - settled.toSet() + added
+        if (after != before) prefs().edit().putStringSet(KEY_PENDING, HashSet(after)).apply()
     }
 
-    private suspend fun unsubscribe(topic: String): Boolean = try {
-        FirebaseMessaging.getInstance().unsubscribeFromTopic(topic).await()
-        android.util.Log.d(TAG, "unsubscribed $topic")
-        true
-    } catch (e: Exception) {
-        android.util.Log.e(TAG, "Failed to unsubscribe from $topic", e)
-        false
+    /** The topics FCM confirmed subscribing within [TOPIC_WAIT_MS], and those with no answer yet. */
+    private suspend fun subscribe(topics: List<String>): Pair<List<String>, List<String>> =
+        settle(topics, done = "subscribed", failed = "subscribe to") {
+            FirebaseMessaging.getInstance().subscribeToTopic(it)
+        }
+
+    /** The topics FCM confirmed unsubscribing within [TOPIC_WAIT_MS], and those with no answer yet. */
+    private suspend fun unsubscribe(topics: List<String>): Pair<List<String>, List<String>> =
+        settle(topics, done = "unsubscribed", failed = "unsubscribe from") {
+            FirebaseMessaging.getInstance().unsubscribeFromTopic(it)
+        }
+
+    /**
+     * Asks FCM for every topic at once, then waits at most [TOPIC_WAIT_MS] for
+     * the answers, and returns the topics FCM confirmed.
+     *
+     * The wait has a limit because a station's delete (and add) waits on this.
+     * When Play services cannot be reached FCM keeps the request and retries it
+     * by itself ("Topic operation failed: SERVICE_NOT_AVAILABLE. Will retry"),
+     * but the Task it hands back stays open until that retry succeeds: 31 s on
+     * the Fold on 2026-12-24, with "Deleting Bicester Village" on screen the
+     * whole time. [clearAllTopics] learned the same thing from a sign-out made
+     * offline.
+     *
+     * A topic with no answer yet counts as not done, which is the ledger's safe
+     * side both ways: an unsubscribe stays in the ledger and a subscribe stays
+     * out of it, so the next [reconcileTopics] asks again. Asking FCM twice for
+     * the same topic is harmless. Those are returned second: an unanswered
+     * subscribe is kept apart, in case FCM carries it out later
+     * ([TopicLedger.stalePending]).
+     */
+    private suspend fun settle(
+        topics: List<String>,
+        done: String,
+        failed: String,
+        request: (String) -> Task<Void>,
+    ): Pair<List<String>, List<String>> {
+        if (topics.isEmpty()) return emptyList<String>() to emptyList()
+        // Each asked on its own: one topic whose request throws at once (a bad
+        // name, Firebase not ready) counts as failed for that topic, and the
+        // rest still go and get their ledger entries (PR #126 review).
+        val asked = topics.distinct().mapNotNull { topic ->
+            try {
+                topic to request(topic)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "Failed to $failed $topic", e)
+                null
+            }
+        }
+        withTimeoutOrNull(TOPIC_WAIT_MS) {
+            for ((_, task) in asked) {
+                try {
+                    task.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Read from the task below, with the rest.
+                }
+            }
+        }
+        val unanswered = asked.filter { (_, task) -> !task.isComplete }.map { it.first }
+        return asked.mapNotNull { (topic, task) ->
+            when {
+                task.isComplete && task.isSuccessful -> {
+                    android.util.Log.d(TAG, "$done $topic")
+                    topic
+                }
+                task.isComplete -> {
+                    android.util.Log.e(TAG, "Failed to $failed $topic", task.exception)
+                    null
+                }
+                else -> {
+                    android.util.Log.w(TAG, "No answer to $failed $topic in $TOPIC_WAIT_MS ms; FCM keeps trying and the next reconcile asks again")
+                    null
+                }
+            }
+        } to unanswered
     }
 
     private companion object {
         const val TAG = "NotificationManager"
         const val CLEAR_TOPICS_WAIT_MS = 5_000L
+
+        /**
+         * How long a station's add or delete waits for FCM. A healthy answer
+         * takes about 0.3 s; past this FCM is retrying by itself (see [settle]).
+         */
+        const val TOPIC_WAIT_MS = 3_000L
         const val PREFS = "StationlyPrefs"
 
         /**
@@ -214,6 +308,9 @@ class AndroidNotificationManager(
          * the lot on upgrade day.
          */
         const val KEY_TOPICS = "fcm_topics"
+
+        /** Subscribes with no answer yet. New in 2.0.x: absent on upgrade, so nothing changes. */
+        const val KEY_PENDING = "fcm_topics_pending"
     }
 }
 

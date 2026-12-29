@@ -6,6 +6,24 @@ import com.stationly.core.model.user.BoardPin
 import com.stationly.core.model.user.PlatformNav
 
 /**
+ * How a widget gets to the departures that do not fit on it: the three choices
+ * its settings offer.
+ *
+ * One choice for the user, two facts for the drawing: whether the board is cut
+ * into pages ([nav]), and whether the pages also turn without being asked.
+ */
+enum class WidgetPaging(val nav: PlatformNav, val turnsItself: Boolean) {
+    /** Pages that turn by themselves, as the screensaver's do. The arrows still work. */
+    ITSELF(PlatformNav.STEP, true),
+
+    /** Pages that wait for an arrow to be pressed. */
+    ARROWS(PlatformNav.STEP, false),
+
+    /** Everything in one list, to be scrolled. */
+    LIST(PlatformNav.SCROLL, false),
+}
+
+/**
  * How one widget looks, owned by that widget.
  *
  * ## What this replaces
@@ -19,7 +37,7 @@ import com.stationly.core.model.user.PlatformNav
  * The owner's rule, 2026-09-12: widget settings are the widget's alone.
  *
  * ## Two settings, and the one that is deliberately absent
- * [PlatformNav] and [BoardPin]. There is no depth: a control that changes the
+ * [WidgetPaging] and [BoardPin]. There is no depth: a control that changes the
  * HEIGHT of a home-screen widget is a control for moving everything around it,
  * and stepping between a two-train platform and a three-train one made that
  * visible. The widget is always three per platform, padded — see
@@ -45,6 +63,9 @@ object WidgetSettings {
     /** `wnav_<appWidgetId>` — [PlatformNav] by name, or absent. */
     internal fun navKeyFor(appWidgetId: Int) = "wnav_$appWidgetId"
 
+    /** `wturn_<appWidgetId>` — "1" when the pages turn by themselves, "0" when not, or absent. */
+    internal fun turnKeyFor(appWidgetId: Int) = "wturn_$appWidgetId"
+
     private const val SEP = '|'
 
     private fun prefs(context: Context) =
@@ -59,9 +80,34 @@ object WidgetSettings {
      * absent value has to keep meaning "behave as it already does" — and a
      * value written by a future build with a third mode must degrade rather
      * than throw.
+     *
+     * Except on a National Rail station, where it means pages (owner,
+     * 2026-12-15): its page names the train company, which a rail row on a
+     * widget has no room to say.
      */
-    fun navFrom(stored: String?): PlatformNav =
-        PlatformNav.entries.firstOrNull { it.name == stored } ?: PlatformNav.SCROLL
+    fun navFrom(stored: String?, rail: Boolean = false): PlatformNav =
+        PlatformNav.entries.firstOrNull { it.name == stored } ?: defaultNav(rail)
+
+    /** What a widget starts on: every platform in one list, or a rail station's pages. */
+    fun defaultNav(rail: Boolean): PlatformNav = if (rail) PlatformNav.STEP else PlatformNav.SCROLL
+
+    /** What a widget starts on, as its settings name it. */
+    fun defaultPaging(rail: Boolean): WidgetPaging = pagingFrom(null, null, rail)
+
+    /**
+     * Pages turn by themselves unless somebody has said otherwise (owner,
+     * 2026-12-21).
+     *
+     * The one that has: a TfL widget holding "pages" and nothing about turning
+     * was set to its arrows by hand, in a version where arrows were all a page
+     * had. An update does not set somebody's home screen moving, so it stays on
+     * arrows until they choose. No National Rail widget is that old.
+     */
+    fun pagingFrom(storedNav: String?, storedTurn: String?, rail: Boolean): WidgetPaging = when {
+        navFrom(storedNav, rail) == PlatformNav.SCROLL -> WidgetPaging.LIST
+        storedTurn == "0" || (storedTurn == null && !rail) -> WidgetPaging.ARROWS
+        else -> WidgetPaging.ITSELF
+    }
 
     /**
      * `KIND|id`, split on the FIRST separator only.
@@ -85,15 +131,19 @@ object WidgetSettings {
 
     // ── the store ───────────────────────────────────────────────────────────
 
-    fun navOf(context: Context, appWidgetId: Int): PlatformNav =
-        navFrom(prefs(context).getString(navKeyFor(appWidgetId), null))
-
     fun pinOf(context: Context, appWidgetId: Int): BoardPin? =
         pinFrom(prefs(context).getString(pinKeyFor(appWidgetId), null))
 
-    fun setNav(context: Context, appWidgetId: Int, nav: PlatformNav) {
+    fun pagingOf(context: Context, appWidgetId: Int, rail: Boolean): WidgetPaging = prefs(context).let {
+        pagingFrom(it.getString(navKeyFor(appWidgetId), null), it.getString(turnKeyFor(appWidgetId), null), rail)
+    }
+
+    fun setPaging(context: Context, appWidgetId: Int, paging: WidgetPaging) {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
-        prefs(context).edit().putString(navKeyFor(appWidgetId), nav.name).apply()
+        prefs(context).edit()
+            .putString(navKeyFor(appWidgetId), paging.nav.name)
+            .putString(turnKeyFor(appWidgetId), if (paging.turnsItself) "1" else "0")
+            .apply()
     }
 
     fun setPin(context: Context, appWidgetId: Int, pin: BoardPin?) {
@@ -108,14 +158,21 @@ object WidgetSettings {
     fun forget(context: Context, appWidgetIds: IntArray) {
         if (appWidgetIds.isEmpty()) return
         prefs(context).edit().apply {
-            appWidgetIds.forEach { remove(pinKeyFor(it)); remove(navKeyFor(it)) }
+            appWidgetIds.forEach { remove(pinKeyFor(it)); remove(navKeyFor(it)); remove(turnKeyFor(it)) }
         }.apply()
     }
 
     /**
      * Point a widget at another station and its pin stops meaning anything —
-     * "Platform 9" is a sentence about the station it used to show. The nav
-     * mode is about the WIDGET rather than the station, so it stays.
+     * "Platform 9" is a sentence about the station it used to show. The paging
+     * is about the WIDGET rather than the station, so it stays, unless
+     * [toOtherKind]: moving between a TfL and a National Rail station takes the
+     * new kind's default, because the two start on different ones.
      */
-    fun resetForRebind(context: Context, appWidgetId: Int) = setPin(context, appWidgetId, null)
+    fun resetForRebind(context: Context, appWidgetId: Int, toOtherKind: Boolean = false) {
+        setPin(context, appWidgetId, null)
+        if (toOtherKind && appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            prefs(context).edit().remove(navKeyFor(appWidgetId)).remove(turnKeyFor(appWidgetId)).apply()
+        }
+    }
 }

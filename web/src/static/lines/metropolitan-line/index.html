@@ -4,8 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Metropolitan line live departures and departure board | Stationly</title>
-    <meta name="description" content="Live Metropolitan line times on your phone&#x27;s home screen. See the next trains at your station from TfL data with the free Stationly widget for iOS and Android.">
+    <title>Metropolitan line status today: live delays and departures | Stationly</title>
+    <meta name="description" content="Is the Metropolitan line running today? Live status from TfL, checked every minute: delays, part closures and the reason why. Get live times on your home screen, free.">
     <link rel="canonical" href="https://stationly.co.uk/lines/metropolitan-line/">
     <meta name="robots" content="index, follow, max-image-preview:large">
     <meta name="theme-color" content="#080D1A">
@@ -13,8 +13,8 @@
     <meta property="og:site_name" content="Stationly">
     <meta property="og:locale" content="en_GB">
     <meta property="og:url" content="https://stationly.co.uk/lines/metropolitan-line/">
-    <meta property="og:title" content="Metropolitan line live departures and departure board | Stationly">
-    <meta property="og:description" content="Live Metropolitan line times on your phone&#x27;s home screen. See the next trains at your station from TfL data with the free Stationly widget for iOS and Android.">
+    <meta property="og:title" content="Metropolitan line status today: live delays and departures | Stationly">
+    <meta property="og:description" content="Is the Metropolitan line running today? Live status from TfL, checked every minute: delays, part closures and the reason why. Get live times on your home screen, free.">
     <meta property="og:image" content="https://stationly.co.uk/og-image.png">
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
@@ -91,7 +91,7 @@
                             <span class="line-mode-swatch" aria-hidden="true"></span>
                             <span>London Underground</span>
                         </div>
-                        <h1>Metropolitan line live departures</h1>
+                        <h1>Metropolitan line status and live departures</h1>
                         <p class="line-lead">The Metropolitan line runs between Aldgate and Amersham, Chesham, Watford or Uxbridge. Stationly shows the next trains at your station, with destination and minutes to go, straight from TfL.</p>
                         <p class="line-subcopy">With four outer branches, knowing where the next train terminates saves a change at Harrow-on-the-Hill or Moor Park.</p>
                             <div class="store-badges">
@@ -122,7 +122,7 @@
                             <div class="line-status-panel-id">
                                 <img src="/assets/modes/tube.png" alt="London Underground" class="mode-icon" width="22" height="18">
                                 <span class="line-card-bar" style="background: var(--line-color); height: 22px;" aria-hidden="true"></span>
-                                <span class="line-status-panel-title">Metropolitan line status</span>
+                                <span class="line-status-panel-title">Is the Metropolitan line running?</span>
                             </div>
                             <span class="status-pill status-pill-neutral">
                                 <span class="status-pill-dot" aria-hidden="true" hidden></span>
@@ -163,6 +163,22 @@
                             <li>Keep up to four stations or stops ready at a glance</li>
                             <li>Optional full-screen departure board when docked on Android</li>
                         </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Support and share: js/share.js runs the button -->
+        <section class="line-section" aria-labelledby="keep-free-heading">
+            <div class="container">
+                <div class="keep-free keep-free-page">
+                    <div>
+                        <h2 id="keep-free-heading">Know someone who uses this line?</h2>
+                        <p>Send them this page. Stationly is free, with no ads. A little support covers the servers and live data.</p>
+                    </div>
+                    <div class="keep-free-buttons">
+                        <button type="button" class="keep-free-share" data-share hidden>Share this page</button>
+                        <a href="/support/" class="keep-free-cta">Support Stationly</a>
                     </div>
                 </div>
             </div>
@@ -326,7 +342,6 @@
     <!-- Footer -->
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -353,6 +368,7 @@
 
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
     <script src="/js/cookie-consent.js?v=2"></script>
     <script type="module" src="/js/line-status-badge.js"></script>
 </body>

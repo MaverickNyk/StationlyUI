@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The page arriving on a widget that turns by itself, once the old one is out. -->
+<alpha xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="260"
+    android:fromAlpha="0"
+    android:interpolator="@android:interpolator/decelerate_quad"
+    android:startOffset="140"
+    android:toAlpha="1" />

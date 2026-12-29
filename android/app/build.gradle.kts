@@ -78,8 +78,12 @@ android {
         // 2.0.1 (2026-12-08): the floor moves to 10. Build 9 was the last 2.0
         // upload in the release record; Play needs a higher code, and the
         // upload still names its own with --version-code.
-        versionCode = (project.findProperty("stationly.versionCode") as String?)?.toInt() ?: 10
-        versionName = "2.0.1"
+        //
+        // 2.1.0 (2026-12-28): National Rail (off until the server turns
+        // nationalRail.enabled on), board text everywhere and the Home settings
+        // uplift. 2.0.1 went to Play as code 11, so the floor moves to 12.
+        versionCode = (project.findProperty("stationly.versionCode") as String?)?.toInt() ?: 12
+        versionName = "2.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

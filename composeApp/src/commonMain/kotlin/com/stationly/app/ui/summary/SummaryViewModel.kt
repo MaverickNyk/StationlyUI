@@ -32,6 +32,8 @@ import com.stationly.core.model.user.HomeLayout
 import com.stationly.core.repository.UserSettings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -97,10 +99,22 @@ class SummaryViewModel(
     private val _stationUpdates = MutableStateFlow<Map<String, Long>>(emptyMap())
     val stationUpdates: StateFlow<Map<String, Long>> = _stationUpdates.asStateFlow()
 
+    /** National Rail station messages, by board key. Empty for every TfL board. */
+    private val _stationMessages = MutableStateFlow<Map<String, List<com.stationly.core.model.StationMessage>>>(emptyMap())
+    val stationMessages: StateFlow<Map<String, List<com.stationly.core.model.StationMessage>>> = _stationMessages.asStateFlow()
+
+    /** How far ahead each National Rail board is known to be complete, by board key; no entry where its list was cut short. */
+    private val _railCoverage = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val railCoverage: StateFlow<Map<String, Long>> = _railCoverage.asStateFlow()
+
     private val _announcement = MutableStateFlow<SduiAppComponent.Announcement?>(null)
     val announcement: StateFlow<SduiAppComponent.Announcement?> = _announcement.asStateFlow()
 
-    private val _homeConfig = MutableStateFlow<Map<String, String>>(emptyMap())
+    // Starts with what this process has already adopted (the cached copy, read
+    // as the process started: `warmStartApp`), so home's first frame is drawn
+    // with the served settings rather than the compiled fallbacks; empty if
+    // that read has not finished, and then the cache is read below as before.
+    private val _homeConfig = MutableStateFlow<Map<String, String>>(SduiConfig.strings)
     val homeConfig: StateFlow<Map<String, String>> = _homeConfig.asStateFlow()
 
     // ── No force-update state here any more ──────────────────────────────
@@ -241,6 +255,31 @@ class SummaryViewModel(
                     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                 }
         }
+        // National Rail switched on or off from the backend (iOS; Android's
+        // `StationlyApplication` does this for the whole process). Off: each
+        // rail board reloads, which rewrites the widget with the paused words.
+        // Back on: the rail boards are fetched whole, since none was fetched
+        // while paused, then reloaded. The first value (no flags yet) is
+        // skipped; a cold start that then adopts "on" fetches its rail boards
+        // once more than it needs to, from the backend's cache, which is the
+        // price of never missing a real switch-on (two config updates can
+        // arrive as one).
+        if (Platform.getPlatformName() == "iOS") viewModelScope.launch {
+            com.stationly.core.config.FeatureFlags.on
+                .map { com.stationly.core.config.FeatureFlags.NATIONAL_RAIL in it }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { on ->
+                    val rail = _selections.value.filter { com.stationly.core.model.RailMode.isRail(it.mode, it.line) }
+                    if (rail.isEmpty()) return@collect
+                    if (on) {
+                        runCatching { departureRepository.refreshBoards(rail, ::reloadBoard) }
+                            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    } else {
+                        rail.forEach(::reloadBoard)
+                    }
+                }
+        }
         viewModelScope.launch {
             selectionRepository.selections.collect { newSelections ->
                 _selections.value = newSelections
@@ -378,7 +417,29 @@ class SummaryViewModel(
                 // table comment in StationlyDatabase.sq) precisely so the timer
                 // can say when we last CHECKED. 0L now means only what it says:
                 // this stop has never synced, so there is no age to show.
+                val rail = com.stationly.core.model.RailMode.isRail(selection.mode, selection.line)
+                if (rail) {
+                    val messages = Platform.sqlStorage.getStationMessages(
+                        selection.station, selection.line, selection.direction
+                    )
+                    if (_stationMessages.value[selection.boardKey] != messages) {
+                        _stationMessages.value = _stationMessages.value + (selection.boardKey to messages)
+                    }
+                    val covers = Platform.sqlStorage.getRailCoverage(selection.station, selection.line, selection.direction)
+                    if (_railCoverage.value[selection.boardKey] != covers) {
+                        _railCoverage.value =
+                            if (covers == null) _railCoverage.value - selection.boardKey else _railCoverage.value + (selection.boardKey to covers)
+                    }
+                }
                 val predsTimestamp = when {
+                    // A rail board withdraws its statuses once the data is old
+                    // (RailBoard), so it needs the REAL sync time on every
+                    // platform. Android's "now" below would make every rail
+                    // board look fresh forever, the one thing that rule exists
+                    // to prevent.
+                    rail -> Platform.sqlStorage.getLastUpdatedTimestamp(
+                        selection.station, selection.line, selection.direction
+                    ) ?: 0L
                     Platform.getPlatformName() == "iOS" ->
                         Platform.sqlStorage.getLastUpdatedTimestamp(
                             selection.station, selection.line, selection.direction
@@ -722,19 +783,17 @@ class SummaryViewModel(
         // Cache-first (Android HomeConfigStore parity): cold launches render
         // last-synced SDUI copy instantly instead of flashing the hardcoded
         // fallbacks until the network returns.
-        if (_homeConfig.value.isEmpty()) {
-            com.stationly.app.ui.util.HomeConfigCache.load()
+        // Ingest starts on the first stream frame, which can beat this request
+        // home. Adopting the CACHE first means SQL is written at the served
+        // reserve depth from the outset rather than at the compiled one for
+        // the first few frames — see BoardPolicyStore. Already in hand when the
+        // process adopted it at start (see `_homeConfig`): adopted again here
+        // all the same, for what only this view model does with it.
+        (_homeConfig.value.takeIf { it.isNotEmpty() }
+            ?: com.stationly.app.ui.util.HomeConfigCache.load()
                 .takeIf { it.isNotEmpty() }
-                ?.let {
-                    _homeConfig.value = it
-                    // Ingest starts on the first stream frame, which can beat
-                    // this request home. Adopting the CACHE first means SQL is
-                    // written at the served reserve depth from the outset rather
-                    // than at the compiled one for the first few frames — see
-                    // BoardPolicyStore.
-                    adoptHomeConfig(it)
-                }
-        }
+                ?.also { _homeConfig.value = it })
+            ?.let { adoptHomeConfig(it) }
         try {
             val config = NetworkModule.sduiApi.getHomeConfig().strings
             _homeConfig.value = config

@@ -114,6 +114,24 @@ class TopicLedgerTest {
     }
 
     @Test
+    fun `an unanswered subscribe no board wants is released`() {
+        // Added offline, deleted before the phone was back: FCM may still carry
+        // the subscribe out, so it is released (code review, 2026-12-25).
+        val pending = setOf("Station_9100BICSTVL", "Station_9100STPX")
+        assertEquals(listOf("Station_9100BICSTVL"), TopicLedger.stalePending(pending, listOf("Station_9100STPX", "LineStatus_victoria")))
+    }
+
+    @Test
+    fun `unanswered subscribes are left alone when the boards are not known`() {
+        assertEquals(emptyList(), TopicLedger.stalePending(setOf("Station_9100BICSTVL"), emptyList()))
+    }
+
+    @Test
+    fun `an unanswered subscribe is never the global topic's release`() {
+        assertEquals(emptyList(), TopicLedger.stalePending(setOf("stationly_all"), listOf("Station_9100STPX")))
+    }
+
+    @Test
     fun `board topics are exactly the two families`() {
         assertTrue(TopicLedger.isBoardTopic(kingsCross))
         assertTrue(TopicLedger.isBoardTopic(piccadilly))

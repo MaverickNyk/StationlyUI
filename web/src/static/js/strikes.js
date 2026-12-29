@@ -7,6 +7,7 @@ import {
     lineWebHref,
     wireBusChecker,
 } from './web-status-api.js';
+import { packStatusCards } from './pack-cards.js';
 
 const banner = document.getElementById('strikes-live-banner');
 const dot = document.getElementById('strikes-banner-dot');
@@ -113,11 +114,10 @@ function renderLiveDisruptions(statusData, strikesData) {
         : `${disrupted.length} of ${summary.total} lines disrupted right now.`;
 
     if (answer) {
-        // A strike in progress outranks the live tone; otherwise the worse of the two wins.
-        const rank = { green: 0, amber: 1, red: 2 };
-        const shown = rank[answer.tone] >= (rank[tone] ?? 0) ? answer.tone : tone;
-        banner.setAttribute('data-tone', shown);
-        dot.className = `status-dot status-dot-${shown}`;
+        // The headline answers "is there a strike?", so the colour does too. The
+        // disrupted lines are listed right below with their own colours.
+        banner.setAttribute('data-tone', answer.tone);
+        dot.className = `status-dot status-dot-${answer.tone}`;
         headline.textContent = answer.headline;
         sub.textContent = `${answer.sub} ${liveLine}`;
     } else {
@@ -156,6 +156,7 @@ function renderLiveDisruptions(statusData, strikesData) {
             `).join('')}
         </div>
     `;
+    packStatusCards(liveDisruptionsEl);
 }
 
 function renderModeOverview(statusData, busData) {

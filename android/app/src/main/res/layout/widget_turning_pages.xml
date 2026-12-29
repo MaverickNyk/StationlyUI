@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     The pages of a widget that turns them itself (WidgetPaging.ITSELF), one
+     child each (widget_turning_page).
+
+     `autoStart` runs the timer inside the launcher, and only while its window is
+     showing and the screen is on (ViewFlipper), so turning costs the phone
+     nothing. The time per page is served (BoardPolicy.widgetTurnMs) and set at
+     every render; the number here is only what a flipper starts from.
+
+     A quiet change, unlike the arrows' slide: nobody pressed anything
+     (WidgetMotion, "motion means you did that"). The old trains go out, then the
+     new ones come up, as a platform sign changes its page.
+-->
+<ViewFlipper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/turning_pages"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:animateFirstView="false"
+    android:autoStart="true"
+    android:flipInterval="8000"
+    android:inAnimation="@anim/widget_turn_in"
+    android:outAnimation="@anim/widget_turn_out" />
