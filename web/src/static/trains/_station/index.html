@@ -173,6 +173,22 @@
             </div>
         </section>
 
+        <!-- Support and share: js/share.js runs the button -->
+        <section class="line-section" aria-labelledby="keep-free-heading">
+            <div class="container">
+                <div class="keep-free keep-free-page">
+                    <div>
+                        <h2 id="keep-free-heading">Meeting someone here?</h2>
+                        <p>Send them this page. Stationly is free, with no ads. A little support covers the servers and live data.</p>
+                    </div>
+                    <div class="keep-free-buttons">
+                        <button type="button" class="keep-free-share" data-share hidden>Share this page</button>
+                        <a href="/support/" class="keep-free-cta">Support Stationly</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         @@NEAR@@
 
         <section class="line-section">
@@ -188,7 +204,6 @@
     <!-- Footer -->
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -216,6 +231,7 @@
 
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
     <script src="/js/cookie-consent.js?v=2"></script>
     <script type="module" src="/js/rail-board.js?v=3"></script>
 </body>

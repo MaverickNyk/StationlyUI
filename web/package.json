@@ -6,7 +6,7 @@
         "dev": "vite",
         "build": "vite build && node scripts/train-pages.mjs",
         "preview": "vite preview",
-        "test": "node scripts/test-train-pages.mjs"
+        "test": "node scripts/test-train-pages.mjs && node scripts/test-night-tube.mjs"
     },
     "dependencies": {
         "firebase": "^10.7.1"

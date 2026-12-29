@@ -4,8 +4,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>London Trams live status &amp; departures | Stationly</title>
-    <meta name="description" content="Live London Trams status across Croydon, Wimbledon, Beckenham Junction, Elmers End and New Addington, synced from TfL Open Data.">
+    <title>London Trams status today: live delays and departures | Stationly</title>
+    <meta name="description" content="Are London Trams running today? Live status from TfL, checked every minute: delays, part closures and the reason why. Get live times on your home screen, free.">
     <link rel="canonical" href="https://stationly.co.uk/lines/london-trams/">
     <meta name="robots" content="index, follow, max-image-preview:large">
     <meta name="theme-color" content="#080D1A">
@@ -13,7 +13,7 @@
     <meta property="og:site_name" content="Stationly">
     <meta property="og:locale" content="en_GB">
     <meta property="og:url" content="https://stationly.co.uk/lines/london-trams/">
-    <meta property="og:title" content="London Trams live status &amp; departures | Stationly">
+    <meta property="og:title" content="London Trams status today: live delays and departures | Stationly">
     <meta property="og:description" content="Live London Trams status across Wimbledon, East &amp; West Croydon, Beckenham Junction, Elmers End and New Addington.">
     <meta property="og:image" content="https://stationly.co.uk/og-image.png">
     <meta property="twitter:card" content="summary_large_image">
@@ -90,7 +90,7 @@
                             <span class="line-mode-swatch" aria-hidden="true"></span>
                             <span>South London Tram Network</span>
                         </div>
-                        <h1>London Trams live status</h1>
+                        <h1>London Trams status and live departures</h1>
                         <p class="line-lead">London Trams connects Wimbledon, central Croydon (East and West Croydon), Beckenham Junction, Elmers End and New Addington across south London.</p>
                         <p class="line-subcopy">All stops have step-free level boarding and share the £1.85 Hopper fare with London buses.</p>
                         <div class="store-badges">
@@ -111,7 +111,7 @@
                             <div class="line-status-panel-id">
                                 <img src="/assets/modes/tram.svg" alt="London Trams" class="mode-icon" width="22" height="18">
                                 <span class="line-card-bar" style="background: var(--line-color); height: 22px;" aria-hidden="true"></span>
-                                <span class="line-status-panel-title">London Trams status</span>
+                                <span class="line-status-panel-title">Are London Trams running?</span>
                             </div>
                             <span class="status-pill status-pill-neutral">
                                 <span class="status-pill-dot" aria-hidden="true" hidden></span>
@@ -160,6 +160,22 @@
             </div>
         </section>
 
+        <!-- Support and share: js/share.js runs the button -->
+        <section class="line-section" aria-labelledby="keep-free-heading">
+            <div class="container">
+                <div class="keep-free keep-free-page">
+                    <div>
+                        <h2 id="keep-free-heading">Know someone who uses this line?</h2>
+                        <p>Send them this page. Stationly is free, with no ads. A little support covers the servers and live data.</p>
+                    </div>
+                    <div class="keep-free-buttons">
+                        <button type="button" class="keep-free-share" data-share hidden>Share this page</button>
+                        <a href="/support/" class="keep-free-cta">Support Stationly</a>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <section class="line-section" aria-labelledby="other-lines-heading">
             <div class="container">
                 <div class="line-directory-head">
@@ -181,7 +197,6 @@
 
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -208,6 +223,7 @@
     </footer>
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
     <script type="module" src="/js/line-status-badge.js"></script>
     <script src="/js/cookie-consent.js?v=2"></script>
 </body>

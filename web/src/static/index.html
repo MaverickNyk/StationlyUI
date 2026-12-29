@@ -265,6 +265,30 @@
                             <div class="stat-label">Taps to glance</div>
                         </div>
                     </div>
+                    <!-- Names and links are static; js/home-status.js adds the live status -->
+                    <div class="home-lines" aria-labelledby="home-lines-heading" role="region">
+                        <div class="home-lines-head">
+                            <h2 id="home-lines-heading">London right now</h2>
+                            <p id="home-lines-summary" role="status">Live status for every line, from TfL.</p>
+                        </div>
+                        <ul id="home-lines">
+                        <li><a href="/lines/bakerloo-line/" class="home-line"><span class="home-line-bar" style="background:#D17F2A" aria-hidden="true"></span><span class="home-line-name">Bakerloo</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/central-line/" class="home-line"><span class="home-line-bar" style="background:#E32017" aria-hidden="true"></span><span class="home-line-name">Central</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/circle-line/" class="home-line"><span class="home-line-bar" style="background:#FFD300" aria-hidden="true"></span><span class="home-line-name">Circle</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/district-line/" class="home-line"><span class="home-line-bar" style="background:#2BB55D" aria-hidden="true"></span><span class="home-line-name">District</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/hammersmith-and-city-line/" class="home-line"><span class="home-line-bar" style="background:#F3A9BB" aria-hidden="true"></span><span class="home-line-name">Hammersmith &amp; City</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/jubilee-line/" class="home-line"><span class="home-line-bar" style="background:#A0A5A9" aria-hidden="true"></span><span class="home-line-name">Jubilee</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/metropolitan-line/" class="home-line"><span class="home-line-bar" style="background:#D14990" aria-hidden="true"></span><span class="home-line-name">Metropolitan</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/northern-line/" class="home-line"><span class="home-line-bar" style="background:#9CA3AF" aria-hidden="true"></span><span class="home-line-name">Northern</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/piccadilly-line/" class="home-line"><span class="home-line-bar" style="background:#3B7AE0" aria-hidden="true"></span><span class="home-line-name">Piccadilly</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/victoria-line/" class="home-line"><span class="home-line-bar" style="background:#0098D4" aria-hidden="true"></span><span class="home-line-name">Victoria</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/waterloo-and-city-line/" class="home-line"><span class="home-line-bar" style="background:#95CDBA" aria-hidden="true"></span><span class="home-line-name">Waterloo &amp; City</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/elizabeth-line/" class="home-line"><span class="home-line-bar" style="background:#9482D0" aria-hidden="true"></span><span class="home-line-name">Elizabeth line</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/london-overground/" class="home-line"><span class="home-line-bar" style="background:#EE7C0E" aria-hidden="true"></span><span class="home-line-name">Overground</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/dlr/" class="home-line"><span class="home-line-bar" style="background:#00A4A7" aria-hidden="true"></span><span class="home-line-name">DLR</span><span class="home-line-status"></span></a></li>
+                        <li><a href="/lines/london-trams/" class="home-line"><span class="home-line-bar" style="background:#84B817" aria-hidden="true"></span><span class="home-line-name">Trams</span><span class="home-line-status"></span></a></li>
+                        </ul>
+                    </div>
                     <div style="display:flex; flex-wrap:wrap; justify-content:center; gap:0.65rem; margin-top:1.75rem;">
                         <a href="/status/" class="nav-btn" style="border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:0.45rem 0.9rem; display:inline-flex; align-items:center; gap:0.45rem;"><img src="/assets/modes/tube.png" alt="" width="18" height="15" style="object-fit:contain;">Live Line Status</a>
                         <a href="/strikes/" class="nav-btn" style="border:1px solid rgba(255,255,255,0.1); border-radius:8px; padding:0.45rem 0.9rem;">TfL Strike Updates</a>
@@ -357,10 +381,13 @@
                             <p>We work hard to keep it fast, free and completely ad free. A little support covers the servers and live data behind your boards, and everyone else's too.</p>
                         </div>
                         <div class="keep-free-action">
+                            <div class="keep-free-buttons">
                             <a href="/support/" class="keep-free-cta">
                                 Support Stationly
                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
                             </a>
+                            <button type="button" class="keep-free-share" data-share hidden>Tell a friend</button>
+                            </div>
                             <span class="keep-free-note">One payment. Nothing renews.</span>
                         </div>
                     </div>
@@ -548,7 +575,6 @@
     <!-- Footer -->
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -575,6 +601,7 @@
 
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
 
     <!-- Init scripts -->
     <script>
@@ -604,6 +631,7 @@
         }
     </script>
     <script type="module" src="js/main.js"></script>
+    <script type="module" src="js/home-status.js"></script>
     <!-- Cookie consent (UK PECR / UK GDPR): shows the banner until a choice is saved, and powers the footer "Cookie Settings" link. -->
     <script src="/js/cookie-consent.js?v=2"></script>
 </body>
