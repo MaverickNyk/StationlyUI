@@ -19,7 +19,7 @@
     <meta property="og:image" content="https://stationly.co.uk/og-image.png">
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:image" content="https://stationly.co.uk/og-image.png">
-    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}, {"@type": "ListItem", "position": 3, "name": "Weekend Closures", "item": "https://stationly.co.uk/weekend/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which Tube or rail lines are closed right now?", "acceptedAnswer": {"@type": "Answer", "text": "The live panel at the top of this page pulls directly from TfL Open Data every minute and lists every line reporting a closure, part closure, reduced service or delay."}}, {"@type": "Question", "name": "Are replacement buses shown when a line is closed?", "acceptedAnswer": {"@type": "Answer", "text": "When TfL publishes a part closure or engineering notice, its disruption text appears under the affected line card, and you can also check any London bus route in the bus checker."}}, {"@type": "Question", "name": "Where can I check Christmas and strike weekend disruptions?", "acceptedAnswer": {"@type": "Answer", "text": "Check Stationly's Tube strikes page for scheduled industrial action (including 19 to 20 December 2026) and the Christmas and New Year travel page for festive engineering closures."}}]}]}</script>
+    <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Home", "item": "https://stationly.co.uk/"}, {"@type": "ListItem", "position": 2, "name": "Live Line Status", "item": "https://stationly.co.uk/status/"}, {"@type": "ListItem", "position": 3, "name": "Weekend Closures", "item": "https://stationly.co.uk/weekend/"}]}, {"@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Which Tube or rail lines are closed right now?", "acceptedAnswer": {"@type": "Answer", "text": "The live panel at the top of this page pulls directly from TfL Open Data every minute and lists every line reporting a closure, part closure, reduced service or delay."}}, {"@type": "Question", "name": "Are replacement buses shown when a line is closed?", "acceptedAnswer": {"@type": "Answer", "text": "When TfL publishes a part closure or engineering notice, its disruption text appears under the affected line card, and you can also check any London bus route in the bus checker."}}, {"@type": "Question", "name": "Where can I check Christmas and strike weekend disruptions?", "acceptedAnswer": {"@type": "Answer", "text": "Check Stationly's Tube strikes page for scheduled industrial action and the Christmas and New Year travel page for festive engineering closures."}}]}]}</script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/variables.css">
     <link rel="stylesheet" href="/css/base.css">
@@ -121,7 +121,6 @@
                             <h3>Planned engineering &amp; night changes</h3>
                             <ul class="strikes-list">
                                 <li>Saturday and Sunday engineering works often close outer Tube branches or London Overground sections (such as Mildmay and Windrush late-night closures) while rail replacement buses operate.</li>
-                                <li>Weekend Tube strike on <strong>19 to 20 December 2026</strong>: see <a href="/strikes/" style="color:var(--amber);">live strike status</a> and Night Tube impact.</li>
                                 <li>Festive engineering blocks run from <strong>24 December 2026 to 3 January 2027</strong> on the Elizabeth line and Piccadilly line: see <a href="/christmas/" style="color:var(--amber);">Christmas and New Year updates</a>.</li>
                             </ul>
                         </div>
@@ -148,8 +147,23 @@
                                 <div class="store-badge-text"><span class="store-badge-label">GET IT ON</span><span class="store-badge-name">Google Play</span></div>
                             </a>
                         </div>
-                        <p class="hero-support-note">Free for everyone, thanks to the people who <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
                     </aside>
+                </div>
+            </div>
+        </section>
+
+        <!-- Support and share: js/share.js runs the button -->
+        <section class="line-section" aria-labelledby="keep-free-heading">
+            <div class="container">
+                <div class="keep-free keep-free-page">
+                    <div>
+                        <h2 id="keep-free-heading">Travelling with someone?</h2>
+                        <p>Send them this page. Stationly is free, with no ads. A little support covers the servers and live data.</p>
+                    </div>
+                    <div class="keep-free-buttons">
+                        <button type="button" class="keep-free-share" data-share hidden>Share this page</button>
+                        <a href="/support/" class="keep-free-cta">Support Stationly</a>
+                    </div>
                 </div>
             </div>
         </section>
@@ -183,7 +197,7 @@
                                 <span class="faq-chevron">+</span>
                             </button>
                             <div class="faq-answer">
-                                <p>Check Stationly's <a href="/strikes/">Tube strikes page</a> for scheduled industrial action (including 19 to 20 December 2026) and the <a href="/christmas/">Christmas and New Year travel page</a> for festive engineering closures.</p>
+                                <p>Check Stationly's <a href="/strikes/">Tube strikes page</a> for scheduled industrial action and the <a href="/christmas/">Christmas and New Year travel page</a> for festive engineering closures.</p>
                             </div>
                         </div>
                     </div>
@@ -194,7 +208,6 @@
 
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -221,6 +234,7 @@
     </footer>
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
     <script>
         function toggleFaq(btn) {
             var item = btn.parentElement, isOpen = item.classList.contains('open');

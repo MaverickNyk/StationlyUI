@@ -78,6 +78,114 @@ enum ModeIconProvider {
     }
 }
 
+// MARK: - RailMarkProvider
+
+/// Each train company's name in its own lettering, in one colour: the marks the
+/// app's board draws on its company tabs and the Android widget draws in its
+/// page bar (owner, 2026-12-22: the same company style on every surface).
+///
+/// Copied into the App Group by KMP `RailLogoDisk.shareMarks` (`rail_marks/`),
+/// and only for marks that read at a heading's size (`RailLogoArt.onBoard`).
+/// Any other company, and any company before the app has run once, keeps its
+/// name in words.
+enum RailMarkProvider {
+    /// The widest a mark is drawn in a page header. Android `WidgetRail.MARK_MAX_DP`.
+    static let mostWidth: CGFloat = 110
+
+    struct Mark {
+        let image: UIImage
+        /// How much of the picture's height its letters take (`RailLogoArt.letters`).
+        let letters: CGFloat
+        /// Its height where words of [size] stand, so its letters come out the
+        /// height of their capitals: Kotlin `RailLogoArt.heightFor`.
+        func height(for size: CGFloat) -> CGFloat {
+            min(size * 0.8 / min(max(letters, 0.3), 1), size * 1.3)
+        }
+        /// Its width at [height(for:)], never wider than [RailMarkProvider.mostWidth]:
+        /// the mark's own width, so what follows it (the page dots) sits beside
+        /// its letters, not across an empty box.
+        func width(for size: CGFloat) -> CGFloat {
+            let h = height(for: size)
+            guard image.size.height > 0 else { return RailMarkProvider.mostWidth }
+            return min(image.size.width / image.size.height * h, RailMarkProvider.mostWidth)
+        }
+    }
+
+    private final class Box { let mark: Mark?; init(_ m: Mark?) { mark = m } }
+    /// Each code and size's mark, and a code with none (no lettering, or the
+    /// app has not shared it yet) as an empty box: every entry's view asks, and
+    /// a miss read and parsed marks.json each time (PR #126 review). Emptied
+    /// when the list changes, below.
+    private static let cache: NSCache<NSString, Box> = {
+        let c = NSCache<NSString, Box>()
+        c.countLimit = 64
+        return c
+    }()
+    /// marks.json as last read, and its date, so the list is parsed once a change.
+    private static var list: [String: [String: Any]] = [:]
+    private static var listDate: Date?
+    private static let lock = NSLock()
+
+    /// The list the app shared, read again only when its file is newer. Nil with no App Group.
+    private static func currentList(in dir: URL) -> [String: [String: Any]] {
+        let url = dir.appendingPathComponent("marks.json")
+        let date = (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+        lock.lock(); defer { lock.unlock() }
+        if date == listDate { return list }
+        listDate = date
+        cache.removeAllObjects()
+        list = (try? Data(contentsOf: url))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: [String: Any]] } ?? [:]
+        return list
+    }
+
+    private static var dir: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AppGroupID.value)?
+            .appendingPathComponent("rail_marks", isDirectory: true)
+    }
+
+    /// The company a page is for, from its key ("co:TL", `RailPages.companyOf`);
+    /// nil for a direction's page.
+    static func company(ofPageKey key: String?) -> String? {
+        guard let key, key.hasPrefix("co:") else { return nil }
+        let code = String(key.dropFirst(3)).uppercased()
+        return code.isEmpty ? nil : code
+    }
+
+    /// [code]'s mark for words of [size], re-drawn at the size it is shown: a
+    /// widget embeds every picture in every entry's archive, so it should carry
+    /// no more pixels than it draws (see `ModeIconProvider.rerendered`).
+    static func mark(_ code: String, size: CGFloat) -> Mark? {
+        // A served code becomes a file name: plain letters and digits only.
+        guard !code.isEmpty, code.count <= 6, code.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              let dir else { return nil }
+        let list = currentList(in: dir)
+        let key = "\(code)@\(size)" as NSString
+        if let held = cache.object(forKey: key) { return held.mark }
+        guard let entry = list[code],
+              let raw = UIImage(contentsOfFile: dir.appendingPathComponent("\(code).png").path),
+              raw.size.width > 0, raw.size.height > 0
+        else {
+            cache.setObject(Box(nil), forKey: key)
+            return nil
+        }
+        let letters = CGFloat((entry["letters"] as? NSNumber)?.doubleValue ?? 1)
+        let probe = Mark(image: raw, letters: letters)
+        let h = probe.height(for: size)
+        let w = min(h * raw.size.width / raw.size.height, mostWidth)
+        let drawn = CGSize(width: w, height: w * raw.size.height / raw.size.width)
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(size: drawn, format: format).image { _ in
+            raw.draw(in: CGRect(origin: .zero, size: drawn))
+        }
+        let mark = Mark(image: image, letters: letters)
+        cache.setObject(Box(mark), forKey: key)
+        return mark
+    }
+}
+
 extension UIColor {
     /// "#RRGGBB" / "RRGGBB" parser for the tints.json values.
     convenience init?(hex: String) {
@@ -130,9 +238,31 @@ struct DepartureRow: Codable, Identifiable {
     /// literal would silently stop dimming retained rows the day it did.
     let departed: Bool
 
+    /// National Rail detail; nil on every TfL row. Mirrors Kotlin `RailInfo`
+    /// (`PredictionDisplay.rail`). See `RailTick` for how a rail row is read.
+    let rail: RailDetail?
+
+    /// What a rail row's status column says at the tick's instant ("On time",
+    /// "Exp 07:58", "Cancelled", or "" when the data is too old to claim one).
+    /// Local-only, like `departed`: a conclusion of `RailTick`, never wire data.
+    let railLabel: String
+
+    /// A National Rail board's own words among its trains, not a train ("No
+    /// trains until 05:05"; `RailQuiet.lines`). Local-only, like `departed`,
+    /// which dims the end of service. Kotlin's note is a `Row.Departure` with
+    /// no train, drawn centred; so is this.
+    let isNote: Bool
+
+    /// One of those words, as a row.
+    static func note(_ text: String, dim: Bool) -> DepartureRow {
+        DepartureRow(destination: text, platform: "", eta: "", isDue: false, stopLetter: nil,
+                     departed: dim, isNote: true)
+    }
+
     // Memberwise init (used for previews / placeholders)
     init(destination: String, platform: String, eta: String, isDue: Bool, stopLetter: String?,
-         targetEpochMs: Double? = nil, lineShort: String = "", departed: Bool = false) {
+         targetEpochMs: Double? = nil, lineShort: String = "", departed: Bool = false,
+         rail: RailDetail? = nil, railLabel: String = "", isNote: Bool = false) {
         self.id            = UUID()
         self.destination   = destination
         self.platform      = platform
@@ -142,12 +272,15 @@ struct DepartureRow: Codable, Identifiable {
         self.targetEpochMs = targetEpochMs
         self.lineShort     = lineShort
         self.departed      = departed
+        self.rail          = rail
+        self.railLabel     = railLabel
+        self.isNote        = isNote
     }
 
     // Only JSON-encode the fields that actually appear in the KMP output.
     // `id` is synthesised locally and is not part of the wire format.
     private enum CodingKeys: String, CodingKey {
-        case destination, platform, eta, isDue, stopLetter, targetEpochMs, lineShort
+        case destination, platform, eta, isDue, stopLetter, targetEpochMs, lineShort, rail
     }
 
     init(from decoder: Decoder) throws {
@@ -165,6 +298,11 @@ struct DepartureRow: Codable, Identifiable {
         // A decoded row has not been ticked yet, so it cannot be holding a
         // departure — the tick is what decides that, and it runs after this.
         self.departed      = false
+        // Null or absent on every TfL row; a rail object this build cannot
+        // read is a plain row, never a failed board.
+        self.rail          = (try? container.decodeIfPresent(RailDetail.self, forKey: .rail)) ?? nil
+        self.railLabel     = ""
+        self.isNote        = false
     }
 
     /// True when this row is a retained already-departed train, so the view
@@ -182,7 +320,348 @@ struct DepartureRow: Codable, Identifiable {
     func relabelled(eta: String, isDue: Bool, departed: Bool = false) -> DepartureRow {
         DepartureRow(destination: destination, platform: platform, eta: eta,
                      isDue: isDue, stopLetter: stopLetter, targetEpochMs: targetEpochMs,
-                     lineShort: lineShort, departed: departed)
+                     lineShort: lineShort, departed: departed, rail: rail, railLabel: railLabel)
+    }
+
+    /// Copy relabelled by `RailTick`: the clock time in the time column, the
+    /// status beside it.
+    func railRelabelled(clock: String, label: String) -> DepartureRow {
+        DepartureRow(destination: destination, platform: platform, eta: clock,
+                     isDue: false, stopLetter: stopLetter, targetEpochMs: targetEpochMs,
+                     lineShort: lineShort, departed: false, rail: rail, railLabel: label)
+    }
+}
+
+// MARK: - National Rail
+
+/// One station a splitting train ends at. Mirrors Kotlin `RailDestination`.
+struct RailDestination: Codable, Equatable {
+    let id: String
+    let name: String
+}
+
+/// The National Rail detail of a departure. Mirrors Kotlin `RailInfo` field for
+/// field (the app writes it with encodeDefaults, so every key is present; every
+/// one is still optional here so an older or newer app can never fail a board).
+struct RailDetail: Codable, Equatable {
+    var stdMs: Double?
+    var status: String?
+    var expectedMs: Double?
+    var uncertain: Bool?
+    var reason: String?
+    var `operator`: String?
+    var operatorCode: String?
+    var coaches: Int?
+    var serviceType: String?
+    var callsAt: [String]?
+    var destinations: [RailDestination]?
+    var lineHint: String?
+    var circular: Bool?
+    var serviceId: String?
+    /// The later stops, as KMP writes them (`RailInfo.stops`). Only whether one
+    /// has an actual time is read here: see [RailTick.hasLeft].
+    var stops: [RailStopDetail]?
+
+    var departsMs: Double? { expectedMs ?? stdMs }
+    var isCancelled: Bool { status?.uppercased() == "CANCELLED" }
+    var isBus: Bool { serviceType?.lowercased() == "bus" }
+}
+
+/// A later stop, as much of Kotlin `RailStop` as the widget reads.
+struct RailStopDetail: Codable, Equatable {
+    /// Our station id ("9100…") when the backend knew the stop: for the filter.
+    var id: String?
+    var at: String?
+    var et: String?
+    var cancelled: Bool?
+
+    var isCancelled: Bool { cancelled == true || et?.lowercased() == "cancelled" }
+}
+
+/// Swift twin of Kotlin `RailBoard` + `RailFilter` (core/util/RailBoard.kt).
+/// Change a rule in one, change it in the other, in the same change.
+enum RailTick {
+    static let modeId = "national-rail"
+    /// Kotlin `BoardPolicy.railRowCap`'s compiled value (40); only the refresh
+    /// path uses it (KMP caps what it writes with the served one). Was 20 after
+    /// Kotlin went to 40, which cut later company pages (code review, 2026-12-27).
+    static let rowCap = 40
+
+    static func isRail(mode: String? = nil, line: String? = nil) -> Bool {
+        mode?.lowercased() == modeId || line?.lowercased() == modeId
+    }
+
+    /// Rows at `nowMs`: scheduled order; while the data is fresh the feed
+    /// decides what has gone, once it is stale the clock does; a stale row
+    /// claims no status except "Cancelled".
+    static func tick(_ rows: [DepartureRow], nowMs: Double, syncedAtMs: Double?,
+                     policy: BoardTickPolicy, walkMin: Int = 0) -> [DepartureRow] {
+        let stale = syncedAtMs.map { nowMs - $0 > policy.railStatusMaxAgeMs } ?? true
+        // The feed decides what has gone only while it is talking; after that
+        // the clock does (Kotlin `RailBoard.rows`, the same four rules).
+        let feedDecides = syncedAtMs.map { nowMs - $0 <= policy.railFeedTrustMs } ?? false
+        return rows
+            // Reached a later stop: gone, whatever the row still says (Darwin
+            // can miss a departure report, Farringdon 2026-12-21).
+            .filter { row in !(row.rail.map(hasLeft) ?? false) }
+            .filter { row in
+                if feedDecides { return true }
+                let rail = row.rail
+                // "Delayed" with no new time: the clock knows nothing about it either.
+                if !stale, rail?.status?.uppercased() == "DELAYED" { return true }
+                return (rail?.departsMs ?? row.targetEpochMs ?? .greatestFiniteMagnitude)
+                    + policy.railStaleDepartedGraceMs >= nowMs
+            }
+            .sorted { a, b in
+                let x = a.rail?.stdMs ?? a.targetEpochMs ?? .greatestFiniteMagnitude
+                let y = b.rail?.stdMs ?? b.targetEpochMs ?? .greatestFiniteMagnitude
+                if x != y { return x < y }
+                let s = a.rail?.serviceId ?? "", t = b.rail?.serviceId ?? ""
+                // Then the destination, as Kotlin `RailBoard.rows`, so the widget
+                // and the app order a tie the same way (PR #126 review).
+                return s != t ? s < t : a.destination < b.destination
+            }
+            .filter { row in reachable(row, nowMs: nowMs, walkMin: walkMin) }
+            .map { row in
+                let rail = row.rail
+                let clockTime = (rail?.stdMs ?? row.targetEpochMs).map(clock) ?? row.eta
+                return row.railRelabelled(clock: clockTime, label: label(rail, stale: stale, nowMs: nowMs))
+            }
+    }
+
+    /// True when the train has reached a later stop: an actual time on any of
+    /// them (Kotlin `RailBoard.hasLeft`).
+    static func hasLeft(_ rail: RailDetail) -> Bool {
+        !rail.isCancelled && (rail.stops ?? []).contains { stop in
+            !(stop.at ?? "").trimmingCharacters(in: .whitespaces).isEmpty && !stop.isCancelled
+        }
+    }
+
+    /// Kotlin `RailBoard.MAX_WALK_MIN`: the most a stored walk time may mean.
+    static let maxWalkMin = 30
+
+    /// Catchable by someone [walkMin] minutes away (Kotlin `RailBoard.reachable`).
+    /// A train "Delayed" with no new time is kept: it may well still be there.
+    static func reachable(_ row: DepartureRow, nowMs: Double, walkMin: Int) -> Bool {
+        guard walkMin > 0 else { return true }
+        if row.rail?.status?.uppercased() == "DELAYED" { return true }
+        let there = nowMs + Double(min(walkMin, maxWalkMin)) * 60_000
+        return (row.rail?.departsMs ?? row.targetEpochMs ?? .greatestFiniteMagnitude) >= there
+    }
+
+    /// Kotlin `RailBoard.DUE_AFTER_MS`: "On time" a minute past its time is "Due".
+    static let dueAfterMs: Double = 60_000
+
+    static func label(_ rail: RailDetail?, stale: Bool, nowMs: Double = 0) -> String {
+        guard let rail else { return "" }
+        switch rail.status?.uppercased() {
+        case "CANCELLED": return "Cancelled"
+        case _ where stale: return ""
+        case "ON_TIME":
+            // A promise about the future: still listed a minute after its
+            // time with nothing said against it, it is "Due".
+            return (rail.departsMs ?? .greatestFiniteMagnitude) + dueAfterMs <= nowMs ? "Due" : "On time"
+        case "EXPECTED": return rail.expectedMs.map { "Exp \(clock($0))" } ?? ""
+        case "DELAYED": return "Delayed"
+        default: return ""
+        }
+    }
+
+    /// "Plat 3", "Bus", "Ferry", or "" until announced (Kotlin `RailOneLine.platform`).
+    static func platform(_ row: DepartureRow) -> String {
+        guard let rail = row.rail else { return "" }
+        if rail.isBus { return "Bus" }
+        if rail.serviceType?.lowercased() == "ferry" { return "Ferry" }
+        let number = row.platform.trimmingCharacters(in: .whitespaces)
+        if rail.isCancelled || number.isEmpty { return "" }
+        return "Plat \(number)"
+    }
+
+    /// Running late, and the data fresh enough to say so (a stale row's label
+    /// is "", except "Cancelled"). Kotlin `RailOneLine.isLate`.
+    static func isLate(_ row: DepartureRow) -> Bool {
+        let status = row.rail?.status?.uppercased()
+        return !row.railLabel.isEmpty && (status == "EXPECTED" || status == "DELAYED")
+    }
+
+    /// The one thing a one-line row has room for on its right: that the train
+    /// is not on time, else where it leaves from, else that it is on time.
+    /// [short] is the small family's: "07:58" for "Exp 07:58", "Canc.", and
+    /// nothing for a train on time. Kotlin `RailOneLine.note`; ticked rows only
+    /// (it reads the label `tick` wrote).
+    static func note(_ row: DepartureRow, short: Bool = false) -> String {
+        guard let rail = row.rail else { return "" }
+        if rail.isCancelled { return short ? "Canc." : "Cancelled" }
+        if isLate(row) {
+            if short, rail.status?.uppercased() == "EXPECTED", let expected = rail.expectedMs { return clock(expected) }
+            return row.railLabel
+        }
+        let where_ = platform(row)
+        if !where_.isEmpty { return where_ }
+        if short, rail.status?.uppercased() == "ON_TIME" { return "" }
+        return row.railLabel
+    }
+
+    /// The rail filter (backend CONTRACT §5), as Kotlin `RailFilter.matches`:
+    /// "calling at" takes any end or any later stop, "terminating at"
+    /// ([endsOnly], `FilterMode.DESTINATIONS`) an end only. Fails open only
+    /// with nothing to judge by: no end, no calling point and no stops. A
+    /// Eurostar has stops and none of ours, so "Calling at Brighton" hides it
+    /// (St Pancras, 2026-12-18).
+    static func admits(destId: String?, rail: RailDetail?, allowed: Set<String>, hasStops: Bool = false,
+                       endsOnly: Bool = false) -> Bool {
+        if allowed.isEmpty { return true }
+        var ends = Set(rail?.destinations?.map(\.id) ?? [])
+        if let destId, !destId.isEmpty { ends.insert(destId) }
+        // A stop's own id counts too, as in Kotlin (code review, 2026-12-27).
+        let stopIds = (rail?.stops ?? []).compactMap(\.id).filter { !$0.isEmpty }
+        let calls = rail?.callsAt ?? []
+        if ends.isEmpty && calls.isEmpty && !hasStops { return true }
+        if !ends.isDisjoint(with: allowed) { return true }
+        return !endsOnly && (calls.contains(where: allowed.contains) || stopIds.contains(where: allowed.contains))
+    }
+
+    private static let formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB_POSIX")
+        f.timeZone = TimeZone(identifier: "Europe/London") ?? .current
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
+    /// UK wall-clock "HH:mm".
+    static func clock(_ epochMs: Double) -> String {
+        formatter.string(from: Date(timeIntervalSince1970: epochMs / 1000.0))
+    }
+}
+
+/// What a National Rail board says when there is little on it: a long wait in
+/// words above the train that ends it ("No trains until 04:52"), the end of
+/// service under the last train, and an empty board's reason. Kotlin
+/// `RailQuiet`, rule for rule, so this widget says what the Android widget and
+/// the home board say (owner, 2026-12-17: at 01:10 "04:52 Brighton, On time"
+/// read like a train to run for). Pure; the words are served (`board.rail.*`,
+/// handed over in the widget table), these are the compiled ones.
+struct RailQuiet {
+    let nowMs: Double
+    var coversUntilMs: Double? = nil
+    var words: [String: String] = [:]
+
+    static let wait = "No trains until {time}"
+    static let night = "No more trains tonight"
+    static let none = "No trains in the next {hours} hours"
+    static let noneHour = "No trains in the next hour"
+    static let next = "The next one will show here"
+
+    /// Longer than an hourly service ever leaves you.
+    private static let longWaitMs: Double = 60 * 60_000
+    /// No board lists trains further ahead; anything more is a clock that is wrong.
+    private static let maxWaitMs: Double = 24 * 60 * 60_000
+    /// This long with nothing, into the small hours, is the end of service.
+    private static let silenceMs: Double = 2 * 60 * 60_000
+    /// The railway's day ends at 3 am by the clock: the 00:15 is one of tonight's trains.
+    private static let dayEndsHour = 3
+
+    private static let london: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/London") ?? .current
+        return c
+    }()
+
+    /// A line of a page: a train, or the board's own words among them.
+    enum Line {
+        case train(DepartureRow)
+        /// [dim] for the end of service, in the dim of a line with nothing to catch.
+        case note(String, dim: Bool)
+    }
+
+    /// [trains] with the words among them (Kotlin `RailPages.lines`). [whole]
+    /// is every train the page has: the end of service is said only under the
+    /// true last one.
+    func lines(_ trains: [DepartureRow], whole: Bool) -> [Line] {
+        let waits = self.waits(trains)
+        var out: [Line] = []
+        for (i, train) in trains.enumerated() {
+            if let words = waits[i] { out.append(.note(words, dim: false)) }
+            out.append(.train(train))
+        }
+        if whole, let words = closing(trains) { out.append(.note(words, dim: true)) }
+        return out
+    }
+
+    /// The trains on [rows], by index, that end a long wait, with the words to
+    /// put above each: the next to run when over an hour away, and the first
+    /// of the morning under the last of the night. Not every gap in the day.
+    func waits(_ rows: [DepartureRow]) -> [Int: String] {
+        var out: [Int: String] = [:]
+        var last: Double? = nil
+        for (i, row) in rows.enumerated() {
+            guard let at = Self.scheduledMs(row) else { continue }
+            let gap = at - (last ?? nowMs)
+            // Over a day is not a wait but a wrong clock or another day's board.
+            let long = gap > Self.longWaitMs && gap <= Self.maxWaitMs
+            if long && (last.map { dayOf($0) != dayOf(at) } ?? true) {
+                out[i] = word("board.rail.wait", Self.wait).replacingOccurrences(of: "{time}", with: RailTick.clock(at))
+            }
+            last = at
+        }
+        return out
+    }
+
+    /// "No more trains tonight", under the last of [rows] once service is over
+    /// for the night; nil by day, while more may follow, and on an empty list.
+    func closing(_ rows: [DepartureRow]) -> String? {
+        guard !rows.isEmpty else { return nil }
+        let last = rows.last(where: { !($0.rail?.isCancelled ?? false) }).flatMap(Self.scheduledMs) ?? nowMs
+        return overFrom(max(last, nowMs)) ? word("board.rail.night", Self.night) : nil
+    }
+
+    /// The message of a board with no train at all; nil when the hours ahead
+    /// are not known, or under an hour of them is.
+    func empty() -> (title: String, detail: String)? {
+        guard let until = coversUntilMs else { return nil }
+        let minutes = Int((until - nowMs) / 60_000)
+        // Ten minutes' grace: "in the next 4 hours" should not turn to 3
+        // between one read and the next.
+        let hours = (minutes + 10) / 60
+        guard hours >= 1 else { return nil }
+        let title: String
+        if overFrom(nowMs) { title = word("board.rail.night", Self.night) }
+        else if hours == 1 { title = word("board.rail.none_hour", Self.noneHour) }
+        else { title = word("board.rail.none", Self.none).replacingOccurrences(of: "{hours}", with: "\(hours)") }
+        return (title, word("board.rail.next", Self.next))
+    }
+
+    /// When [row] is due to leave, or nil for one cancelled or with no time.
+    private static func scheduledMs(_ row: DepartureRow) -> Double? {
+        guard let rail = row.rail, !rail.isCancelled else { return nil }
+        return rail.stdMs ?? row.targetEpochMs
+    }
+
+    /// Nothing runs from [from] until well into the small hours.
+    private func overFrom(_ from: Double) -> Bool {
+        guard let until = coversUntilMs, until - from >= Self.silenceMs else { return false }
+        let cal = Self.london
+        guard let day = cal.date(from: dayOf(from)),
+              let next = cal.date(byAdding: .day, value: 1, to: day),
+              let oneAm = cal.date(bySettingHour: 1, minute: 0, second: 0, of: next) else { return false }
+        return until > oneAm.timeIntervalSince1970 * 1000
+    }
+
+    /// The railway's day of [ms], read on the London clock first, so the
+    /// nights the clocks change still end at 3 (Kotlin `RailQuiet.dayOf`, code
+    /// review 2026-12-25: three hours of real time before put 03:30 BST in the
+    /// day before).
+    private func dayOf(_ ms: Double) -> DateComponents {
+        let cal = Self.london
+        let at = Date(timeIntervalSince1970: ms / 1000)
+        let day = cal.component(.hour, from: at) < Self.dayEndsHour ? (cal.date(byAdding: .day, value: -1, to: at) ?? at) : at
+        return cal.dateComponents([.year, .month, .day], from: day)
+    }
+
+    private func word(_ key: String, _ fallback: String) -> String {
+        guard let served = words[key], !served.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return fallback }
+        return served
     }
 }
 
@@ -215,9 +694,14 @@ struct BoardFeed: Codable, Hashable {
     /// Branch tokens a departure's own `viaKey` must be one of, alongside
     /// [destinationIds]. Empty means "do not narrow by branch".
     var viaKeys: [String] = []
+    /// A National Rail board set to "Terminating at": only a train that ENDS at
+    /// one of [destinationIds], never one that only calls there (Kotlin
+    /// `WidgetFeed.railEndsOnly`, `RailFilter.matches`). False ("calling at"),
+    /// and on boards from older builds.
+    var railEndsOnly: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case station, line, direction, lineShort, destinationIds, viaKeys
+        case station, line, direction, lineShort, destinationIds, viaKeys, railEndsOnly
     }
 
     init(
@@ -226,7 +710,8 @@ struct BoardFeed: Codable, Hashable {
         direction: String,
         lineShort: String = "",
         destinationIds: [String] = [],
-        viaKeys: [String] = []
+        viaKeys: [String] = [],
+        railEndsOnly: Bool = false
     ) {
         self.station = station
         self.line = line
@@ -234,6 +719,7 @@ struct BoardFeed: Codable, Hashable {
         self.lineShort = lineShort
         self.destinationIds = destinationIds
         self.viaKeys = viaKeys
+        self.railEndsOnly = railEndsOnly
     }
 
     init(from decoder: Decoder) throws {
@@ -246,6 +732,7 @@ struct BoardFeed: Codable, Hashable {
         // means no filter, so an old payload keeps its old behaviour.
         self.destinationIds = try c.decodeIfPresent([String].self, forKey: .destinationIds) ?? []
         self.viaKeys = try c.decodeIfPresent([String].self, forKey: .viaKeys) ?? []
+        self.railEndsOnly = (try? c.decodeIfPresent(Bool.self, forKey: .railEndsOnly)) ?? false
     }
 
     /// The single filter check, mirroring `SqlStorage.matchesFilter` in KMP.
@@ -299,6 +786,10 @@ struct BoardGroup: Codable, Identifiable {
     /// `MultiLineBoardProcessor.Group.isBus`.
     let isBus: Bool
     let rows: [DepartureRow]
+    /// National Rail: [rows] are every train this page has, so its last may be
+    /// the last of the night (Kotlin `WidgetGroup.railComplete`). False when
+    /// unknown, which claims nothing.
+    let railComplete: Bool
 
     /// Identity for `ForEach`. The key is unique within a board by construction
     /// (it is what the block was grouped BY), so it is stable across the
@@ -313,12 +804,13 @@ struct BoardGroup: Codable, Identifiable {
     /// `rows` is `predictions` on the wire — the Kotlin field name. Renamed here
     /// because a block's contents read as rows at every use site in the views.
     private enum CodingKeys: String, CodingKey {
-        case key, header, headerVariants, label, mixesLines, isBus
+        case key, header, headerVariants, label, mixesLines, isBus, railComplete
         case rows = "predictions"
     }
 
     init(key: String, header: String, headerVariants: [String] = [],
-         label: String, mixesLines: Bool, isBus: Bool = false, rows: [DepartureRow]) {
+         label: String, mixesLines: Bool, isBus: Bool = false, rows: [DepartureRow],
+         railComplete: Bool = false) {
         self.key = key
         self.header = header
         // The full header is always the widest rung, so a group given no ladder
@@ -329,6 +821,7 @@ struct BoardGroup: Codable, Identifiable {
         self.mixesLines = mixesLines
         self.isBus = isBus
         self.rows = rows
+        self.railComplete = railComplete
     }
 
     init(from decoder: Decoder) throws {
@@ -344,11 +837,13 @@ struct BoardGroup: Codable, Identifiable {
         // is the same state as "not a bus block" as far as the renderer goes.
         self.isBus = try c.decodeIfPresent(Bool.self, forKey: .isBus) ?? false
         self.rows = try c.decodeIfPresent([DepartureRow].self, forKey: .rows) ?? []
+        self.railComplete = (try? c.decodeIfPresent(Bool.self, forKey: .railComplete)) ?? false
     }
 
     func with(rows: [DepartureRow]) -> BoardGroup {
         BoardGroup(key: key, header: header, headerVariants: headerVariants,
-                   label: label, mixesLines: mixesLines, isBus: isBus, rows: rows)
+                   label: label, mixesLines: mixesLines, isBus: isBus, rows: rows,
+                   railComplete: railComplete)
     }
 
     // MARK: Block rules the extension has to restate
@@ -428,10 +923,61 @@ struct WidgetNotice: Codable, Equatable {
     func hides(_ feed: BoardFeed) -> Bool { hidden.contains(feed.noticeKey) }
 }
 
+/// A National Rail board while the backend's switch is off
+/// (`nationalRail.enabled`): its words, drawn in place of the trains, with
+/// "Paused" where the "ago" timer goes. Decided by the app in shared Kotlin
+/// (`WidgetRailPaused` in WidgetAppGroup.kt); set by this extension's own
+/// refresh when the backend answers `rail_off`, cleared when a fetch works.
+/// A pause the app wrote ([byApp]: its rail flag is off for this phone or
+/// account) is lifted only by the app: the backend's own switch can be on
+/// while the app's is off (code review, 2026-12-25).
+struct WidgetRailPaused: Codable, Equatable {
+    let title: String
+    let detail: String
+    let footer: String
+    /// Written by the app, not by this extension. Absent from older builds.
+    var byApp: Bool = false
+
+    /// The words when the extension learns of it itself (Kotlin's
+    /// `RailStation.PAUSED_*`; the two change together).
+    static let compiled = WidgetRailPaused(title: "Live train times paused", detail: "Your station is saved", footer: "Paused")
+
+    init(title: String, detail: String, footer: String) {
+        self.title = title
+        self.detail = detail
+        self.footer = footer
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? Self.compiled.title
+        detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? Self.compiled.detail
+        footer = try c.decodeIfPresent(String.self, forKey: .footer) ?? Self.compiled.footer
+        byApp = (try? c.decodeIfPresent(Bool.self, forKey: .byApp)) ?? false
+    }
+}
+
 // MARK: - WidgetData
 
 struct WidgetData {
     let stationName: String
+    /// National Rail: [stationName] and its shorter forms, longest first, from
+    /// KMP `RailOneLine.placeVariants`. The header says the longest that fits;
+    /// empty means the name alone (TfL, and boards written before the field).
+    var stationNameVariants: [String] = []
+    /// National Rail "Trains to show": the picked company codes, empty for
+    /// every company. Read by the refresh, never drawn (`regroupRail`).
+    var railPicked: [String] = []
+    /// National Rail "Time to get here", in minutes, 0 for none: a train leaving
+    /// sooner than that is not on the board (Kotlin `RailBoard.reachable`).
+    var railWalkMin: Int = 0
+    /// National Rail: epoch ms up to which the backend says the board is
+    /// complete (CONTRACT §4 `coversUntil`), or nil where it gave none. Lets the
+    /// board say "No more trains tonight" ([RailQuiet]).
+    var railCoversUntilMs: Double? = nil
+    /// National Rail: the served words for its silences (`board.rail.*`), from
+    /// the widget table, set per timeline build. Never stored on the board.
+    var railWords: [String: String] = [:]
     /// CANONICAL line id ("hammersmith-city") — an identity, never shown. The
     /// legacy refresh path keys the predictions payload on it.
     let lineName: String
@@ -474,6 +1020,9 @@ struct WidgetData {
     /// through `activeNotice(at:)`, never raw: past its `validUntil` the app has
     /// to decide again, and until it does the board is drawn as if there were none.
     var notice: WidgetNotice? = nil
+
+    /// National Rail switched off: the words to draw instead of the trains.
+    var railPaused: WidgetRailPaused? = nil
 
     /// [notice], if it still holds at [date].
     func activeNotice(at date: Date) -> WidgetNotice? {
@@ -979,6 +1528,42 @@ struct WidgetData {
         guard !groups.isEmpty else { return self }
         let nowMs = date.timeIntervalSince1970 * 1000.0
 
+        // National Rail boards have their own rules (scheduled order, the feed
+        // decides when a train has gone, stale status withdrawn). See RailTick.
+        if RailTick.isRail(mode: mode, line: lineName) {
+            let syncedMs = lastUpdated.timeIntervalSince1970 * 1000.0
+            // Paused: no trains, whatever an older write left behind.
+            // Its words among the trains, on this entry's clock (Kotlin
+            // `RailPages.lines`): a long wait above the train that ends it, the
+            // end of service under the last of a page that holds them all.
+            let quiet = RailQuiet(nowMs: nowMs, coversUntilMs: railCoversUntilMs, words: railWords)
+            let railGroups = railPaused != nil ? [] : groups.compactMap { group -> BoardGroup? in
+                let rows = RailTick.tick(group.rows, nowMs: nowMs, syncedAtMs: syncedMs, policy: policy,
+                                         walkMin: railWalkMin)
+                guard !rows.isEmpty else { return nil }
+                return group.with(rows: quiet.lines(rows, whole: group.railComplete).map { line in
+                    switch line {
+                    case .train(let row): return row
+                    case .note(let text, let dim): return DepartureRow.note(text, dim: dim)
+                    }
+                })
+            }
+            var out = WidgetData(
+                stationName: stationName, lineName: lineName, lineDisplay: lineDisplay,
+                direction: direction, mode: mode, groups: railGroups, status: status,
+                lastUpdated: lastUpdated, isEmpty: isEmpty,
+                stationId: stationId, feeds: feeds, rowCap: rowCap
+            )
+            out.notice = notice
+            out.railPaused = railPaused
+            out.stationNameVariants = stationNameVariants
+            out.railPicked = railPicked
+            out.railWalkMin = railWalkMin
+            out.railCoversUntilMs = railCoversUntilMs
+            out.railWords = railWords
+            return out
+        }
+
         // Decided once for the whole board, because it is a property of the
         // PAYLOAD rather than of any block: every block here was written by the
         // same fetch and is therefore exactly as old as every other.
@@ -1002,12 +1587,24 @@ struct WidgetData {
         // `reason` is not listed because it cannot reach here: every board that
         // records one has no groups, so the guard above returns `self` with it
         // intact. An empty state that ever gains blocks must carry it here too.
-        return WidgetData(
+        //
+        // `notice` and `railPaused` ARE carried: every entry is a ticked copy,
+        // and dropping them here lost a part-closed station's strip (and a
+        // paused rail board's words) from the first entry on (2026-12-20).
+        var out = WidgetData(
             stationName: stationName, lineName: lineName, lineDisplay: lineDisplay,
             direction: direction, mode: mode, groups: tickedGroups, status: status,
             lastUpdated: lastUpdated, isEmpty: isEmpty,
             stationId: stationId, feeds: feeds, rowCap: rowCap
         )
+        out.notice = notice
+        out.railPaused = railPaused
+        out.stationNameVariants = stationNameVariants
+        out.railPicked = railPicked
+        out.railWalkMin = railWalkMin
+        out.railCoversUntilMs = railCoversUntilMs
+        out.railWords = railWords
+        return out
     }
 
     /// One block's rows at `nowMs`, with its own shortfall backfilled.
@@ -1102,7 +1699,10 @@ struct WidgetData {
     /// The board's word for a whole-minute countdown; zero is "Due".
     /// `isDue` means exactly "this row reads Due" — see Kotlin `BoardTicker.label`.
     private static func label(_ minutes: Int) -> String {
-        minutes == 0 ? "Due" : "\(minutes) min"
+        // Hours once it is hours, as core's StationlyFormatters.formatMinutes: "2h 40m", not "160 min".
+        if minutes == 0 { return "Due" }
+        if minutes < 60 { return "\(minutes) min" }
+        return minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes / 60)h \(minutes % 60)m"
     }
 }
 
@@ -1281,6 +1881,14 @@ class AppGroupStorage {
                 stationId: board.id, feeds: board.feeds, rowCap: board.rowCap
             )
             legacy.notice = board.notice
+            legacy.railPaused = board.railPaused
+            // A rail board's own fields too: an empty board written with no
+            // groups lost "No more trains tonight" and its short names here
+            // (code review, 2026-12-27).
+            legacy.stationNameVariants = board.stationNameVariants
+            legacy.railPicked = board.railPicked
+            legacy.railWalkMin = board.railWalkMin
+            legacy.railCoversUntilMs = board.railCoversUntilMs
             return legacy
         }
 
@@ -1299,6 +1907,11 @@ class AppGroupStorage {
             rowCap: board.rowCap
         )
         data.notice = board.notice
+        data.railPaused = board.railPaused
+        data.stationNameVariants = board.stationNameVariants
+        data.railPicked = board.railPicked
+        data.railWalkMin = board.railWalkMin
+        data.railCoversUntilMs = board.railCoversUntilMs
         return data
     }
 
@@ -1314,6 +1927,12 @@ class AppGroupStorage {
         let id: String
         let stationId: String
         let stationName: String
+        /// Absent on a board written before it was sent, and empty for TfL.
+        let stationNameVariants: [String]
+        let railPicked: [String]
+        /// Absent on a board written before it was sent: no walk time.
+        let railWalkMin: Int
+        let railCoversUntilMs: Double?
         let lineName: String
         /// Optional: absent on a board written before the key existed.
         let lineDisplay: String?
@@ -1333,6 +1952,8 @@ class AppGroupStorage {
         /// A station closure (I12-13). Absent on older boards and when none applies.
         /// `try?`, so a malformed notice can never cost the whole board.
         let notice: WidgetNotice?
+        /// National Rail switched off. Absent everywhere else; `try?` as above.
+        let railPaused: WidgetRailPaused?
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -1353,11 +1974,16 @@ class AppGroupStorage {
             self.groups = try c.decodeIfPresent([BoardGroup].self, forKey: .groups) ?? []
             self.predictions = try c.decodeIfPresent([DepartureRow].self, forKey: .predictions) ?? []
             self.notice = (try? c.decodeIfPresent(WidgetNotice.self, forKey: .notice)) ?? nil
+            self.railPaused = (try? c.decodeIfPresent(WidgetRailPaused.self, forKey: .railPaused)) ?? nil
+            self.stationNameVariants = (try? c.decodeIfPresent([String].self, forKey: .stationNameVariants)) ?? []
+            self.railPicked = (try? c.decodeIfPresent([String].self, forKey: .railPicked)) ?? []
+            self.railWalkMin = max(0, (try? c.decodeIfPresent(Int.self, forKey: .railWalkMin)) ?? 0)
+            self.railCoversUntilMs = (try? c.decodeIfPresent(Double.self, forKey: .railCoversUntilMs)) ?? nil
         }
 
         private enum CodingKeys: String, CodingKey {
-            case id, stationId, stationName, lineName, lineDisplay, direction, mode
-            case status, lastUpdated, feeds, rowCap, groups, predictions, notice
+            case id, stationId, stationName, stationNameVariants, railPicked, railWalkMin, railCoversUntilMs, lineName, lineDisplay, direction, mode
+            case status, lastUpdated, feeds, rowCap, groups, predictions, notice, railPaused
         }
     }
 

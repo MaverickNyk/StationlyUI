@@ -585,9 +585,15 @@ targets:
       - path: StationlyWidget
         excludes:
           - "**/*.entitlements"
+          - "**/*.md"
     info:
       path: StationlyWidget/Info.plist
       properties:
+        # The board's lamp face, for the board text setting's Dot matrix
+        # (WidgetTheme.lineFont). The same files as the app's board.
+        UIAppFonts:
+          - board_regular.ttf
+          - board_bold.ttf
         # Widget-gallery header title (the per-widget name/description are set
         # in StationlyWidget.swift via configurationDisplayName/description).
         CFBundleDisplayName: $(STATIONLY_DISPLAY_NAME)

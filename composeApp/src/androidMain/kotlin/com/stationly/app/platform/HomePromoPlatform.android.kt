@@ -9,6 +9,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 
 /**
  * Current POST_NOTIFICATIONS authorization, in the shared UI's vocabulary.
@@ -140,3 +141,8 @@ object NotificationPermissionStore {
     private fun prefs() =
         AndroidAppContext.context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 }
+
+/** See the expect: the app-level switch in system settings, on every API level. */
+actual suspend fun appNotificationsAllowed(): Boolean =
+    runCatching { NotificationManagerCompat.from(AndroidAppContext.context).areNotificationsEnabled() }
+        .getOrDefault(true)

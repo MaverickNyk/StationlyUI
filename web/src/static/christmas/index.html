@@ -149,7 +149,7 @@
                         </div>
 
                         <div class="strikes-source">
-                            <span>Source: TfL festive travel guidance (checked 13 December 2026)</span>
+                            <span>Source: TfL festive travel guidance (line closures and strikes checked 29 December 2026)</span>
                             <a href="https://tfl.gov.uk/status-updates/major-updates-and-events/christmas-and-new-year-travel" target="_blank" rel="noopener noreferrer">Official TfL festive page ↗</a>
                         </div>
                     </article>
@@ -161,9 +161,9 @@
                                 <h3><a href="/lines/elizabeth-line/" style="color:#9482D0;">Elizabeth line</a></h3>
                                 <ul class="strikes-list">
                                     <li><strong>25 and 26 December:</strong> no service across the line.</li>
-                                    <li><strong>27 to 30 December:</strong> no service between Paddington and Heathrow or Slough, and no service towards Liverpool Street.</li>
-                                    <li><strong>28 December to 3 January:</strong> full closure between Liverpool Street and Shenfield via Stratford for engineering work at Forest Gate.</li>
-                                    <li><strong>31 December (New Year's Eve):</strong> no service Stratford to Romford (replacement buses run), no service to or from Liverpool Street National Rail station, and no service west of West Drayton.</li>
+                                    <li><strong>27 to 30 December:</strong> no service between Paddington and Heathrow or Reading.</li>
+                                    <li><strong>27 December to 3 January:</strong> no service between Stratford and Romford (replacement buses run), and no Elizabeth line trains to or from Liverpool Street National Rail station.</li>
+                                    <li><strong>31 December to 3 January:</strong> no service between West Drayton and Reading (replacement buses run).</li>
                                 </ul>
                             </div>
                             <div class="strikes-section">
@@ -172,11 +172,11 @@
                             </div>
                             <div class="strikes-section">
                                 <h3><a href="/lines/waterloo-and-city-line/" style="color:#95CDBA;">Waterloo &amp; City line</a></h3>
-                                <p>No service on New Year's Eve (Thursday 31 December 2026).</p>
+                                <p>No service from Thursday 31 December 2026 to Sunday 3 January 2027.</p>
                             </div>
                             <div class="strikes-section">
-                                <h3>Before Christmas: December Tube strikes</h3>
-                                <p>TfL also lists Tube drivers' strikes on <strong>17 to 18 December</strong> and <strong>19 to 20 December 2026</strong>. See exact wind-down times and Night Tube impact on the <a href="/strikes/" style="color:var(--amber);">Tube strikes page</a>.</p>
+                                <h3>Tube strikes: suspended</h3>
+                                <p>The Piccadilly line strike planned for 31 December and 1 January has been suspended, and so have the Tube drivers' strikes planned for 17 to 20 December and 4 to 7 January. See the <a href="/strikes/" style="color:var(--amber);">Tube strikes page</a> for the dates still planned.</p>
                             </div>
                         </section>
 
@@ -203,8 +203,23 @@
                                     </div>
                                 </a>
                             </div>
-                            <p class="hero-support-note">Free for everyone, thanks to the people who <span class="keep-together">chip in. <a href="/support/">Support Stationly</a></span></p>
                         </aside>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Support and share: js/share.js runs the button -->
+        <section class="line-section" aria-labelledby="keep-free-heading">
+            <div class="container">
+                <div class="keep-free keep-free-page">
+                    <div>
+                        <h2 id="keep-free-heading">Travelling with someone?</h2>
+                        <p>Send them this page. Stationly is free, with no ads. A little support covers the servers and live data.</p>
+                    </div>
+                    <div class="keep-free-buttons">
+                        <button type="button" class="keep-free-share" data-share hidden>Share this page</button>
+                        <a href="/support/" class="keep-free-cta">Support Stationly</a>
                     </div>
                 </div>
             </div>
@@ -269,7 +284,6 @@
     <!-- Footer -->
     <footer class="footer">
         <div class="container">
-            <div style="height: 1px; background: rgba(255,255,255,0.07); margin-bottom: 1.75rem;"></div>
             <div class="footer-content">
                 <div class="footer-brand">
                     <div style="font-weight: 800; font-size: 1.2rem; color: white; letter-spacing: -0.02em;">Stationly</div>
@@ -296,6 +310,7 @@
     </footer>
 
     <script src="/js/staging-banner.js" defer></script>
+    <script type="module" src="/js/share.js"></script>
     <script>
         function toggleFaq(btn) {
             var item = btn.parentElement, isOpen = item.classList.contains('open');

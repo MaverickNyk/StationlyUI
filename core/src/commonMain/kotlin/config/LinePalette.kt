@@ -107,6 +107,9 @@ data class LinePalette(
             "liberty" to "#6B717E",
             "tram" to "#84B817",
             "cable-car" to "#E21836",
+            // National Rail's one line (RailMode.ID). Without it the line chip and
+            // the station header fell back to TfL amber.
+            "national-rail" to "#1D3E89",
         )
 
         /** See the class note: `northern` is the entry that explains the layer. */
@@ -120,6 +123,7 @@ data class LinePalette(
             "district" to "#2BB55D",
             "bakerloo" to "#D17F2A",
             "elizabeth" to "#9482D0",
+            "national-rail" to "#5B7FD6",
         )
 
         /** The greys, which wash out on white. */

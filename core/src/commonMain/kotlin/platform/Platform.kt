@@ -11,6 +11,16 @@ interface WidgetManager {
     suspend fun showWaitingState(station: String, line: String)
     suspend fun formatForWidget(predictions: List<UserSelection>): WidgetState
     suspend fun clearWidgetData()
+
+    /**
+     * The board text setting ([com.stationly.core.model.user.BoardText.wire]),
+     * copied where the widgets can read it: the App Group on iOS. Android keeps
+     * the default (nothing): its widget cannot draw in the app's own font (see
+     * AndroidWidgetManager). Redraws every widget, but only when the value changed,
+     * so calling it on every start and every config sync costs nothing (owner,
+     * 2026-12-27: the setting reaches every board, widgets included).
+     */
+    suspend fun setBoardText(wire: String) {}
 }
 
 /**

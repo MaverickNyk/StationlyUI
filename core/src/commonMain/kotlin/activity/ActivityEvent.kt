@@ -159,7 +159,11 @@ object ActivityEvents {
     const val SYNC_OVER_LIMIT = "sync.over_limit"
 
     // ── Boards ──────────────────────────────────────────────────────────────
-    /** Props: `station`, `line`, `mode`, `direction`. */
+    /**
+     * Props: `station`, `line`, `mode`, `direction`; and `from` = "rail_banner"
+     * with `banner_place` and `banner_campaign` when a National Rail banner tap
+     * started the add (within 30 minutes; the first board of that save only).
+     */
     const val BOARD_ADDED = "board.added"
     const val BOARD_DELETED = "board.deleted"
     /** Props: `station`, `filter` (ALL | DESTINATIONS | VIA), `count`. */
@@ -168,6 +172,11 @@ object ActivityEvents {
     // ── Settings ────────────────────────────────────────────────────────────
     /** Props: `layout` (LIST | CAROUSEL). */
     const val SETTINGS_HOME_LAYOUT = "settings.home_layout"
+    const val SETTINGS_BOARD_TEXT = "settings.board_text"
+    /** Props: `theme` (LIGHT | DARK | SYSTEM). */
+    const val SETTINGS_THEME = "settings.theme"
+    /** Props: `level` (SEVERE | ALL | OFF). Android only, like the control. */
+    const val SETTINGS_LINE_ALERTS = "settings.line_alerts"
     /** Props: `count` — how many stations are in the new order. */
     const val SETTINGS_HOME_REORDERED = "settings.home_reordered"
     /** Props: `station`, `key`, `value`. */
@@ -246,6 +255,26 @@ object ActivityEvents {
     /** The thank-you played. Props: `tier` when known. */
     const val SUPPORT_THANKS_SHOWN = "support.thanks_shown"
 
+
+    // ── National Rail banner ────────────────────────────────────────────────
+    /**
+     * Once a London day per place, campaign and look. Props: `place` (home | mode), `campaign`;
+     * on home also `look` (drawn: tucked | row | nearby | caption | capsule) and `arm` (the look
+     * this phone was due), which differ when the due look could not be drawn there.
+     */
+    const val RAIL_BANNER_SHOWN = "rail_banner.shown"
+    /**
+     * Props: `place` (home | mode), `campaign`; on home also `look`, `arm` and `target`
+     * (add | station | search), and `slot` (0 based) for a nearby station.
+     */
+    const val RAIL_BANNER_TAPPED = "rail_banner.tapped"
+    /** The tucked card opened (no add yet). Props: `campaign`, `look`, `arm`. */
+    const val RAIL_BANNER_OPENED = "rail_banner.opened"
+    /**
+     * "Hide for now" on home. Props: `closes` (this phone's count, this one included), `campaign`,
+     * `look`, `arm`, and `how` (button | swipe | menu | action).
+     */
+    const val RAIL_BANNER_HIDDEN = "rail_banner.hidden"
 
     // ── What's new (Android v1 → 2.0, once) ─────────────────────────────────
     const val WHATS_NEW_SHOWN = "whats_new.shown"

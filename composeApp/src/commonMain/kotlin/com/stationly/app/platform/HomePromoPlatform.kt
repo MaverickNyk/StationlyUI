@@ -33,6 +33,18 @@ expect suspend fun requestNotificationAuthorization(): Boolean
 /** Deep-link to this app's own notification settings page. */
 expect fun openAppNotificationSettings()
 
+/**
+ * Whether the phone will actually show this app's notifications right now:
+ * the answer for an "On / Off" label, not for deciding whether to ask.
+ *
+ * Separate from [notificationAuthState] on purpose. Below Android 13 that
+ * reports AUTHORIZED unconditionally (there is no runtime permission to read),
+ * which is right for "may we ask?" but wrong for "are they on?": someone who
+ * blocked the app in system settings would be told "On". Android answers this
+ * with `areNotificationsEnabled`; iOS with its authorization status.
+ */
+expect suspend fun appNotificationsAllowed(): Boolean
+
 // ── `appVersionName()` was here ──────────────────────────────────────────
 //
 // Replaced by `Platform.appVersion()` in `core`. It had to move down a module

@@ -534,6 +534,25 @@ data class SduiDropdownOption(
     val patterns: List<SduiRoutePattern>? = null,
     /** Station this route sequence is relative to; every stop list starts AFTER it. */
     val originStationId: String? = null,
+
+    // ── National Rail (backend docs/national-rail/CONTRACT.md §3) ──────────
+    /** A rail station's 3-letter code ("PAD"). */
+    val crs: String? = null,
+    /** TfL modes that also serve this rail station ("elizabeth-line", "tube"), for "Also here". */
+    val alsoHere: List<String>? = null,
+    /** What else is at a rail station, marked beside its name: "airport", "ferry" (server list; others ignored). */
+    val badges: List<String>? = null,
+    /** The train companies that call at a rail station, as far as is known (codes). */
+    val operators: List<String>? = null,
+    /**
+     * Set when only TfL trains call here ("elizabeth-line" or "overground"):
+     * the picker offers that TfL board instead of a duplicate rail one.
+     */
+    val tflOnly: String? = null,
+    /** A rail direction: "Where are you going?" may search any station, not only the chips. */
+    val railCallingPointSearch: Boolean? = null,
+    /** National Rail: how far, as [secondaryLabel] writes it ("34 mi"), from the person or the search's `from` station. */
+    val distance: String? = null,
 )
 
 /**

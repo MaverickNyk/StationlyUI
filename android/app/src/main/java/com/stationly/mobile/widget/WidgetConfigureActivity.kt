@@ -1,5 +1,6 @@
 package com.stationly.mobile.widget
 
+import androidx.compose.foundation.layout.consumeWindowInsets
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -64,6 +65,7 @@ import com.stationly.core.model.user.BoardConfig
 import com.stationly.core.model.user.BoardPin
 import com.stationly.core.platform.Platform
 import com.stationly.core.repository.UserSettings
+import com.stationly.core.util.PlatformPages
 import com.stationly.core.util.LineShortNames
 import com.stationly.core.util.MultiLineBoardProcessor
 import kotlinx.coroutines.CoroutineScope
@@ -77,9 +79,7 @@ import com.stationly.app.platform.performHaptic
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.SwapHoriz
-import com.stationly.app.ui.common.SegmentedRow
 import com.stationly.app.ui.common.pressHighlight
-import com.stationly.core.model.user.PlatformNav
 import com.stationly.app.ui.station.PinPicker
 import androidx.compose.ui.draw.clip
 
@@ -167,6 +167,23 @@ class WidgetConfigureActivity : ComponentActivity() {
 
     private var appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
 
+    /**
+     * Leaving with Home or the app switcher closes this screen. Left open, it
+     * stays in its own task (`taskAffinity=""`), and the next "Settings" on any
+     * widget brings that task back as it was, still holding the first widget's
+     * id, so the second widget's choices were saved onto the first (Pixel 10
+     * Pro Fold, 2026-12-21). Leaving without Done already meant "no change".
+     *
+     * Only as the root of that task, which is how a widget opens it. Opened
+     * from inside the app ([managerIntent], no NEW_TASK, so `taskAffinity`
+     * does not apply) it sits on top of MainActivity in the app's own task,
+     * and removing that task would close the app.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!isChangingConfigurations && isTaskRoot) finishAndRemoveTask()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -225,6 +242,7 @@ class WidgetConfigureActivity : ComponentActivity() {
                         if (mode is Mode.Configure) {
                             ActionBar(
                                 label = if (isFirstPlacement) "Add widget" else "Done",
+                                done = !isFirstPlacement,
                                 onClick = ::finish,
                             )
                         }
@@ -234,6 +252,10 @@ class WidgetConfigureActivity : ComponentActivity() {
                         Modifier
                             .fillMaxSize()
                             .padding(padding)
+                            // The Scaffold's padding already holds the status
+                            // bar; without consuming it, statusBarsPadding added
+                            // it a second time, a blank band above the heading.
+                            .consumeWindowInsets(padding)
                             .statusBarsPadding()
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -265,9 +287,7 @@ class WidgetConfigureActivity : ComponentActivity() {
                                 appWidgetId = m.appWidgetId,
                                 isFirstPlacement = isFirstPlacement,
                                 onBind = { commit(m.appWidgetId, it) },
-                                onFirstPlacementDone = {
-                                    applyDefaultsAndFinish(m.appWidgetId)
-                                },
+                                onFirstPlacementDone = { applyDefaultsAndFinish(m.appWidgetId, it) },
                                 onDone = ::finish,
                                 onNoBoards = ::openAppAndFinish,
                                 loadPinOptions = ::pinOptions,
@@ -315,7 +335,8 @@ class WidgetConfigureActivity : ComponentActivity() {
             .getAppWidgetIds(ComponentName(this, DepartureWidgetProvider::class.java))
             .map { id ->
                 val bound = WidgetBindingStore.boundStation(this, id, WidgetBindingStore.currentUid())
-                PlacedWidget(id, hubs.firstOrNull { it.groupingId == bound })
+                val hub = hubs.firstOrNull { it.groupingId == bound }
+                PlacedWidget(id, hub, removed = bound != null && hub == null)
             }
 
     /**
@@ -353,6 +374,9 @@ class WidgetConfigureActivity : ComponentActivity() {
      * Off the main thread: it is a SQL read per board plus the grouping pass.
      */
     private suspend fun pinOptions(hub: Hub): PinOptions = withContext(Dispatchers.IO) {
+        // A rail board is one list in time order, never platform blocks, so
+        // there is no block to pin. "Trains to show" is its way of narrowing.
+        if (hub.isRail) return@withContext PinOptions()
         val isBus = MultiLineBoardProcessor.isBus(hub.mode)
         val feeds = hub.boards.map { board ->
             MultiLineBoardProcessor.Feed(
@@ -399,8 +423,17 @@ class WidgetConfigureActivity : ComponentActivity() {
             WidgetPageStore.reset(this, targetId)
             // The pin goes with it: "Platform 9" is a sentence about the station
             // this widget used to show. The nav mode is about the WIDGET rather
-            // than the station, so it stays.
-            WidgetSettings.resetForRebind(this, targetId)
+            // than the station, so it stays, except between TfL and National
+            // Rail, which start on different ones.
+            val hubs = hubs()
+            // A station no longer saved (deleted) has no kind to compare, and a
+            // rail one would leave a TfL widget on rail's turning pages: start
+            // it on the new station's own defaults (PR #126 review).
+            val wasGone = wasBoundTo != null && hubs.none { it.groupingId == wasBoundTo }
+            WidgetSettings.resetForRebind(
+                this, targetId,
+                toOtherKind = wasGone || hubs.isRail(wasBoundTo) != hubs.isRail(groupingId),
+            )
         }
         redraw(targetId)
         // A binding is a placement change: this is the moment a board acquires a
@@ -443,10 +476,12 @@ class WidgetConfigureActivity : ComponentActivity() {
      *
      * Nothing pinned, because a pin is a statement about how somebody uses a
      * station and the app has not been told yet.
+     *
+     * A National Rail station starts on pages instead ([WidgetSettings.defaultNav]).
      */
-    private fun applyDefaultsAndFinish(appWidgetId: Int) {
+    private fun applyDefaultsAndFinish(appWidgetId: Int, groupingId: String) {
         runCatching {
-            WidgetSettings.setNav(this, appWidgetId, PlatformNav.SCROLL)
+            WidgetSettings.setPaging(this, appWidgetId, WidgetSettings.defaultPaging(hubs().isRail(groupingId)))
             WidgetSettings.setPin(this, appWidgetId, null)
             redraw(appWidgetId)
         }
@@ -551,13 +586,19 @@ private data class Hub(
     val lines: List<String>,
     /** Every board at this hub — what the pin options are derived from. */
     val boards: List<UserSelection>,
-)
+) {
+    val isRail: Boolean get() = com.stationly.core.model.RailMode.isRail(mode, lines.firstOrNull())
+}
+
+private fun List<Hub>.isRail(groupingId: String?): Boolean = firstOrNull { it.groupingId == groupingId }?.isRail == true
 
 /** One widget on the home screen, and what it currently shows. */
 private data class PlacedWidget(
     val appWidgetId: Int,
     /** Null when the widget is unbound, or bound to a board since deleted. */
     val hub: Hub?,
+    /** Bound to a station since deleted: the widget itself says "Station removed". */
+    val removed: Boolean = false,
 )
 
 /** What this hub offers the pin picker. */
@@ -622,19 +663,9 @@ private fun WidgetsScreen(
     }
 
     SettingsSectionLabel("On your Home Screen")
-    Spacer(Modifier.height(6.dp))
-    // ── What these are, for somebody who already has one ────────────────────
-    //
-    // AV2-9.2 wrote this explanation for the EMPTY state, which means the only
-    // person who ever read it was the one who had not made a widget yet.
-    // Somebody with two still has to infer what they are looking at. Shorter
-    // than the empty state's paragraph on purpose: it is a reminder, not a
-    // lesson, and the list underneath is already showing them the answer.
-    SettingsCaption(
-        "Each one shows a station's live departures, updating itself as the " +
-            "trains move.",
-    )
-    Spacer(Modifier.height(12.dp))
+    // No reminder of what a widget is under this label any more: the heading
+    // just above says it, and the two read as one sentence twice (2026-12-24).
+    Spacer(Modifier.height(8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         widgets.forEach { widget ->
             val hub = widget.hub
@@ -650,7 +681,7 @@ private fun WidgetsScreen(
             } else {
                 // Unbound, or bound to a board since deleted. Named as a state
                 // to fix rather than dressed up as a station.
-                UnboundWidgetRow(onClick = { onPick(widget.appWidgetId) })
+                UnboundWidgetRow(removed = widget.removed, onClick = { onPick(widget.appWidgetId) })
             }
         }
     }
@@ -835,8 +866,23 @@ private fun ConfigureScreen(
     var widgetPin by remember(appWidgetId) {
         mutableStateOf(WidgetSettings.pinOf(context, appWidgetId))
     }
-    var widgetNav by remember(appWidgetId) {
-        mutableStateOf(WidgetSettings.navOf(context, appWidgetId))
+    // Keyed on the station too: what "never chosen" means differs between a TfL
+    // station and a National Rail one.
+    var paging by remember(appWidgetId, bound) {
+        mutableStateOf(WidgetSettings.pagingOf(context, appWidgetId, rail = hub?.isRail == true))
+    }
+    // The names on this station's pages today, for the line under the choice.
+    var pages by remember(bound) { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(hub?.groupingId, widgetPin) {
+        val board = hub?.boards?.firstOrNull() ?: return@LaunchedEffect
+        pages = withContext(Dispatchers.IO) {
+            runCatching {
+                val rows = DepartureWidgetProvider.boardRowsFor(
+                    hub.boards, board, hub.groupingId, DepartureWidgetProvider.ROWS_PER_PLATFORM, widgetPin,
+                )
+                PlatformPages.split(rows).map { PlatformPages.title(it) }
+            }.getOrDefault(emptyList())
+        }
     }
 
     var options by remember { mutableStateOf(PinOptions()) }
@@ -894,8 +940,28 @@ private fun ConfigureScreen(
         return
     }
 
-    // ── The station this widget is for ──────────────────────────────────────
+    // ── The widget itself, then the station it is for ───────────────────────
+    WidgetPreview(appWidgetId, hub.name, isRail = hub.isRail)
+    Spacer(Modifier.height(20.dp))
     StationHeaderCard(hub = hub, onChange = { choosing = true })
+
+    Spacer(Modifier.height(28.dp))
+
+    WidgetPagingPicker(selected = paging, rail = hub.isRail, pages = pages) { choice ->
+        paging = choice
+        WidgetSettings.setPaging(context, appWidgetId, choice)
+        redraw()
+    }
+    if (hub.isRail) {
+        // Named as the station's settings name it now: "Companies", All trains
+        // or Choose (it said "Trains to show" after that was renamed).
+        SettingsCaption(
+            com.stationly.core.config.SduiConfig.text(
+                "widget.paging.companies_hint",
+                "To see only some operators, choose them under \"Operators\" in this station's settings in the app.",
+            ),
+        )
+    }
 
     Spacer(Modifier.height(28.dp))
 
@@ -946,42 +1012,6 @@ private fun ConfigureScreen(
     // So the widget is always three per platform, padded with blanks when the
     // data is thinner, which is the iOS widget principle and the owner's call
     // on 2026-09-12. `PlatformPages.bodyPadded` is where that is enforced.
-
-    // ── How you reach the platforms that do not fit ─────────────────────────
-    //
-    // Widget-only, and deliberately not on the station's settings screen: the
-    // home screen scrolls because it is a page, and a card inside a scrolling
-    // page cannot sensibly page. A control that did nothing on the screen it
-    // was shown on would be worse than no control.
-    Spacer(Modifier.height(28.dp))
-    SettingsSectionLabel("Platforms")
-    Spacer(Modifier.height(10.dp))
-    SegmentedRow(
-        options = PlatformNav.entries,
-        selected = widgetNav,
-        onSelect = { nav ->
-            widgetNav = nav
-            WidgetSettings.setNav(context, appWidgetId, nav)
-            redraw()
-        },
-        label = { it.label },
-        modifier = Modifier.fillMaxWidth(),
-    )
-    Spacer(Modifier.height(10.dp))
-    SettingsCaption(
-        when (widgetNav) {
-            PlatformNav.SCROLL ->
-                "Every platform in one list. Scroll inside the widget to reach " +
-                    "the rest. On a small widget that is fiddly."
-            PlatformNav.STEP ->
-                "One platform at a time, with an arrow either side of its name. " +
-                    "A station with one platform shows it without the arrows."
-        },
-    )
-
-    Spacer(Modifier.height(10.dp))
-
-    Spacer(Modifier.height(28.dp))
 }
 
 /**
@@ -1022,7 +1052,7 @@ private fun StationHeaderCard(hub: Hub, onChange: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "THIS WIDGET SHOWS",
+                        "This widget shows",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1037,7 +1067,9 @@ private fun StationHeaderCard(hub: Hub, onChange: () -> Unit) {
                     Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         val dark = isDarkTheme()
-                        hub.lines.take(4).forEach { line ->
+                        // No dot for National Rail: every rail station has the same navy one,
+                        // so it tells stations apart no better than the words (owner, 2026-12-21).
+                        hub.lines.take(4).filterNot { com.stationly.core.model.RailMode.isRail(hub.mode, it) }.forEach { line ->
                             Box(
                                 modifier = Modifier
                                     .size(7.dp)
@@ -1045,7 +1077,7 @@ private fun StationHeaderCard(hub: Hub, onChange: () -> Unit) {
                             )
                             Spacer(Modifier.width(5.dp))
                         }
-                        if (hub.lines.isNotEmpty()) Spacer(Modifier.width(2.dp))
+                        if (hub.lines.any { !com.stationly.core.model.RailMode.isRail(hub.mode, it) }) Spacer(Modifier.width(2.dp))
                         Text(
                             LineShortNames.listLines(hub.lines)
                                 .ifBlank { hub.mode.replaceFirstChar { c -> c.uppercase() } },
@@ -1106,7 +1138,7 @@ private fun StationHeaderCard(hub: Hub, onChange: () -> Unit) {
  * placement it is the opposite of optional.
  */
 @Composable
-private fun ActionBar(label: String, onClick: () -> Unit) {
+private fun ActionBar(label: String, done: Boolean, onClick: () -> Unit) {
     androidx.compose.material3.Surface(
         color = MaterialTheme.colorScheme.background,
         modifier = Modifier.fillMaxWidth(),
@@ -1118,12 +1150,23 @@ private fun ActionBar(label: String, onClick: () -> Unit) {
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Button(
-                onClick = { performHaptic(HapticType.TAP); onClick() },
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(52.dp),
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
-            ) {
-                Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            if (done) {
+                // The station settings' Done: the tick draws, "Saved", then back,
+                // so both settings pages finish the same way (owner, 2026-12-24).
+                com.stationly.app.ui.common.SettingsDoneButton(
+                    label = com.stationly.core.config.SduiConfig.text("settings.done", label),
+                    savedLabel = com.stationly.core.config.SduiConfig.text("settings.saved", "Saved"),
+                    onDone = onClick,
+                    modifier = Modifier.widthIn(max = 560.dp),
+                )
+            } else {
+                Button(
+                    onClick = { performHaptic(HapticType.TAP); onClick() },
+                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().height(52.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                ) {
+                    Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -1249,7 +1292,9 @@ private fun StationChoiceRow(
                 Spacer(Modifier.height(3.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val dark = isDarkTheme()
-                    hub.lines.take(4).forEach { line ->
+                    // No dot for National Rail: every rail station has the same navy one,
+                    // so it tells stations apart no better than the words (owner, 2026-12-21).
+                    hub.lines.take(4).filterNot { com.stationly.core.model.RailMode.isRail(hub.mode, it) }.forEach { line ->
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
@@ -1257,7 +1302,7 @@ private fun StationChoiceRow(
                         )
                         Spacer(Modifier.width(4.dp))
                     }
-                    if (hub.lines.isNotEmpty()) Spacer(Modifier.width(2.dp))
+                    if (hub.lines.any { !com.stationly.core.model.RailMode.isRail(hub.mode, it) }) Spacer(Modifier.width(2.dp))
                     Text(
                         // The shared rule — see LineShortNames.listLines.
                         LineShortNames.listLines(hub.lines)
@@ -1301,7 +1346,12 @@ private fun StationChoiceRow(
  * agreeing is what makes it read as a thing to fix rather than a thing broken.
  */
 @Composable
-private fun UnboundWidgetRow(onClick: () -> Unit) {
+private fun UnboundWidgetRow(removed: Boolean, onClick: () -> Unit) {
+    // In the widget's own words where its station was deleted, so the list and
+    // the widget on the Home Screen say the same thing (WidgetEmptyState).
+    val strings = com.stationly.core.config.SduiConfig.strings
+    val title = if (removed) WidgetEmptyState.REMOVED.title(strings) else "Not set up yet"
+    val detail = if (removed) "Choose another station for it" else "Choose a station for this one"
     androidx.compose.material3.Surface(
         modifier = Modifier.fillMaxWidth().pressScale(onClick = onClick),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
@@ -1326,18 +1376,18 @@ private fun UnboundWidgetRow(onClick: () -> Unit) {
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    "Not set up yet",
+                    title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "Choose a station for this one",
+                    detail,
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            TextButton(onClick = { performHaptic(HapticType.TAP); onClick() }) { Text("Set up") }
+            TextButton(onClick = { performHaptic(HapticType.TAP); onClick() }) { Text(if (removed) "Choose" else "Set up") }
         }
     }
 }

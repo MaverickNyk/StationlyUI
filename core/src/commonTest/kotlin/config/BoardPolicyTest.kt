@@ -242,12 +242,12 @@ class BoardPolicyTest {
     fun `limits and quota thresholds default to compiled values`() {
         val policy = BoardPolicy.DEFAULT
         assertEquals(4, policy.maxBoards)
-        assertEquals("Station Limit Reached", policy.boardsLimitTitle)
-        assertEquals("You have used your full quota of 4 stations. Please delete an existing station to add a new one.", policy.boardsLimitMessage)
+        assertEquals("Station limit reached", policy.boardsLimitTitle)
+        assertEquals("You can keep up to 4 stations. Delete one to add another.", policy.boardsLimitMessage)
         assertEquals("Got it", policy.boardsLimitCta)
         assertEquals(4, policy.maxLinesPerStation)
-        assertEquals("Line Limit Reached", policy.linesLimitTitle)
-        assertEquals("Maximum of 4 lines reached for this station. Untick a line to select another.", policy.linesLimitMessage)
+        assertEquals("Line limit reached", policy.linesLimitTitle)
+        assertEquals("You can pick up to 4 lines at a station. Untick one to choose another.", policy.linesLimitMessage)
     }
 
     @Test

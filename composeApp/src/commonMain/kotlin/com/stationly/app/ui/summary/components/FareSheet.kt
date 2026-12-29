@@ -60,6 +60,10 @@ internal fun FareSheet(
     fareState: FareState,
     strings: Map<String, String>,
     onDismiss: () -> Unit,
+    /** National Rail's, when there is a rail station on home (RailFares.kt). */
+    rail: RailFareState? = null,
+    /** Every station is National Rail: the sheet is the trains' alone. */
+    railOnly: Boolean = false,
 ) {
     val t = LocalThemeTokens.current
     val openUrl = LocalOpenUrl.current
@@ -108,6 +112,12 @@ internal fun FareSheet(
             )
 
             Spacer(Modifier.height(14.dp))
+
+            if (rail != null && railOnly) {
+                RailFareBlock(rail, strings, headline = true) { url -> exit { openUrl(url, "National Rail") } }
+                Spacer(Modifier.height(28.dp))
+                return@Column
+            }
 
             Text(
                 headline,
@@ -181,9 +191,85 @@ internal fun FareSheet(
                 exit { openUrl(tflUrl, "TfL Fares") }
             }
 
+            // Beside TfL's: the trains' own, which are not TfL's (owner, 2026-12-25).
+            if (rail != null) {
+                Spacer(Modifier.height(26.dp))
+                Text(
+                    strings["explore.fares.rail.sheet.heading"] ?: "National Rail",
+                    color = t.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                RailFareBlock(rail, strings, headline = false) { url -> exit { openUrl(url, "National Rail") } }
+            }
+
             Spacer(Modifier.height(28.dp))
         }
     }
+}
+
+/**
+ * National Rail's half of the sheet: what is in force now, when it changes,
+ * the windows as a table, a plain word that routes differ, and National
+ * Rail's own page. Every word served (`explore.fares.rail.*`).
+ */
+@Composable
+private fun RailFareBlock(rail: RailFareState, strings: Map<String, String>, headline: Boolean, onLink: (String) -> Unit) {
+    val t = LocalThemeTokens.current
+    val accent: Color = if (rail.isPeak) t.warning else t.live
+    val now = when {
+        rail.kind == RailFareKind.LONDON_EVENING_PEAK -> (strings["explore.fares.rail.sheet.evening_now"] ?: "Leaving London until {t}")
+            .replace("{t}", rail.untilLabel ?: formatHhMm(RAIL_EVENING_PEAK_END))
+        rail.untilLabel == null -> strings["explore.fares.rail.allday.subtitle"] ?: "All day today"
+        rail.kind == RailFareKind.OFF_PEAK_ALL_DAY -> (strings["explore.fares.rail.sheet.peak_again"] ?: "Peak again {t}").replace("{t}", rail.untilLabel)
+        else -> (strings["explore.fares.sheet.until"] ?: "Until {t}").replace("{t}", rail.untilLabel)
+    }
+    if (headline) {
+        Text(railFareHeadline(rail, strings), color = t.textPrimary, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 26.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(now, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
+    } else {
+        Text("${railFareHeadline(rail, strings)} · $now", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp)
+    }
+    Spacer(Modifier.height(14.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(t.card)
+            .border(1.dp, t.borderSubtle, RoundedCornerShape(14.dp))
+            .padding(vertical = 4.dp),
+    ) {
+        WindowRow(
+            label = strings["explore.fares.rail.window.am"] ?: "Weekday mornings",
+            value = (strings["explore.fares.rail.window.am_value"] ?: "Peak until {t}").replace("{t}", formatHhMm(RAIL_MORNING_PEAK_END)),
+        )
+        WindowRow(
+            label = strings["explore.fares.rail.window.pm"] ?: "Leaving London",
+            value = "${formatHhMm(RAIL_EVENING_PEAK_START)} to ${formatHhMm(RAIL_EVENING_PEAK_END)}",
+        )
+        WindowRow(
+            label = strings["explore.fares.rail.window.weekend"] ?: "Weekends, bank holidays",
+            value = strings["explore.fares.sheet.window.weekend_value"] ?: "Off-peak all day",
+        )
+        WindowRow(
+            label = strings["explore.fares.rail.window.scotrail"] ?: "ScotRail",
+            value = strings["explore.fares.rail.window.scotrail_value"] ?: "No peak fares",
+        )
+    }
+    Spacer(Modifier.height(12.dp))
+    Text(
+        strings["explore.fares.rail.sheet.note"]
+            ?: "Each route sets its own times, so check your ticket. What counts is when each train you catch leaves.",
+        color = t.textMuted,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+    )
+    Spacer(Modifier.height(16.dp))
+    val url = strings["explore.fares.rail.url"] ?: "https://www.nationalrail.co.uk/peak/"
+    SheetLinkButton(label = strings["explore.fares.rail.link"] ?: "Check peak times") { onLink(url) }
 }
 
 /** One row of the peak-window table. */

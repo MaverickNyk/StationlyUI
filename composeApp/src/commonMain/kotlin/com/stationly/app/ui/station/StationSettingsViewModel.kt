@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Outlives any one settings screen, and holds exactly one job: the widget push
@@ -102,6 +103,7 @@ class StationSettingsViewModel(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val configs: StateFlow<Map<String, BoardConfig>> = UserSettings.configs
+
 
     /** True once the last board here is gone, so the screen can dismiss itself. */
     private val _deleted = MutableStateFlow(false)
@@ -225,8 +227,12 @@ class StationSettingsViewModel(
         // whole config would spend a full board rebuild — and a bump of the
         // reload signal Apple meters at roughly 40-70 timelines a day — on a
         // change the widget cannot show.
+        // National Rail: both widgets draw the companies picked ("Trains to
+        // show") and leave off trains too soon to catch ("Time to get here");
+        // without these a change waited for the widget's next refresh.
         val now = UserSettings.configOf(stationId)
-        if (now.rowCap == entry.rowCap && now.pin == entry.pin) return
+        if (now.rowCap == entry.rowCap && now.pin == entry.pin &&
+            now.railCompanies == entry.railCompanies && now.railWalkMin == entry.railWalkMin) return
         ExitScope.launch {
             runCatching {
                 Platform.widgetManager.updateWidget(
@@ -244,6 +250,7 @@ class StationSettingsViewModel(
         viewModelScope.launch {
             selectionRepository.initialize()
             loadCachedBoard()
+            loadRailChoices(boards.value)
         }
     }
 
@@ -322,6 +329,112 @@ class StationSettingsViewModel(
         if (UserSettings.configOf(stationId).expanded == expanded) return
         updateConfig("expanded", expanded.toString()) { it.copy(expanded = expanded) }
     }
+
+    /** National Rail: draw the next train large at the top — see [BoardConfig.railLead]. */
+    fun setRailLead(on: Boolean) = updateConfig("railLead", on.toString()) { it.copy(railLead = on) }
+
+    /** National Rail: trains each direction shows — see [BoardConfig.railRowsEachWay]. */
+    fun setRailRowsEachWay(rows: Int) = updateConfig("railRowsEachWay", rows.toString()) { it.copy(railRowsEachWay = rows) }
+
+    /**
+     * National Rail, "Time to get here": trains leaving sooner are left off on
+     * every surface (`RailBoard.reachable` and the iOS widget's twin). 0 is off.
+     */
+    fun setRailWalkMin(minutes: Int) {
+        val m = minutes.coerceIn(0, com.stationly.core.util.RailBoard.MAX_WALK_MIN)
+        updateConfig("railWalkMin", m.toString()) { it.copy(railWalkMin = m) }
+    }
+
+    /**
+     * National Rail, "Companies": every company that serves this station. The
+     * ones on its board right now first, busiest first (read from this device's
+     * stored board), then any already picked with no train on it at the moment
+     * (a pick never silently vanishes), then the rest the backend knows run
+     * here, by name (owner, 2026-12-24: "show all the trains that possibly go
+     * from that station, not the ones currently going"; King's Cross on
+     * Christmas Eve evening had only Great Northern on its board).
+     */
+    private val _railChoices = MutableStateFlow<List<RailCompanyChoice>>(emptyList())
+    val railChoices: StateFlow<List<RailCompanyChoice>> = _railChoices.asStateFlow()
+
+    /**
+     * National Rail: the station's board as home would draw it, from the same
+     * local copy, for the live preview at the top of this screen (owner,
+     * 2026-12-22: settings you can see working). Null until read, and for TfL.
+     */
+    private val _railPreview = MutableStateFlow<List<com.stationly.app.ui.summary.components.BoardSection>?>(null)
+    val railPreview: StateFlow<List<com.stationly.app.ui.summary.components.BoardSection>?> = _railPreview.asStateFlow()
+
+    init {
+        viewModelScope.launch { boards.collect { if (it.isNotEmpty()) loadRailChoices(it) } }
+    }
+
+    /** The latest read of the choices; a newer one cancels it, so a slow answer never overwrites a newer list. */
+    private var railChoicesJob: kotlinx.coroutines.Job? = null
+
+    private fun loadRailChoices(list: List<UserSelection>) {
+        val board = list.firstOrNull { com.stationly.core.model.RailMode.isRail(it.mode, it.line) } ?: return
+        railChoicesJob?.cancel()
+        railChoicesJob = viewModelScope.launch {
+            val preds = withContext(Dispatchers.Default) {
+                runCatching { Platform.sqlStorage.getPredictions(board.station, board.line, board.direction) }.getOrDefault(emptyList())
+            }
+            _railPreview.value = withContext(Dispatchers.Default) {
+                runCatching {
+                    val store = Platform.sqlStorage
+                    listOf(
+                        com.stationly.app.ui.summary.components.BoardSection(
+                            selection = board,
+                            predictions = preds,
+                            lineStatus = null,
+                            lastUpdated = store.getLastUpdatedTimestamp(board.station, board.line, board.direction) ?: 0L,
+                            messages = store.getStationMessages(board.station, board.line, board.direction),
+                            coversUntil = store.getRailCoverage(board.station, board.line, board.direction),
+                        )
+                    )
+                }.getOrNull()
+            }
+            val byCode = preds.mapNotNull { p ->
+                p.rail?.operatorCode?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }?.let { it to p.rail?.operator }
+            }.groupBy({ it.first }, { it.second })
+            val present = byCode.entries.sortedByDescending { it.value.size }.mapNotNull { (code, names) ->
+                com.stationly.core.util.RailOperators.badge(code, names.firstOrNull())?.let { RailCompanyChoice(it, names.size) }
+            }
+            val picked = UserSettings.configs.value[stationId]?.railCompanies.orEmpty().map { it.uppercase() }
+            val absent = picked.filter { code -> present.none { it.badge.code == code } }.mapNotNull { code ->
+                com.stationly.core.util.RailOperators.badge(code, null)?.let { RailCompanyChoice(it, 0) }
+            }
+            _railChoices.value = present + absent
+            // The rest that run here, when the backend knows: added after, so
+            // the board's own are on screen at once and nothing waits on this.
+            val served = RailStationCompanies.get(board.station)
+            val have = (present + absent).map { it.badge.code }.toSet()
+            val more = served.asSequence()
+                .map { it.trim().uppercase() }
+                .filter { it !in have && com.stationly.core.util.RailOperators.known(it) }
+                .distinct()
+                .mapNotNull { code -> com.stationly.core.util.RailOperators.badge(code, null)?.let { RailCompanyChoice(it, 0) } }
+                .sortedBy { it.badge.name }
+                .toList()
+            if (more.isNotEmpty()) _railChoices.value = present + absent + more
+        }
+    }
+
+    /**
+     * Sets the station's "Trains to show": exactly the companies picked, and
+     * the empty list for all trains ("All trains", its own row).
+     *
+     * Every company on the list is not all trains: the list is who runs now,
+     * so late at night two companies are every one listed, and the next
+     * morning's others would show unasked (code review, 2026-12-22).
+     */
+    fun setRailCompanies(codes: List<String>) {
+        val keep = codes.map { it.trim().uppercase() }.filter { it.isNotEmpty() }.distinct()
+        updateConfig("railCompanies", keep.joinToString(",")) { it.copy(railCompanies = keep) }
+    }
+
+    /** National Rail busy boards: tabs or pages — see [BoardConfig.railCompanyPages]. */
+    fun setRailCompanyPages(on: Boolean) = updateConfig("railCompanyPages", on.toString()) { it.copy(railCompanyPages = on) }
 
     /** Which halves of the card this board draws — see [BoardView]. */
     fun setView(view: BoardView) = updateConfig("view", view.name) { it.copy(view = view) }
@@ -488,5 +601,37 @@ class StationSettingsViewModel(
             clearSelectionInRepo = true,
             remaining = remaining,
         )
+    }
+}
+
+/** One company offered under "Trains to show", with its trains on the board now. */
+data class RailCompanyChoice(val badge: com.stationly.core.util.RailOperatorBadge, val trains: Int)
+
+/**
+ * Every company the backend knows serves a rail station
+ * (GET /stations/operators/{id}), held ten minutes so opening a station's
+ * settings again does not ask again; an empty answer (rail switched off, no
+ * network) is held a minute, so a run of settings changes does not ask each
+ * time. Empty when it cannot say.
+ */
+internal object RailStationCompanies {
+    private const val KEEP_MS = 10 * 60_000L
+    private const val KEEP_EMPTY_MS = 60_000L
+    private val held = mutableMapOf<String, Pair<Long, List<String>>>()
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun get(stationId: String): List<String> {
+        // Rail paused: the backend answers 503 for every rail call, so none is
+        // made (code review, 2026-12-25). The board's own companies still show.
+        if (stationId.isBlank() || com.stationly.core.repository.RailStation.isPaused()) return emptyList()
+        val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        lock.withLock {
+            held[stationId]?.let { (at, codes) ->
+                if (now - at < (if (codes.isEmpty()) KEEP_EMPTY_MS else KEEP_MS)) return codes
+            }
+        }
+        val codes = com.stationly.core.service.NetworkModule.tflApi.getRailStationOperators(stationId)
+        lock.withLock { held[stationId] = now to codes }
+        return codes
     }
 }

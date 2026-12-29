@@ -1,0 +1,49 @@
+-- Schema version 3 → 4: National Rail departures.
+--
+-- ## What changes
+--  * `PredictionEntity` gains `rail` (the departure's National Rail detail as
+--    JSON, null on TfL rows) and `serviceId`, which joins the primary key.
+--  * `SyncStatusEntity` gains `messages` (a rail station's messages as JSON).
+--
+-- ## Why PredictionEntity is a rebuild and SyncStatusEntity is not
+-- A primary key cannot be ALTERed in SQLite, and `serviceId` has to be in the
+-- key: an Elizabeth line and a GWR train to Reading can leave Paddington in the
+-- same minute with no platform yet, identical in every other key column, and
+-- `INSERT OR REPLACE` would keep one. So PredictionEntity is dropped and
+-- recreated, exactly as `2.sqm` does and for the same reason: everything in it
+-- is a cache that the first sync after launch refills within seconds. A board
+-- reads "no departures yet" for that moment and nothing is lost.
+--
+-- SyncStatusEntity's key does not change, so it takes a plain ALTER and keeps
+-- its rows (the "X ago" stamps survive the upgrade). Its shape at version 3 is
+-- exactly known (`1.sqm` created it, `2.sqm` did not touch it), so the ALTER
+-- cannot meet a column that is already there.
+--
+-- `MigrationTest` asserts a migrated database is column-for-column identical
+-- to a created one, so this DDL cannot drift from `StationlyDatabase.sq`.
+
+DROP INDEX IF EXISTS prediction_lookup;
+DROP TABLE IF EXISTS PredictionEntity;
+
+CREATE TABLE PredictionEntity (
+    stationId TEXT NOT NULL,
+    lineId TEXT NOT NULL,
+    direction TEXT NOT NULL DEFAULT '',
+    destination TEXT NOT NULL,
+    destId TEXT NOT NULL DEFAULT '',
+    viaKey TEXT,
+    matchesFilter INTEGER NOT NULL DEFAULT 1,
+    platform TEXT NOT NULL,
+    eta TEXT NOT NULL,
+    isDue INTEGER NOT NULL DEFAULT 0,
+    stopLetter TEXT,
+    timestamp INTEGER NOT NULL,
+    targetEpochMs INTEGER,
+    rail TEXT,
+    serviceId TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (stationId, lineId, direction, destination, platform, eta, targetEpochMs, serviceId)
+);
+
+CREATE INDEX prediction_lookup ON PredictionEntity(stationId, lineId, direction);
+
+ALTER TABLE SyncStatusEntity ADD COLUMN messages TEXT;

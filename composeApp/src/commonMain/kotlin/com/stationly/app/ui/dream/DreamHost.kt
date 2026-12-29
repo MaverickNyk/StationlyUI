@@ -45,10 +45,8 @@ import com.stationly.app.ui.theme.AppTheme
 import com.stationly.app.ui.theme.LocalAppTheme
 import com.stationly.app.ui.util.HomeConfigCache
 import com.stationly.core.config.SduiConfig
-import com.stationly.app.ui.util.rememberTickedPredictions
 import com.stationly.core.service.NetworkModule
 import com.stationly.core.util.FreshDataNotifier
-import com.stationly.core.util.StationlyFormatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -395,11 +393,6 @@ private fun LandscapeLayout(
     growToFit: Boolean = false,
 ) {
     val lineColor = lineColorOf(snapshot.selection?.line)
-    // Hero through the shared tick layer, sorted by ETA AFTER ticking so it
-    // picks the soonest train ACROSS platforms (SQL order goes stale).
-    val tickedNextDeparture = StationlyFormatters
-        .sortPredictions(rememberTickedPredictions(snapshot.predictions))
-        .firstOrNull { it.destination.isNotBlank() && it.eta.isNotBlank() }
     Row(
         modifier = Modifier.fillMaxSize(),
         horizontalArrangement = Arrangement.spacedBy(48.dp),
@@ -412,7 +405,6 @@ private fun LandscapeLayout(
                 .fillMaxHeight(),
             contentAlignment = Alignment.Center,
         ) {
-            ClockAmbientGlow(lineColor, fitToPanel = growToFit)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 ClockPanel(clockStyle, dim)
                 Spacer(Modifier.height(18.dp))
@@ -437,16 +429,7 @@ private fun LandscapeLayout(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (snapshot.hasData) {
-                    StationHeader(
-                        selection = snapshot.selection!!,
-                        lineColor = lineColor,
-                        isDisrupted = snapshot.isDisrupted,
-                        statusLine = snapshot.statusLine,
-                        dim = dim,
-                    )
-                    tickedNextDeparture?.let {
-                        NextTrainHero(prediction = it, lineColor = lineColor, dim = dim)
-                    }
+                    StationSummary(snapshot, lineColor, dim)
                     DreamBoard(
                         snapshot = snapshot,
                         platformNav = platformNav,
@@ -477,9 +460,6 @@ private fun PortraitLayout(
     growToFit: Boolean = false,
 ) {
     val lineColor = lineColorOf(snapshot.selection?.line)
-    val tickedNextDeparture = StationlyFormatters
-        .sortPredictions(rememberTickedPredictions(snapshot.predictions))
-        .firstOrNull { it.destination.isNotBlank() && it.eta.isNotBlank() }
     Column(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
@@ -491,7 +471,6 @@ private fun PortraitLayout(
                 .weight(0.35f),
             contentAlignment = Alignment.Center,
         ) {
-            ClockAmbientGlow(lineColor, fitToPanel = growToFit)
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 ClockPanel(clockStyle, dim)
                 Spacer(Modifier.height(16.dp))
@@ -512,16 +491,7 @@ private fun PortraitLayout(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (snapshot.hasData) {
-                    StationHeader(
-                        selection = snapshot.selection!!,
-                        lineColor = lineColor,
-                        isDisrupted = snapshot.isDisrupted,
-                        statusLine = snapshot.statusLine,
-                        dim = dim,
-                    )
-                    tickedNextDeparture?.let {
-                        NextTrainHero(prediction = it, lineColor = lineColor, dim = dim)
-                    }
+                    StationSummary(snapshot, lineColor, dim)
                     DreamBoard(
                         snapshot = snapshot,
                         platformNav = platformNav,

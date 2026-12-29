@@ -67,6 +67,29 @@ private fun isWebUrl(url: String): Boolean {
         url.startsWith("https://", ignoreCase = true)
 }
 
+/**
+ * Work started as the process starts, before any screen, so home's first frame
+ * has it: the served settings and flags as last cached, and the National Rail
+ * banner's memory. Android calls it from its Application, the iPhone from its
+ * Compose host.
+ *
+ * The cached settings: Android's Application already adopted them at start;
+ * the iPhone only did once home's view model had read them, a moment after
+ * home's first frame. Whatever needs them on that frame (the banner, which
+ * settles a visit on it) missed them on most iPhone opens and waited for the
+ * next visit: the banner showed on some opens and not others (owner,
+ * 2026-12-26: "it seems flakey"). `ensureLoaded` does nothing once any config
+ * has been adopted.
+ */
+fun warmStartApp() {
+    @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+    kotlinx.coroutines.GlobalScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        runCatching { com.stationly.core.config.SduiConfig.ensureLoaded() }
+    }
+    com.stationly.app.ui.common.RailBannerMemory.warmStart()
+    com.stationly.app.ui.common.RailNearby.warmStart()
+}
+
 @Composable
 fun App(
     authProvider: PlatformAuthProvider,
@@ -125,6 +148,15 @@ fun App(
      * nothing is backgrounded, and there is no teardown to race.
      */
     var browserLink: BrowserLink? by remember { mutableStateOf(null) }
+
+    // Which account is signed in, for the flags on for it before everyone:
+    // FeatureFlags keeps them through an answer its token missed (backend
+    // FEATURE_FLAGS.md, "Some people first"). Read when a config arrives.
+    remember(authProvider) {
+        com.stationly.core.config.FeatureFlags.signedInUid = { authProvider.currentUserUid() }
+        true
+    }
+
 
     /**
      * The link the browser should RENDER, which lags [browserLink] by one exit

@@ -40,6 +40,10 @@ enum BoardFallbackKind: String {
     case earlyMorning = "EARLY_MORNING"
     case noUpcoming   = "NO_UPCOMING"
     case connecting   = "CONNECTING"
+    /// National Rail switched off from the backend (`nationalRail.enabled`).
+    /// The widget's own: its words travel on the board (`WidgetRailPaused`),
+    /// not in the published table.
+    case railPaused   = "RAIL_PAUSED"
 }
 
 /// One resolved message: a title, and the detail under it.
@@ -94,6 +98,16 @@ struct BoardTickPolicy: Equatable {
     var departedGraceMs: Double = 30_000
     var retentionMinAgeMs: Double = 60_000
     var departedLabel: String = "Gone"
+    /// National Rail: payload age past which a row claims no status. The widget's
+    /// age, Kotlin `BoardPolicy.railWidgetStatusMaxAgeMs` (25 minutes since
+    /// 2026-12-26: the Syncer sends an unchanged rail board to phones only every
+    /// 15), written by the app under this name.
+    var railStatusMaxAgeMs: Double = 1_500_000
+    /// National Rail: grace a train keeps past its time once the data is stale.
+    var railStaleDepartedGraceMs: Double = 120_000
+    /// National Rail: how long after a sync the feed alone decides that a train
+    /// has gone; after it the clock does. Kotlin `BoardPolicy.railFeedTrustMs`.
+    var railFeedTrustMs: Double = 150_000
 
     /// What ships in the binary, and what an unpublished table falls back to.
     static let compiled = BoardTickPolicy()
@@ -108,6 +122,16 @@ struct BoardTickPolicy: Equatable {
 struct StaleLadder: Equatable {
     var freshMs: Double = 60_000
     var staleMs: Double = 180_000
+    /// National Rail's own, longer ladder (Kotlin `BoardPolicy.railFreshMs`,
+    /// `railStaleMs`): its boards are checked every 2 to 10 minutes and reach
+    /// phones unchanged only every 15, so TfL's pair would show them red.
+    var railFreshMs: Double = 900_000
+    var railStaleMs: Double = 2_400_000
+
+    /// The pair for a board: rail's own for a National Rail board.
+    func bounds(rail: Bool) -> (fresh: Double, stale: Double) {
+        rail ? (railFreshMs, railStaleMs) : (freshMs, staleMs)
+    }
 
     static let compiled = StaleLadder()
 }
@@ -140,6 +164,31 @@ struct BoardFallbackTable: Decodable {
     var departedLabel: String = "Gone"
     var freshMs: Double = 60_000
     var staleMs: Double = 180_000
+    // Optional, unlike the fields above. The synthesised decoder does not use
+    // property defaults: a missing non-optional key fails the WHOLE table (it
+    // then falls back to `BoardFallbackTable()`), and a table published by an
+    // app build from before National Rail lacks these two keys.
+    var railStatusMaxAgeMs: Double?
+    var railStaleDepartedGraceMs: Double?
+    var railFeedTrustMs: Double?
+    /// National Rail's "ago" ladder (Kotlin `BoardPolicy.railFreshMs`). Optional:
+    /// tables from builds before 2026-12-26 lack them.
+    var railFreshMs: Double?
+    var railStaleMs: Double?
+    /// How long a widget that turns its own pages shows each one, from Kotlin
+    /// `BoardPolicy.widgetTurnMs` (served `board.widget.turnMs`). Optional for
+    /// the same reason as the two above: older tables lack it.
+    var widgetTurnMs: Double?
+    /// National Rail: the words for a board's silences, by served key
+    /// (`board.rail.wait` and the rest; Kotlin `RailQuiet.KEYS`). Optional, as
+    /// above: a table from an app build before them has none, and the
+    /// extension then uses `RailQuiet`'s own.
+    var railCopy: [String: String]?
+
+    /// [widgetTurnMs] in seconds, held to what the app itself allows (4 to 60).
+    var turnSeconds: TimeInterval {
+        min(max((widgetTurnMs ?? 8_000) / 1000, 4), 60)
+    }
 
     /// What a widget says when it has no board to draw for a CONFIGURATION
     /// reason, keyed by `WidgetData.EmptyReason`'s state name.
@@ -188,11 +237,19 @@ struct BoardFallbackTable: Decodable {
     var tickPolicy: BoardTickPolicy {
         BoardTickPolicy(departedGraceMs: departedGraceMs,
                         retentionMinAgeMs: retentionMinAgeMs,
-                        departedLabel: departedLabel)
+                        departedLabel: departedLabel,
+                        railStatusMaxAgeMs: railStatusMaxAgeMs ?? BoardTickPolicy.compiled.railStatusMaxAgeMs,
+                        railStaleDepartedGraceMs: railStaleDepartedGraceMs
+                            ?? BoardTickPolicy.compiled.railStaleDepartedGraceMs,
+                        railFeedTrustMs: railFeedTrustMs ?? BoardTickPolicy.compiled.railFeedTrustMs)
     }
 
     /// The freshness ladder alone, for the "ago" chronometer.
-    var staleLadder: StaleLadder { StaleLadder(freshMs: freshMs, staleMs: staleMs) }
+    var staleLadder: StaleLadder {
+        StaleLadder(freshMs: freshMs, staleMs: staleMs,
+                    railFreshMs: railFreshMs ?? StaleLadder.compiled.railFreshMs,
+                    railStaleMs: railStaleMs ?? StaleLadder.compiled.railStaleMs)
+    }
 
     // ── Last resort ──
     //
@@ -212,6 +269,7 @@ struct BoardFallbackTable: Decodable {
         .earlyMorning: BoardFallbackCopy(title: "Service starting soon", detail: ["First departures incoming"]),
         .noUpcoming:   BoardFallbackCopy(title: "Nothing departing right now", detail: ["Watching for the next one"]),
         .connecting:   BoardFallbackCopy(title: "Connecting", detail: ["Live data starting up"]),
+        .railPaused:   BoardFallbackCopy(title: WidgetRailPaused.compiled.title, detail: [WidgetRailPaused.compiled.detail]),
     ]
 
     func copy(for kind: BoardFallbackKind) -> BoardFallbackCopy {
@@ -245,7 +303,11 @@ struct BoardFallbackResult: Equatable {
     /// wrong" about a board that is behaving exactly as intended. The reading
     /// stays — it is true and it costs nothing — but it stops raising an alarm
     /// nobody can act on. See `LiveAgo.staleColor`.
-    var freshnessMatters: Bool { kind != .lateNight && kind != .earlyMorning }
+    var freshnessMatters: Bool { kind != .lateNight && kind != .earlyMorning && kind != .railPaused }
+
+    /// Nothing is being updated, so the footer says so in place of the
+    /// "ago" timer (Android: the chronometer stopped on "Paused").
+    var footerWord: String? = nil
 }
 
 /// Resolves the message for one board, across a whole timeline.
@@ -267,12 +329,21 @@ struct BoardFallbackResolver {
     private let status: StatusParts
     private let lastUpdated: Date
     private let hasTimestamp: Bool
+    /// National Rail: the strip carries a station message or the credit, not
+    /// a line status, so it never makes the board "disrupted".
+    private let isRail: Bool
+    private let railPaused: WidgetRailPaused?
+    /// Up to when a rail board is complete, for its own empty message.
+    private let railCoversUntilMs: Double?
 
     init(_ data: WidgetData, table: BoardFallbackTable) {
         self.table = table
         self.status = StatusParts(data.status)
         self.lastUpdated = data.lastUpdated
         self.hasTimestamp = data.hasTimestamp
+        self.isRail = RailTick.isRail(mode: data.mode, line: data.lineName)
+        self.railPaused = data.railPaused
+        self.railCoversUntilMs = data.railCoversUntilMs
     }
 
     /// The message for a board with no departures, or nil if it has some.
@@ -292,6 +363,16 @@ struct BoardFallbackResolver {
     ///     minutes later. This function's entire job is to answer questions
     ///     about time, so being handed the wrong one is not survivable.
     func result(hasDepartures: Bool, at date: Date) -> BoardFallbackResult? {
+        // National Rail switched off. First, and whatever the rows: the app
+        // writes a paused board with none, and a board that still had some
+        // would be showing trains nobody is updating.
+        if let railPaused {
+            return BoardFallbackResult(kind: .railPaused,
+                                       title: railPaused.title,
+                                       detail: railPaused.detail,
+                                       staleLadder: table.staleLadder,
+                                       footerWord: railPaused.footer)
+        }
         guard !hasDepartures else { return nil }
 
         // CONNECTING — the widget's own rung, and it has no equivalent in the
@@ -306,6 +387,17 @@ struct BoardFallbackResolver {
         // been fetched, and each would be a claim about a station nobody has
         // asked about yet.
         guard hasTimestamp else { return copy(.connecting) }
+
+        // A National Rail board's own reason, before the general ones, as the
+        // app and the Android widget say it (`RailCopy.empty`): "No trains in
+        // the next 4 hours", or "No more trains tonight". Only for as far
+        // ahead as the board was read; past that the rungs below speak.
+        if isRail, let quiet = RailQuiet(nowMs: date.timeIntervalSince1970 * 1000,
+                                         coversUntilMs: railCoversUntilMs,
+                                         words: table.railCopy ?? [:]).empty() {
+            return BoardFallbackResult(kind: .noUpcoming, title: quiet.title, detail: quiet.detail,
+                                       staleLadder: table.staleLadder)
+        }
 
         // OFFLINE is deliberately NOT detected.
         //
@@ -337,7 +429,7 @@ struct BoardFallbackResolver {
         // strictly more information in the same space, and it is what
         // `BoardMessageCell` already documents: *"the reason, when there is one,
         // is in the status strip directly beneath."*
-        if status.isDisrupted { return copy(.disrupted) }
+        if !isRail, status.isDisrupted { return copy(.disrupted) }
 
         // The closed-network windows, ahead of staleness. This is the ordering
         // fix: after the last train nothing fetches because there is nothing to

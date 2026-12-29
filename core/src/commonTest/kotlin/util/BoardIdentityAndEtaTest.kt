@@ -111,4 +111,46 @@ class BoardIdentityAndEtaTest {
         ))
         assertEquals(90_000L, sorted.first().targetEpochMs)
     }
+
+    // ── A long wait in hours (owner, 2026-12-18: "160 min", "120 min") ──────
+
+    @Test
+    fun `a wait of an hour or more is said in hours`() {
+        assertEquals(listOf("1 min", "59 min", "1h", "1h 1m", "2h", "2h 40m"), listOf(1, 59, 60, 61, 120, 160).map(StationlyFormatters::formatMinutes))
+        val now = 1_000_000_000_000L
+        assertEquals("2h 40m", StationlyFormatters.formatMinutesRemaining(now + 160 * 60_000L + 30_000L, now, ""))
+        assertEquals("59 min", StationlyFormatters.formatMinutesRemaining(now + 59 * 60_000L + 59_000L, now, ""))
+    }
+
+    @Test
+    fun `every label reads back as the minutes it says`() {
+        listOf(0, 1, 59, 60, 61, 120, 160, 600).forEach { m ->
+            val label = if (m == 0) "Due" else StationlyFormatters.formatMinutes(m)
+            assertEquals(m, StationlyFormatters.parseMinutes(label), label)
+        }
+        assertEquals(5, StationlyFormatters.parseMinutes(" 5 MIN "))
+        assertEquals(5, StationlyFormatters.parseMinutes("5"))
+        assertEquals(null, StationlyFormatters.parseMinutes("soon"))
+        assertEquals(null, StationlyFormatters.parseMinutes(""))
+        // PR #126 review: hours past what fits in minutes are nothing, never a throw.
+        assertEquals(null, StationlyFormatters.parseMinutes("99999999999h"))
+        assertEquals(null, StationlyFormatters.parseMinutes("40000000h 5m"))
+    }
+
+    @Test
+    fun `the hero puts the hours above the minutes`() {
+        assertEquals("12" to "min", StationlyFormatters.heroCountdown(12))
+        assertEquals("2h" to "40m", StationlyFormatters.heroCountdown(160))
+        assertEquals("2h" to null, StationlyFormatters.heroCountdown(120))
+        assertEquals("9" to "mins", StationlyFormatters.heroCountdown(9, "mins"))
+    }
+
+    @Test
+    fun `a board's age reads in hours once it is hours old`() {
+        assertEquals("0:15 ago", StationlyFormatters.formatAgo(15_000))
+        assertEquals("59:59 ago", StationlyFormatters.formatAgo(3_599_000))
+        assertEquals("1h ago", StationlyFormatters.formatAgo(3_600_000))
+        assertEquals("23h 2m ago", StationlyFormatters.formatAgo((1382 * 60 + 14) * 1000L))
+        assertEquals("0:00 ago", StationlyFormatters.formatAgo(-5_000))
+    }
 }

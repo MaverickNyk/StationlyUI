@@ -40,6 +40,10 @@ object RemoteConfig {
         return parsed.coerceIn(min, max)
     }
 
+    /** "true" or "false", in any case; anything else is [default]. */
+    fun flag(m: Map<String, String>, key: String, default: Boolean): Boolean =
+        m[key]?.trim()?.lowercase()?.toBooleanStrictOrNull() ?: default
+
     fun int(m: Map<String, String>, key: String, default: Int, min: Int, max: Int): Int {
         val parsed = m[key]?.trim()?.toIntOrNull() ?: return default
         return parsed.coerceIn(min, max)

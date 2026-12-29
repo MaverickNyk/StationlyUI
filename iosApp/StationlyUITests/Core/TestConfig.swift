@@ -65,6 +65,10 @@ enum TestConfig {
         )
     }
 
+    /// The busy National Rail board the rail tours open (`UITEST_RAIL_STATION`,
+    /// part of its name): one with several train companies, so Choose has plates.
+    static var railStation: String { value("UITEST_RAIL_STATION") ?? "Pancras" }
+
     // MARK: - Making room on a full account
 
     /// The most stations an account may have (the app's quota). At this many,

@@ -61,4 +61,21 @@ object TopicLedger {
      */
     fun isBoardTopic(topic: String): Boolean =
         topic.startsWith("Station_") || topic.startsWith("LineStatus_")
+
+    /**
+     * Topics asked for but never confirmed, that no board wants any more.
+     *
+     * A subscribe with no answer in time is not in the ledger (the next
+     * reconcile asks again), but FCM keeps the request and may yet carry it
+     * out: a station added offline and deleted before the phone was back
+     * online would then be subscribed with nothing on the device to find it
+     * by, a rail board's push every 30 seconds for good (code review,
+     * 2026-12-25). So the unanswered are kept apart, and released once no
+     * board wants them. Rules 1 and 2 hold here too: an empty desired list
+     * releases nothing, and only board topics are released.
+     */
+    fun stalePending(pending: Set<String>, desired: List<String>): List<String> {
+        if (desired.isEmpty()) return emptyList()
+        return (pending - desired.toSet()).filter(::isBoardTopic).sorted()
+    }
 }

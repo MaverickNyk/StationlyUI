@@ -66,4 +66,33 @@ class WidgetPageStoreTest {
     fun `rebinding resets to the first platform`() {
         assertEquals(0, WidgetPageStore.PAGE_ON_REBIND)
     }
+
+    @Test
+    fun `an arrow tap holds the turning page on older Android, then turns on from it`() {
+        // PR #126 review: Android 8 to 11 rebuilt the pages from the clock and
+        // snapped back 0.9 s after the tap.
+        val tap = 1_000_000L
+        val turn = 8_000L
+        assertEquals(2, DepartureWidgetProvider.turnFrom(tap + 900, turn, 4, anchorPage = 2, anchorMs = tap))
+        assertEquals(3, DepartureWidgetProvider.turnFrom(tap + 8_000, turn, 4, anchorPage = 2, anchorMs = tap))
+        assertEquals(0, DepartureWidgetProvider.turnFrom(tap + 16_000, turn, 4, anchorPage = 2, anchorMs = tap))
+        // Never tapped: the clock, as before.
+        assertEquals(DepartureWidgetProvider.turnAt(tap, turn, 4), DepartureWidgetProvider.turnFrom(tap, turn, 4, anchorPage = 2, anchorMs = null))
+        // A page past a board that shrank, and a clock set back, stay in range.
+        assertEquals(1, DepartureWidgetProvider.turnFrom(tap - 5_000, turn, 2, anchorPage = 7, anchorMs = tap))
+    }
+
+    @Test
+    fun `turning pages stay inside Android's one parcel`() {
+        // PR #126 review: every page and every company mark cross to the
+        // launcher at once, and over 1 MB the widget update fails.
+        val mark = 110 * 4 * 16 * 4 * 4 // a 110 dp mark at 4x density, ARGB
+        var used = 0
+        var fitted = 0
+        repeat(20) { if (DepartureWidgetProvider.markFits(used, mark)) { used += mark; fitted++ } }
+        assert(used <= DepartureWidgetProvider.MARK_BUDGET_BYTES)
+        assert(fitted in 1 until 20) { "some marks fit, the rest spell the name: $fitted" }
+        assert(DepartureWidgetProvider.MARK_BUDGET_BYTES < 1024 * 1024 / 2)
+        assert(DepartureWidgetProvider.MAX_TURNING_PAGES in 2..12)
+    }
 }

@@ -365,6 +365,44 @@ data class BoardConfig(
     /** One block promoted to the top — see [BoardPin]. */
     val pin: BoardPin? = null,
     /**
+     * National Rail only: lead the board with the next train drawn large, with
+     * "Calling at" scrolling under it. ON by default (owner, 2026-12-22, which
+     * replaces 2026-12-14's off): the next train and where it calls is what a
+     * rail board is opened for. "In the list" stays one tap away in station
+     * settings. Rail had not reached production when this changed, so no
+     * saved choice is read differently by anyone outside staging.
+     */
+    val railLead: Boolean = true,
+    /**
+     * National Rail: how many trains each direction shows, where the board
+     * splits by direction ("To London Marylebone", "To Oxford"), the next one
+     * included. Chosen with a slider in station settings, like TfL's departures
+     * per platform; there is no "7 more" row on the board (owner, 2026-12-22).
+     * A board that is one list shows every train in its two hours, as before.
+     */
+    val railRowsEachWay: Int = DEFAULT_RAIL_ROWS_EACH_WAY,
+    /**
+     * National Rail, busy boards (three or more companies): TABS (false) lets
+     * the user tap a company; PAGES (true) turns through All and each company
+     * every 10 s like a concourse display. Tabs by default on the board, where
+     * a thumb is better than a timer; pages are the default wherever nobody
+     * can tap (widget, screensaver), owner 2026-12-15.
+     */
+    val railCompanyPages: Boolean = false,
+    /**
+     * National Rail: the train companies this board shows, by code ("XR" is
+     * the Elizabeth line, "TL" Thameslink); empty shows every train. A deep
+     * setting, in station settings only and never in board setup, offered
+     * only where more than one company runs (owner, 2026-12-15).
+     */
+    val railCompanies: List<String> = emptyList(),
+    /**
+     * National Rail: how many minutes it takes to get to this station. Trains
+     * leaving sooner than that are left off, on every surface, so the first one
+     * shown is one you can catch. 0 shows every train.
+     */
+    val railWalkMin: Int = 0,
+    /**
      * How the WIDGET lets the user reach platforms that do not fit.
      *
      * On the board itself this means nothing — the home screen scrolls, and a
@@ -398,6 +436,9 @@ data class BoardConfig(
      */
     val rowCap: Int get() = rowsPerPlatform.coerceIn(MIN_ROWS_PER_PLATFORM, MAX_ROWS_PER_PLATFORM)
 
+    /** [railRowsEachWay], held to what the slider offers. */
+    val railEachWayCap: Int get() = railRowsEachWay.coerceIn(MIN_RAIL_ROWS_EACH_WAY, MAX_RAIL_ROWS_EACH_WAY)
+
     /** [position], with "never dragged" expressed as "last". */
     val sortKey: Int get() = if (position < 0) Int.MAX_VALUE else position
 
@@ -414,6 +455,9 @@ data class BoardConfig(
         const val MIN_ROWS_PER_PLATFORM = 2
         const val MAX_ROWS_PER_PLATFORM = 5
         const val DEFAULT_ROWS_PER_PLATFORM = 3
+        const val MIN_RAIL_ROWS_EACH_WAY = 2
+        const val MAX_RAIL_ROWS_EACH_WAY = 8
+        const val DEFAULT_RAIL_ROWS_EACH_WAY = 4
 
         /** Sorts last; see [BoardConfig.position]. */
         const val UNPOSITIONED = -1

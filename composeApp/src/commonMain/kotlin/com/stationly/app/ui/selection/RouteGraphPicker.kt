@@ -66,6 +66,9 @@ internal val ROUTE_ORIGIN_W = 104.dp
  *  boxed label reads as a caption to its LEFT and the route starts at the dot. */
 private val ORIGIN_DOT_INSET = 13.dp
 private val ROW_H = 66.dp
+
+/** One branch row of the map, for a sheet that scrolls a found stop into view. */
+internal val ROUTE_ROW_H: Dp get() = ROW_H
 private val TERMINUS_W = 92.dp
 /**
  * Leading/trailing gutter that scrolls with the map (see [RouteGraphPicker]).

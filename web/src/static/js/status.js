@@ -1,4 +1,5 @@
 import { fetchPublicJson, escapeHtml, formatClockTime, modeIconHtml, lineWebHref, wireBusChecker } from './web-status-api.js';
+import { packStatusCards } from './pack-cards.js';
 
 const MODE_ORDER = ['tube', 'elizabeth-line', 'overground', 'dlr', 'tram'];
 
@@ -117,6 +118,7 @@ function renderBusTab() {
             </div>
         </section>
     `;
+    packStatusCards(els.content);
 }
 
 function renderBanner() {
@@ -141,8 +143,22 @@ function renderBanner() {
     els.time.textContent = shownAt ? `Checked ${formatClockTime(shownAt)}` : '';
 }
 
+/** How many lines are disrupted, on each mode's filter button. */
+function renderTabCounts() {
+    if (!state.data || !Array.isArray(state.data.lines)) return;
+    els.tabs.querySelectorAll('[data-mode]').forEach((btn) => {
+        btn.querySelector('.status-tab-count')?.remove();
+        const mode = btn.getAttribute('data-mode');
+        const disrupted = state.data.lines.filter((l) => l.mode === mode && l.tone !== 'green');
+        const n = disrupted.length;
+        const tone = disrupted.some((l) => l.tone === 'red') ? 'red' : 'amber';
+        if (n > 0) btn.insertAdjacentHTML('beforeend', `<span class="status-tab-count" data-tone="${tone}">${n}<span class="sr-only"> disrupted</span></span>`);
+    });
+}
+
 function render() {
     renderBanner();
+    renderTabCounts();
     if (state.mode === 'bus') {
         renderBusTab();
         return;
@@ -210,6 +226,7 @@ function render() {
     }
 
     els.content.innerHTML = sections.join('');
+    packStatusCards(els.content);
 }
 
 function showBusCounts(busData) {

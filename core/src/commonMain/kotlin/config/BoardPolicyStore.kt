@@ -1,5 +1,6 @@
 package com.stationly.core.config
 
+import com.stationly.core.model.user.BoardText
 import com.stationly.core.model.user.BoardConfig
 
 /**
@@ -88,6 +89,10 @@ object BoardPolicyStore {
         // the note above. `fresh` is already clamped, and the retention clamp is
         // the wider of the two ranges, so the coupling can never produce a value
         // outside it.
+        val railFresh = RemoteConfig.long(
+            strings, BoardPolicy.KEY_RAIL_FRESH,
+            default = BoardPolicy.DEFAULT.railFreshMs, min = 60_000L, max = 3_600_000L,
+        )
         val retentionDefault =
             if (strings.containsKey(BoardPolicy.KEY_FRESH)) fresh
             else BoardPolicy.DEFAULT.retentionMinAgeMs
@@ -186,6 +191,39 @@ object BoardPolicyStore {
             linesLimitMessage = RemoteConfig.text(
                 strings, BoardPolicy.KEY_LINES_REACHED_MESSAGE,
                 default = BoardPolicy.DEFAULT.linesLimitMessage, maxLen = 300,
+            ),
+            railStatusMaxAgeMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_STATUS_MAX_AGE,
+                default = BoardPolicy.DEFAULT.railStatusMaxAgeMs, min = 60_000L, max = 1_800_000L,
+            ),
+            railWidgetStatusMaxAgeMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_WIDGET_STATUS_MAX_AGE,
+                default = BoardPolicy.DEFAULT.railWidgetStatusMaxAgeMs, min = 60_000L, max = 1_800_000L,
+            ),
+            railFreshMs = railFresh,
+            // After fresh, so red never comes before grey.
+            railStaleMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_STALE,
+                default = maxOf(BoardPolicy.DEFAULT.railStaleMs, railFresh),
+                min = railFresh, max = 3_600_000L,
+            ),
+            railStaleDepartedGraceMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_STALE_GRACE,
+                default = BoardPolicy.DEFAULT.railStaleDepartedGraceMs, min = 0L, max = 900_000L,
+            ),
+            railFeedTrustMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_RAIL_FEED_TRUST,
+                default = BoardPolicy.DEFAULT.railFeedTrustMs, min = 30_000L, max = 900_000L,
+            ),
+            widgetTurnMs = RemoteConfig.long(
+                strings, BoardPolicy.KEY_WIDGET_TURN,
+                default = BoardPolicy.DEFAULT.widgetTurnMs, min = 4_000L, max = 60_000L,
+            ),
+            rowNumbers = RemoteConfig.flag(strings, BoardPolicy.KEY_ROW_NUMBERS, BoardPolicy.DEFAULT.rowNumbers),
+            text = BoardText.of(strings[BoardPolicy.KEY_TEXT]) ?: BoardPolicy.DEFAULT.text,
+            railRowCap = RemoteConfig.int(
+                strings, BoardPolicy.KEY_RAIL_ROW_CAP,
+                default = BoardPolicy.DEFAULT.railRowCap, min = 5, max = 40,
             ),
         )
     }
